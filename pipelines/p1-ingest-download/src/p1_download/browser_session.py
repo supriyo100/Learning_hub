@@ -48,7 +48,10 @@ def open_context(headless: bool = False,
         try:
             yield ctx
         finally:
-            ctx.close()
+            try:
+                ctx.close()
+            except PlaywrightError:
+                log.debug("browser was already closed")  # e.g. the user closed the window
 
 
 def is_logged_in(page: Page, timeout_s: float = 20) -> bool:
