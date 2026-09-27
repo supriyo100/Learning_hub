@@ -94,3 +94,16 @@ def test_probe_starts_at_one_when_zero_is_missing(http_dir, tmp_path):
     _write_segments(root, ["og_001.ts", "og_002.ts"])
     parts = hls.download_segments(StreamRef(f"{base}/og_002.ts", "ts"), tmp_path / "o", **FAST)
     assert len(parts) == 2
+
+
+def test_ts_url_prefers_sibling_master_playlist(http_dir, tmp_path):
+    root, base, server = http_dir
+    video = root / "t" / "TOK" / "assets" / "tm-encode" / "abc123"
+    (video / "original_res_video").mkdir(parents=True)
+    _write_segments(video / "original_res_video", ["og_000.ts", "og_001.ts"])
+    (video / "master.m3u8").write_text(
+        _media(["original_res_video/og_000.ts", "original_res_video/og_001.ts"]))
+    url = f"{base}/t/TOK/assets/tm-encode/abc123/original_res_video/og_001.ts"
+    parts = hls.download_segments(StreamRef(url, "ts"), tmp_path / "o", **FAST)
+    assert [p.read_bytes() for p in parts] == [b"og_000.ts", b"og_001.ts"]
+    assert not any(path.endswith("og_002.ts") for path in server.hits)  # no probing

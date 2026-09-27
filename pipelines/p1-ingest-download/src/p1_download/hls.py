@@ -42,6 +42,7 @@ class Playlist:
 _BANDWIDTH = re.compile(r"BANDWIDTH=(\d+)")
 _KEY_METHOD = re.compile(r"METHOD=([A-Z0-9-]+)")
 _SEGMENT_NAME = re.compile(r"^(?P<prefix>.*?)(?P<num>\d+)(?P<suffix>\.ts)$")
+_TM_ENCODE_DIR = re.compile(r"^(?P<dir>.*/tm-encode/[^/]+/)")
 
 
 def short(url: str) -> str:
@@ -97,9 +98,12 @@ def _get(client: httpx.Client, url: str, retries: int, backoff: float) -> httpx.
 
 def resolve_segments(client: httpx.Client, ref: StreamRef, retries: int = 5,
                      backoff: float = 0.5) -> list[str]:
-    if ref.kind == "ts":
-        return probe_segments(client, ref.url)
     url = ref.url
+    if ref.kind == "ts":
+        master = master_url_for_segment(url)
+        if master is None or client.head(master).status_code != 200:
+            return probe_segments(client, url)
+        url = master
     for _ in range(3):
         playlist = parse_playlist(_get(client, url, retries, backoff).text, url)
         if playlist.encrypted:
@@ -112,6 +116,15 @@ def resolve_segments(client: httpx.Client, ref: StreamRef, retries: int = 5,
             raise HlsError("master playlist has no variants")
         url = max(playlist.variants)[1]
     raise HlsError("playlist nesting too deep")
+
+
+def master_url_for_segment(ts_url: str) -> str | None:
+    """TagMango keeps a playlist at …/tm-encode/<videoId>/master.m3u8 next to the segments."""
+    parts = urlsplit(ts_url)
+    match = _TM_ENCODE_DIR.match(parts.path)
+    if not match:
+        return None
+    return urlunsplit(parts._replace(path=match["dir"] + "master.m3u8", query=""))
 
 
 def probe_segments(client: httpx.Client, ts_url: str) -> list[str]:
