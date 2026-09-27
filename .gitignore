@@ -1,0 +1,29 @@
+# Python / tooling
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+.ipynb_checkpoints/
+
+# Data never enters git (videos, manifests, browser login profile)
+data/
+*.ts
+*.mp4
+*.part/
+
+# Saved course page contains a live signed token
+Krish Naik Academy - Courses*
+
+# Claude Code per-machine settings
+.claude/settings.local.json
+
+# graphify: only graph.json is tracked
+graphify-out/*
+!graphify-out/graph.json

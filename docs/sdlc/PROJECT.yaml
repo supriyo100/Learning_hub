@@ -1,0 +1,26 @@
+name: ai-enabled-video-rag
+summary: Download course videos, convert them to text documents with OCR + VLM, and build RAG over them.
+primary_users: [owner]            # personal study use
+mode: solo
+profiles: []                      # no sensitive/regulated data handled
+stack:
+  language: python
+  python: ">=3.11,<3.14"
+  package_manager: uv
+models: [vlm, llm]                # used from P2 onward; none in P1
+phases:
+  - id: p1
+    name: ingest-download
+    path: pipelines/p1-ingest-download
+    status: built
+    spec: docs/superpowers/specs/2026-09-27-repo-base-and-p1-downloader-design.md
+    output_contract: contracts/schemas/lesson-manifest.schema.json
+  - id: p2
+    name: video-to-text
+    path: pipelines/p2-video-to-text
+    status: not-started
+    input_contract: contracts/schemas/lesson-manifest.schema.json
+  - id: p3
+    name: rag
+    path: pipelines/p3-rag
+    status: not-started
