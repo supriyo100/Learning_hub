@@ -24,8 +24,11 @@ DEFAULT_HEADERS = {
     "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                    "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"),
 }
-PLAY_SELECTORS = (".bmpui-ui-hugeplaybacktogglebutton", ".bmpui-ui-playbacktogglebutton",
-                  "video")
+# The lesson opens on a thumbnail poster; the player (and its stream) loads only after
+# the poster's play button is clicked. Bitmovin/<video> selectors cover an already-loaded player.
+PLAY_SELECTORS = (".player-btn.toggle-play", ".bmpui-ui-hugeplaybacktogglebutton",
+                  ".bmpui-ui-playbacktogglebutton", "video")
+NUDGE_EVERY_S = 8
 
 _JWT = re.compile(r"/t/([\w-]+\.([\w-]+)\.[\w-]+)/")
 _VIDEO_ID = re.compile(r"/tm-encode/([0-9a-f]{24})/")
@@ -102,7 +105,7 @@ def capture_stream(ctx: BrowserContext, lesson: Lesson, timeout_s: float = 45) -
         page.goto(lesson.url, wait_until="domcontentloaded")
         require_login(page)
         started = time.monotonic()
-        nudged = False
+        next_nudge = started
         ts_seen_at: float | None = None
         while time.monotonic() - started < timeout_s:
             if "m3u8" in found:
@@ -111,9 +114,9 @@ def capture_stream(ctx: BrowserContext, lesson: Lesson, timeout_s: float = 45) -
                 ts_seen_at = ts_seen_at or time.monotonic()
                 if time.monotonic() - ts_seen_at > 5:
                     return _ref_from_request(found["ts"])
-            if not nudged and time.monotonic() - started > 8:
+            if not found and time.monotonic() >= next_nudge:
                 _try_play(page)
-                nudged = True
+                next_nudge = time.monotonic() + NUDGE_EVERY_S
             page.wait_for_timeout(500)
         raise NoStreamError(f"no video stream seen within {timeout_s:.0f}s")
     finally:
