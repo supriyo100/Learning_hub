@@ -27,3 +27,7 @@ Krish Naik Academy - Courses*
 # graphify: only graph.json is tracked
 graphify-out/*
 !graphify-out/graph.json
+
+# Local secrets (never committed)
+.env
+.env.*

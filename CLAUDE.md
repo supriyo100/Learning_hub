@@ -8,7 +8,7 @@ AI-SDLC backbone in `claude_repo.md` (load its parts only on their trigger).
 ## Layout
 - `pipelines/p1-ingest-download/`: `p1-download` CLI (Playwright login → HLS download → mp4)
 - `pipelines/p2-video-to-text/`, `pipelines/p3-rag/`: stubs (README describes input contract)
-- `platform/python/common/`: `llmops_common` (paths, logging), shared by all phases
+- `shared/python/common/`: `llmops_common` (paths, logging), shared by all phases
 - `contracts/schemas/`: the only interface between phases (e.g. `lesson-manifest.schema.json`)
 - `data/`: gitignored outputs (`raw/`, `interim/`, `processed/`, `.browser-profile/`)
 - `docs/`: `project/` requirements, `superpowers/{specs,plans}/`, `adr/`, `plans/`, `work/`
@@ -19,6 +19,7 @@ AI-SDLC backbone in `claude_repo.md` (load its parts only on their trigger).
 - `uv run p1-download login | list | fetch [--chapter N] [--lesson N] [--force]`
 
 ## Hard rules
+- `shared/` = template's `platform/` (renamed: a top-level `platform` package shadows stdlib).
 - A phase imports only `llmops_common` and reads `contracts/`; never another phase's `src/`.
 - Never commit `data/`, media, the saved course HTML, or anything with a signed token/JWT.
 - Never log full media URLs (they carry tokens); log the last path segment only.

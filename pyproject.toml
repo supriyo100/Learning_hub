@@ -36,14 +36,14 @@ package = false
 default-groups = ["dev"]
 
 [tool.uv.workspace]
-members = ["platform/python/common", "pipelines/p1-ingest-download"]
+members = ["shared/python/common", "pipelines/p1-ingest-download"]
 
 [tool.uv.sources]
 llmops-common = { workspace = true }
 p1-ingest-download = { workspace = true }
 
 [tool.pytest.ini_options]
-testpaths = ["platform/python/common/tests", "pipelines/p1-ingest-download/tests"]
+testpaths = ["shared/python/common/tests", "pipelines/p1-ingest-download/tests"]
 addopts = "-q --import-mode=importlib"
 
 [tool.ruff]

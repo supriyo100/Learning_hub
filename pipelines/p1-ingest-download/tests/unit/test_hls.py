@@ -1,5 +1,4 @@
 import pytest
-
 from p1_download import hls
 from p1_download.models import StreamRef
 

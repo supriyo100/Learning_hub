@@ -12,7 +12,8 @@ def _jwt(payload: dict) -> str:
 
 
 VID = "690f69414bffc0d39ec0ed3d"
-TS = f"https://tagmango.com/t/{_jwt({'exp': 1790549088})}/assets/tm-encode/{VID}/original_res_video/og_059.ts"
+TOKEN = _jwt({"exp": 1790549088})
+TS = f"https://tagmango.com/t/{TOKEN}/assets/tm-encode/{VID}/original_res_video/og_059.ts"
 
 
 def test_classify_stream_urls():

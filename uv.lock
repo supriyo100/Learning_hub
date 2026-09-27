@@ -35,7 +35,7 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "llmops-common", editable = "platform/python/common" },
+    { name = "llmops-common", editable = "shared/python/common" },
     { name = "p1-ingest-download", editable = "pipelines/p1-ingest-download" },
 ]
 
@@ -785,7 +785,7 @@ wheels = [
 [[package]]
 name = "llmops-common"
 version = "0.1.0"
-source = { editable = "platform/python/common" }
+source = { editable = "shared/python/common" }
 
 [[package]]
 name = "markdown"
@@ -1064,7 +1064,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "imageio-ffmpeg", specifier = ">=0.5" },
     { name = "jsonschema", specifier = ">=4.22" },
-    { name = "llmops-common", editable = "platform/python/common" },
+    { name = "llmops-common", editable = "shared/python/common" },
     { name = "playwright", specifier = ">=1.47" },
     { name = "tqdm", specifier = ">=4.66" },
 ]

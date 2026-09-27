@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-
 from p1_download import catalog
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "course_page.html"
@@ -25,7 +24,7 @@ def test_non_course_url_is_rejected():
 def test_parse_catalog_reads_title_chapters_and_lessons():
     title, lessons = catalog.parse_catalog(FIXTURE.read_text(encoding="utf-8"), COURSE)
     assert title == "LLMOPS-Industry Ready Projects"
-    assert [(l.chapter_index, l.lesson_index, l.kind) for l in lessons] == [
+    assert [(lesson.chapter_index, lesson.lesson_index, lesson.kind) for lesson in lessons] == [
         (2, 1, "video"), (2, 2, "video"), (2, 3, "article")]
     first = lessons[0]
     assert first.chapter_title == "4th Project - Serverless LLM Application with Fine-Tuning"

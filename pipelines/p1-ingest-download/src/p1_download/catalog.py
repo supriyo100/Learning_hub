@@ -81,6 +81,6 @@ def list_lessons(ctx: BrowserContext, course_url: str) -> tuple[str, list[Lesson
             for lesson in lessons:
                 found.setdefault(lesson.lesson_id, lesson)
         log.info("found %d lessons in %d chapters", len(found), chapters.count())
-        return title, sorted(found.values(), key=lambda l: (l.chapter_index, l.lesson_index))
+        return title, sorted(found.values(), key=lambda les: (les.chapter_index, les.lesson_index))
     finally:
         page.close()
