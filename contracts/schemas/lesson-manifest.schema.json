@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lesson-manifest.schema.json",
+  "title": "Lesson manifest (P1 ingest -> P2 video-to-text handoff)",
+  "description": "One file per course at data/raw/<course-slug>/manifest.json. Paths are POSIX, relative to the manifest file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["course", "course_url", "updated_at", "lessons"],
+  "properties": {
+    "course": { "type": "string", "minLength": 1 },
+    "course_url": { "type": "string", "minLength": 1 },
+    "updated_at": { "type": "string" },
+    "lessons": { "type": "array", "items": { "$ref": "#/$defs/lesson" } }
+  },
+  "$defs": {
+    "lesson": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chapter_index", "chapter_title", "lesson_index", "lesson_title",
+                   "lesson_id", "url", "kind", "status"],
+      "properties": {
+        "chapter_index": { "type": "integer", "minimum": 1 },
+        "chapter_title": { "type": "string" },
+        "lesson_index": { "type": "integer", "minimum": 1 },
+        "lesson_title": { "type": "string" },
+        "lesson_id": { "type": "string", "minLength": 1 },
+        "url": { "type": "string" },
+        "kind": { "type": "string", "description": "video, or another content type (not downloaded)" },
+        "status": { "enum": ["pending", "downloaded", "failed", "skipped"] },
+        "path": { "type": ["string", "null"], "description": "mp4 path relative to the manifest" },
+        "bytes": { "type": ["integer", "null"] },
+        "duration_s": { "type": ["number", "null"] },
+        "video_id": { "type": ["string", "null"] },
+        "downloaded_at": { "type": ["string", "null"] },
+        "error": { "type": ["string", "null"] }
+      }
+    }
+  }
+}
