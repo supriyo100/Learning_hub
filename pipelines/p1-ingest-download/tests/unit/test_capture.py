@@ -33,3 +33,32 @@ def test_stream_ref_from_url_fills_default_headers():
     ref = capture.stream_ref_from_url(TS)
     assert ref.kind == "ts" and ref.video_id == VID
     assert ref.headers["Referer"] == "https://learn.krishnaikacademy.com/"
+
+
+UUID = "0d6b9a3e-1111-4222-8333-944455556666"
+
+
+def test_classify_mpd():
+    assert capture.classify_stream_url(f"https://cdn.example.test/{UUID}/master.mpd?x=1") == "mpd"
+
+
+def test_classify_m4s_tagmango_asset():
+    url = f"https://tagmango.com/t/{TOKEN}/assets/{UUID}/audio_0_0/seg-0001.m4s"
+    assert capture.classify_stream_url(url) == "m4s"
+    assert capture.classify_stream_url("https://other.example.test/x/seg-1.m4s") is None
+
+
+def test_stream_ref_from_m4s_url():
+    url = f"https://tagmango.com/t/{TOKEN}/assets/{UUID}/video_1/seg-0007.m4s"
+    ref = capture.stream_ref_from_url(url)
+    assert ref.kind == "m4s" and ref.expires_at is not None
+
+
+def test_capture_prefers_manifest_over_segment():
+    pick = capture.preferred_stream_kind
+    assert pick({"m4s", "mpd"}, segment_age_s=0) == "mpd"
+    assert pick({"ts", "m3u8"}, segment_age_s=0) == "m3u8"
+    assert pick({"m4s"}, segment_age_s=1) is None  # still waiting for a manifest
+    assert pick({"m4s"}, segment_age_s=6) == "m4s"
+    assert pick({"ts"}, segment_age_s=6) == "ts"
+    assert pick(set(), segment_age_s=99) is None

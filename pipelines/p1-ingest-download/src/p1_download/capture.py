@@ -8,6 +8,7 @@ import json
 import re
 import time
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 from llmops_common.log import get_logger
 from playwright.sync_api import BrowserContext, Page, Request
@@ -38,12 +39,36 @@ class NoStreamError(RuntimeError):
     pass
 
 
+MANIFEST_KINDS = ("mpd", "m3u8")  # preferred: they list every segment of every track
+SEGMENT_KINDS = ("m4s", "ts")  # a single segment; its siblings are probed
+SEGMENT_GRACE_S = 5
+
+
 def classify_stream_url(url: str) -> str | None:
-    path = url.split("?", 1)[0]
+    parts = urlsplit(url)
+    path = parts.path
+    if path.endswith(".mpd"):
+        return "mpd"
     if path.endswith(".m3u8"):
         return "m3u8"
     if path.endswith(".ts") and "/tm-encode/" in path:
         return "ts"
+    if (path.endswith(".m4s") and "/assets/" in path
+            and (parts.hostname or "").endswith("tagmango.com")):
+        return "m4s"
+    return None
+
+
+def preferred_stream_kind(kinds: set[str], segment_age_s: float,
+                          grace_s: float = SEGMENT_GRACE_S) -> str | None:
+    """A manifest wins at once; a bare segment only after grace_s with no manifest seen."""
+    for kind in MANIFEST_KINDS:
+        if kind in kinds:
+            return kind
+    if segment_age_s > grace_s:
+        for kind in SEGMENT_KINDS:
+            if kind in kinds:
+                return kind
     return None
 
 
@@ -68,7 +93,7 @@ def video_id_from_url(url: str) -> str | None:
 def stream_ref_from_url(url: str, headers: dict[str, str] | None = None) -> StreamRef:
     kind = classify_stream_url(url)
     if kind is None:
-        raise ValueError("expected a .m3u8 URL or a TagMango tm-encode .ts segment URL")
+        raise ValueError("expected a .m3u8/.mpd URL or a TagMango .ts/.m4s segment URL")
     return StreamRef(url=url, kind=kind, headers={**DEFAULT_HEADERS, **(headers or {})},
                      expires_at=jwt_expiry(url), video_id=video_id_from_url(url))
 
@@ -91,7 +116,7 @@ def _try_play(page: Page) -> None:
 
 
 def capture_stream(ctx: BrowserContext, lesson: Lesson, timeout_s: float = 45) -> StreamRef:
-    """Prefer the playlist request; accept a segment URL if no playlist shows up within 5 s."""
+    """Prefer a manifest request; accept a segment URL if no manifest shows up within 5 s."""
     page = ctx.new_page()
     found: dict[str, Request] = {}
 
@@ -106,14 +131,14 @@ def capture_stream(ctx: BrowserContext, lesson: Lesson, timeout_s: float = 45) -
         require_login(page)
         started = time.monotonic()
         next_nudge = started
-        ts_seen_at: float | None = None
+        segment_seen_at: float | None = None
         while time.monotonic() - started < timeout_s:
-            if "m3u8" in found:
-                return _ref_from_request(found["m3u8"])
-            if "ts" in found:
-                ts_seen_at = ts_seen_at or time.monotonic()
-                if time.monotonic() - ts_seen_at > 5:
-                    return _ref_from_request(found["ts"])
+            if segment_seen_at is None and any(k in found for k in SEGMENT_KINDS):
+                segment_seen_at = time.monotonic()
+            age = time.monotonic() - segment_seen_at if segment_seen_at else 0.0
+            kind = preferred_stream_kind(set(found), age)
+            if kind:
+                return _ref_from_request(found[kind])
             if not found and time.monotonic() >= next_nudge:
                 _try_play(page)
                 next_nudge = time.monotonic() + NUDGE_EVERY_S

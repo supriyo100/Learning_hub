@@ -34,7 +34,7 @@ class Lesson:
 @dataclass(frozen=True)
 class StreamRef:
     url: str
-    kind: str  # "m3u8" (playlist) or "ts" (a single segment; segments are probed)
+    kind: str  # manifest "m3u8" | "mpd", or one segment "ts" | "m4s" (siblings are probed)
     headers: dict[str, str] = field(default_factory=dict)
     expires_at: datetime | None = None
     video_id: str | None = None
