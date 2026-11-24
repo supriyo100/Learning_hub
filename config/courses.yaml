@@ -1,0 +1,30 @@
+# Courses that `uv run p1-download sync` keeps up to date. Links only: never put tokens here.
+# slug = folder under data/raw/; title may be blank (it is read from the site when listing).
+courses:
+  - slug: llmops-industry-ready-projects
+    title: LLMOPS-Industry Ready Projects
+    url: https://learn.krishnaikacademy.com/web/courses/details/683161a6c18881e4c512a80b
+    platform: tagmango-v1
+    resources: []
+
+  - slug: ai-forward-deployed-engineer-bootcamp
+    title: ""
+    url: https://learn.krishnaikacademy.com/v2/courses/6a8492f12689140f95e60b33
+    platform: tagmango-v2
+    resources: []
+
+  - slug: production-ai-engineering
+    title: ""
+    url: https://learn.krishnaikacademy.com/v2/courses/6a16f8935e281281cd6b1128
+    platform: tagmango-v2
+    resources:
+      - kind: notion
+        url: https://krishnaikacademy.notion.site/Production-AI-Engineering-3a8eba9593d080d7b876e8ced7d541f1
+
+  - slug: agentic-3
+    title: ""
+    url: https://learn.krishnaikacademy.com/v2/courses/69f857e79c6204c4362455cb
+    platform: tagmango-v2
+    resources:
+      - kind: craft
+        url: https://bugs-sleep-6uj.craft.me/agentic3

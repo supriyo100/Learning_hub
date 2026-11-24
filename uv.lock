@@ -1055,6 +1055,7 @@ dependencies = [
     { name = "jsonschema" },
     { name = "llmops-common" },
     { name = "playwright" },
+    { name = "pyyaml" },
     { name = "tqdm" },
 ]
 
@@ -1066,6 +1067,7 @@ requires-dist = [
     { name = "jsonschema", specifier = ">=4.22" },
     { name = "llmops-common", editable = "shared/python/common" },
     { name = "playwright", specifier = ">=1.47" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "tqdm", specifier = ">=4.66" },
 ]
 
