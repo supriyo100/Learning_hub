@@ -14,7 +14,10 @@ build/
 
 # Data never enters git (videos, manifests, browser login profile)
 data/
+# MPEG-TS media segments; TypeScript source under apps/ is code, not media
 *.ts
+!apps/**/*.ts
+*.m4s
 *.mp4
 *.part/
 
@@ -31,3 +34,12 @@ graphify-out/*
 # Local secrets (never committed)
 .env
 .env.*
+
+# Node / frontend build output
+node_modules/
+apps/hub/frontend/dist/
+*.tsbuildinfo
+
+# AI-SDLC harness outputs
+.ai-sdlc/
+.claude/state/
