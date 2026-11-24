@@ -31,16 +31,24 @@ class TokenExpiredError(HlsError):
     pass
 
 
+class Fmp4StreamError(HlsError):
+    """The playlist is fMP4 (#EXT-X-MAP) or has a separate audio rendition: use dash tracks."""
+
+
 @dataclass
 class Playlist:
     is_master: bool
     variants: list[tuple[int, str]] = field(default_factory=list)  # (bandwidth, url)
     segments: list[str] = field(default_factory=list)
     encrypted: bool = False
+    init_url: str | None = None  # #EXT-X-MAP: fMP4 init segment
+    audio: dict[str, str] = field(default_factory=dict)  # audio GROUP-ID -> rendition playlist
+    variant_audio: dict[str, str] = field(default_factory=dict)  # variant url -> GROUP-ID
 
 
 _BANDWIDTH = re.compile(r"BANDWIDTH=(\d+)")
 _KEY_METHOD = re.compile(r"METHOD=([A-Z0-9-]+)")
+_ATTR = re.compile(r'([A-Z0-9-]+)=("[^"]*"|[^,]*)')
 _SEGMENT_NAME = re.compile(r"^(?P<prefix>.*?)(?P<num>\d+)(?P<suffix>\.ts)$")
 _TM_ENCODE_DIR = re.compile(r"^(?P<dir>.*/tm-encode/[^/]+/)")
 
@@ -50,25 +58,43 @@ def short(url: str) -> str:
     return urlsplit(url).path.rsplit("/", 1)[-1][:80]
 
 
+def _attrs(line: str) -> dict[str, str]:
+    return {k: v.strip('"') for k, v in _ATTR.findall(line.split(":", 1)[-1])}
+
+
 def parse_playlist(text: str, base_url: str) -> Playlist:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines or not lines[0].startswith("#EXTM3U"):
         raise HlsError(f"not an m3u8 playlist: {short(base_url)}")
     playlist = Playlist(is_master=any(line.startswith("#EXT-X-STREAM-INF") for line in lines))
     bandwidth = 0
+    audio_group = ""
     for line in lines:
         if line.startswith("#EXT-X-STREAM-INF"):
             match = _BANDWIDTH.search(line)
             bandwidth = int(match.group(1)) if match else 0
-        elif line.startswith("#EXT-X-KEY"):
+            audio_group = _attrs(line).get("AUDIO", "")
+        elif line.startswith(("#EXT-X-KEY", "#EXT-X-SESSION-KEY")):
             match = _KEY_METHOD.search(line)
             if match and match.group(1) != "NONE":
                 playlist.encrypted = True
+        elif line.startswith("#EXT-X-MAP"):
+            uri = _attrs(line).get("URI")
+            if uri:
+                playlist.init_url = urljoin(base_url, uri)
+        elif line.startswith("#EXT-X-MEDIA"):
+            attrs = _attrs(line)
+            if attrs.get("TYPE") == "AUDIO" and attrs.get("URI"):
+                group = attrs.get("GROUP-ID", "")
+                if group not in playlist.audio or attrs.get("DEFAULT") == "YES":
+                    playlist.audio[group] = urljoin(base_url, attrs["URI"])
         elif not line.startswith("#"):
             url = urljoin(base_url, line)
             if playlist.is_master:
                 playlist.variants.append((bandwidth, url))
-                bandwidth = 0
+                if audio_group:
+                    playlist.variant_audio[url] = audio_group
+                bandwidth, audio_group = 0, ""
             else:
                 playlist.segments.append(url)
     return playlist
@@ -111,10 +137,14 @@ def resolve_segments(client: httpx.Client, ref: StreamRef, retries: int = 5,
         if not playlist.is_master:
             if not playlist.segments:
                 raise HlsError("playlist has no segments")
+            if playlist.init_url:
+                raise Fmp4StreamError("fMP4 playlist: download as tracks")
             return playlist.segments
         if not playlist.variants:
             raise HlsError("master playlist has no variants")
         url = max(playlist.variants)[1]
+        if playlist.variant_audio.get(url) in playlist.audio:
+            raise Fmp4StreamError("separate audio rendition: download as tracks")
     raise HlsError("playlist nesting too deep")
 
 
@@ -173,30 +203,39 @@ def download_segments(ref: StreamRef, out_dir: Path, workers: int = 8, *,
     try:
         urls = resolve_segments(client, ref, retries, backoff)
         paths = [out_dir / f"{i:05d}.ts" for i in range(len(urls))]
-        todo = [(u, p) for u, p in zip(urls, paths, strict=True)
-                if not (p.exists() and p.stat().st_size > 0)]
-
-        def fetch(url: str, path: Path) -> None:
-            tmp = path.with_suffix(".tmp")
-            tmp.write_bytes(_get(client, url, retries, backoff).content)
-            tmp.replace(path)
-
-        done = len(urls) - len(todo)
-        with tqdm(total=len(urls), initial=done, unit="seg", disable=not progress,
-                  leave=False) as bar, ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = [pool.submit(fetch, u, p) for u, p in todo]
-            try:
-                for future in as_completed(futures):
-                    future.result()
-                    done += 1
-                    bar.update(1)
-                    if on_progress:
-                        on_progress(done, len(urls))
-            except BaseException:
-                for future in futures:
-                    future.cancel()
-                raise
+        fetch_all(client, list(zip(urls, paths, strict=True)), workers, retries=retries,
+                  backoff=backoff, progress=progress, on_progress=on_progress)
         return paths
     finally:
         if own_client:
             client.close()
+
+
+def fetch_one(client: httpx.Client, url: str, path: Path, retries: int = 5,
+              backoff: float = 0.5) -> Path:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(_get(client, url, retries, backoff).content)
+    tmp.replace(path)
+    return path
+
+
+def fetch_all(client: httpx.Client, pairs: list[tuple[str, Path]], workers: int = 8, *,
+              retries: int = 5, backoff: float = 0.5, progress: bool = True,
+              on_progress: Callable[[int, int], None] | None = None) -> None:
+    """Fetch (url, path) pairs in parallel; paths already present with data are kept (resume)."""
+    todo = [(u, p) for u, p in pairs if not (p.exists() and p.stat().st_size > 0)]
+    done = len(pairs) - len(todo)
+    with tqdm(total=len(pairs), initial=done, unit="seg", disable=not progress,
+              leave=False) as bar, ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(fetch_one, client, u, p, retries, backoff) for u, p in todo]
+        try:
+            for future in as_completed(futures):
+                future.result()
+                done += 1
+                bar.update(1)
+                if on_progress:
+                    on_progress(done, len(pairs))
+        except BaseException:
+            for future in futures:
+                future.cancel()
+            raise

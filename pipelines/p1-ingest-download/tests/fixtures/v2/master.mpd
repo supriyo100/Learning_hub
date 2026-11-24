@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetic MPD in the layout of the live v2 player (see docs/work/2026-11-24-v2-capture-spike.md):
+     shortened timelines, no DRM markers, no hosts or tokens. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" mediaPresentationDuration="PT20.0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-main:2011" type="static">
+  <Period>
+    <AdaptationSet contentType="video" id="0" maxHeight="720" maxWidth="1280" segmentAlignment="true">
+      <Representation bandwidth="3341610" codecs="avc1.64001f" height="720" id="video_1" mimeType="video/mp4" width="1280">
+        <SegmentTemplate initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number$.m4s" startNumber="1" timescale="90000">
+          <SegmentTimeline>
+            <S d="540000" r="2" t="0" />
+            <S d="180000" t="1620000" />
+          </SegmentTimeline>
+        </SegmentTemplate>
+      </Representation>
+      <Representation bandwidth="1041835" codecs="avc1.64001e" height="360" id="video_2" mimeType="video/mp4" width="640">
+        <SegmentTemplate initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number$.m4s" startNumber="1" timescale="90000">
+          <SegmentTimeline>
+            <S d="540000" r="2" t="0" />
+            <S d="180000" t="1620000" />
+          </SegmentTimeline>
+        </SegmentTemplate>
+      </Representation>
+    </AdaptationSet>
+    <AdaptationSet contentType="audio" id="1" lang="und" segmentAlignment="true">
+      <Representation audioSamplingRate="44100" bandwidth="78652" codecs="mp4a.40.2" id="audio_0_0" mimeType="audio/mp4">
+        <SegmentTemplate initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number$.m4s" startNumber="1" timescale="44100">
+          <SegmentTimeline>
+            <S d="265216" t="0" />
+            <S d="264192" r="1" t="265216" />
+            <S d="88200" t="793600" />
+          </SegmentTimeline>
+        </SegmentTemplate>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
