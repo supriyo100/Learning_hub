@@ -55,3 +55,5 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
 "notebooks/*" = ["E501"]
+# Learning notebooks: deliberate bugs to fix, names shared across cells, per-question imports.
+"Python_Learning/**" = ["E402", "E501", "E731", "F401", "F404", "F811", "F821", "F823", "I001", "B", "UP"]
