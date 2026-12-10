@@ -17,8 +17,9 @@ Two notebooks per topic: **read the example, then solve the practice set.**
 | 10 | 🧮 DSA: hash maps, two pointers, sliding window, binary search, stacks, heaps, linked lists, trees, graphs, DP, backtracking, LRU, union-find, trie (+ BOM order, knapsack, k-way merge) | [examples](Examples_notebooks/10_dsa.ipynb) | [practice](Practice_notebooks/10_dsa.ipynb) | 46 |
 | 11 | ⚡ Async: `gather`, tasks, `TaskGroup`, timeouts, semaphores, queues, cancellation, locks, `to_thread` (+ retry/backoff, hedged requests, single-flight, solver subprocesses) | [examples](Examples_notebooks/11_async.ipynb) | [practice](Practice_notebooks/11_async.ipynb) | 29 |
 | 12 | 🐼 pandas DataFrames: selection, groupby, merge, reshape, cleaning, dates, vectorization, copy-on-write (+ FEFO, validation, reconciliation, solver inputs) | [examples](Examples_notebooks/12_pandas_dataframes.ipynb) | [practice](Practice_notebooks/12_pandas_dataframes.ipynb) | 42 |
+| 13 | 📦 Lists, arrays (`array.array` + NumPy), dicts, tuples: 34 worked examples, then practice | examples are inside the practice notebook | [practice](Practice_notebooks/13_list_array_dict_tuple.ipynb) | 45 |
 
-**273 questions** across four levels: 🟢 Basic, 🟡 Intermediate, 🔴 Advanced and 🏭 Production.
+**318 questions** across four levels: 🟢 Basic, 🟡 Intermediate, 🔴 Advanced and 🏭 Production.
 
 ## How the practice notebooks work
 - Run the **Setup** cell first.
