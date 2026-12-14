@@ -6,9 +6,18 @@ taken through the whole ML lifecycle on real de-identified EMR data, with each s
 | File | What it is |
 |---|---|
 | `ehr_readmission_mlops_gcp.ipynb` | Executed notebook: contract, cohort, features (ICD, labs, text), grouped CV, gate, registry, serving, drift, plus the GCP code (Healthcare API, BigQuery/BQML, KFP pipeline, Model Monitoring, GitHub Actions) and an interview drill |
-| `mlops_gcp_ehr_guide.html` | Interactive guide. Open it in a browser. |
+| `mlops_gcp_ehr_guide.html` | Interactive guide: pipeline trace, five step-by-step production scenarios (FHIR ingest, PR/CI, monthly CT run, drift incident, canary rollback), results, architecture, MLOps levels, CI/CD, code verified against current packages, interview drill |
 | `metrics_summary.json` | Aggregate-only metrics exported by the notebook (no patient rows) |
 | `guide_template.html`, `build_guide.py` | Source for the guide; the build step injects the JSON |
+| `assets/` | Diagrams from Google Cloud docs (CC BY 4.0), listed in `assets/SOURCES.md` |
+| `ml-model-cheatsheet.pdf` | BigQuery ML model-selection cheatsheet, linked from the guide |
+
+Open the guide over HTTP so the SVG diagrams render: `uv run python -m http.server -d Cloud/mlops_gcp_ehr`,
+then visit `http://localhost:8000/mlops_gcp_ehr_guide.html`.
+
+The code in the guide was checked on 2026-12-14 against `kfp` 2.18.3, `google-cloud-pipeline-components`
+2.23.1 and `google-cloud-aiplatform` 2.12.0 (op names, import paths and argument names), plus the current
+official `automl_tabular_classification_beans` notebook.
 
 ## Data
 

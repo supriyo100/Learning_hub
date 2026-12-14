@@ -24,7 +24,7 @@ html{scroll-behavior:smooth}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.6 var(--font);-webkit-font-smoothing:antialiased}
 a{color:var(--compare)}
 :focus-visible{outline:3px solid var(--compare);outline-offset:2px;border-radius:4px}
-code,pre{font-family:var(--mono)}
+code,pre{font-family:var(--mono);font-variant-ligatures:none}
 .wrap{max-width:1180px;margin:0 auto;padding:0 24px}
 
 /* nav */
@@ -180,13 +180,68 @@ footer .wrap{border-top:1px solid var(--line);padding-top:20px}
 @media (max-width:760px){.monitor{overflow-x:auto}.monitor svg{min-width:900px}}
 .scope{align-self:start}
 @media (max-width:560px){ol.timeline{grid-template-columns:1fr} .arch{grid-template-columns:1fr}}
+
+/* scenarios */
+.sc-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:22px}
+.sc-tabs button{font:700 15px/1.3 var(--font);text-align:left;padding:12px 14px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.sc-tabs button small{display:block;font-weight:500;color:var(--muted);font-size:13px;margin-top:3px}
+.sc-tabs button[aria-selected="true"]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.sc-head{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:28px;margin-bottom:22px}
+.sc-head h3{font-size:clamp(21px,2.2vw,26px);line-height:1.2;letter-spacing:-.015em;margin:0 0 10px}
+.sc-head .say{border-left:3px solid var(--compare);padding:6px 0 6px 14px;color:var(--ink-2);margin:0;max-width:62ch}
+.sc-meta{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14.5px;margin:0;align-self:start;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.sc-meta dt{color:var(--muted);font-weight:600}
+.sc-meta dd{margin:0}
+.sc-body{display:grid;grid-template-columns:minmax(0,.78fr) minmax(0,1.4fr);gap:24px;align-items:start}
+ol.steps{list-style:none;margin:0;padding:0 0 0 6px;border-left:2px solid var(--line);position:sticky;top:70px}
+ol.steps button{display:grid;grid-template-columns:58px 1fr;gap:8px;width:100%;text-align:left;background:none;border:0;padding:10px 12px 10px 16px;cursor:pointer;font:inherit;color:var(--ink);position:relative;border-radius:0 10px 10px 0}
+ol.steps button::before{content:"";position:absolute;left:-14px;top:15px;width:12px;height:12px;border-radius:50%;background:var(--paper);border:2px solid #9AA9B8}
+ol.steps button:hover{background:#EAF0F4}
+ol.steps button[aria-current="step"]{background:var(--panel);box-shadow:0 0 0 1px var(--line)}
+ol.steps button[aria-current="step"]::before{background:var(--signal);border-color:var(--signal)}
+ol.steps .t{font:500 13px/1.5 var(--mono);color:var(--muted);padding-top:1px}
+ol.steps b{display:block;font-size:15px;line-height:1.35}
+ol.steps .who{display:block;font-size:13px;color:var(--ink-2);margin-top:2px}
+.step-detail{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-lg);padding:24px}
+.step-detail h4{font-size:20px;margin:0 0 2px;letter-spacing:-.01em}
+.step-detail .who{color:var(--signal);font-weight:700;margin:0 0 12px;font-size:14.5px}
+.step-detail p{margin:0 0 12px;max-width:68ch}
+.step-detail .lbl{display:flex;justify-content:space-between;align-items:baseline;font:600 13px var(--font);color:var(--ink-2);margin:16px 0 6px}
+.step-detail .lbl em{font-style:normal;font-weight:500;color:var(--muted)}
+pre.code.log{background:#0E2620;color:#C9EEDF;max-height:300px}
+.gotcha{border-left:3px solid var(--watch);background:var(--watch-soft);padding:11px 14px;border-radius:0 8px 8px 0;margin-top:16px;font-size:14.5px;color:#4A3A00}
+.gotcha b{color:#5C4500}
+.step-nav{display:flex;gap:8px;margin-top:18px;align-items:center}
+.step-nav button{font:600 14px var(--font);padding:8px 14px;border-radius:8px;border:1.5px solid var(--line);background:var(--panel);cursor:pointer;color:var(--ink)}
+.step-nav button:disabled{opacity:.4;cursor:default}
+.step-nav span{color:var(--muted);font-size:14px;margin-left:auto}
+table.t.dec td:first-child{font-weight:700;white-space:nowrap}
+
+/* figures from the docs */
+figure.doc{margin:0}
+figure.doc img{display:block;width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px}
+figure.doc figcaption{font-size:13px;color:var(--muted);margin-top:8px;line-height:1.45}
+.figrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:14px}
+
+/* verified */
+table.t.diff code{font-size:12.5px;background:#EEF2F6;padding:1px 5px;border-radius:4px}
+table.t.diff td:nth-child(2) code{background:var(--signal-soft);color:#0F4F3E}
+.pins{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.pins span{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:14px}
+.pins b{font-family:var(--mono);font-weight:500;font-size:13px}
+.copy{float:right;font:600 13px var(--font);padding:5px 11px;border-radius:7px;border:1.5px solid var(--line);background:var(--panel);cursor:pointer;color:var(--ink)}
+.srcs{columns:2;column-gap:28px;font-size:14.5px;padding-left:18px;margin:0}
+.srcs li{margin-bottom:6px;break-inside:avoid}
+
+@media (max-width:1000px){.sc-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){.sc-head,.sc-body,.figrow{grid-template-columns:1fr} ol.steps{position:static} .srcs{columns:1}}
 </style>
 </head>
 <body>
 <nav class="top" aria-label="Sections"><div class="wrap">
   <span class="brand">readmit30 on GCP</span>
-  <a href="#pipeline">Pipeline</a><a href="#results">Demo results</a><a href="#architecture">Architecture</a>
-  <a href="#observability">Metrics scope</a><a href="#maturity">MLOps levels</a><a href="#cicd">CI/CD</a><a href="#drill">Interview drill</a>
+  <a href="#pipeline">Pipeline</a><a href="#scenarios">Scenarios</a><a href="#results">Demo results</a><a href="#architecture">Architecture</a>
+  <a href="#observability">Metrics scope</a><a href="#maturity">MLOps levels</a><a href="#cicd">CI/CD</a><a href="#verified">Verified code</a><a href="#drill">Interview drill</a>
 </div></nav>
 
 <header class="hero" id="pipeline"><div class="wrap">
@@ -205,6 +260,19 @@ footer .wrap{border-top:1px solid var(--line);padding-top:20px}
   <div class="monitor"><svg id="trace" viewBox="0 0 1140 220" role="group" aria-label="Pipeline stages"></svg></div>
   <div class="detail" id="detail" aria-live="polite"></div>
 </div></header>
+
+<section id="scenarios"><div class="wrap">
+  <h2>Five real days in the life of this pipeline</h2>
+  <p class="intro">The trace above shows the stages. Production is about the events that set them off.
+    Each scenario below is a step-by-step run log: the time, who or what acts, the exact command or code, and what you would see on screen.
+    Numbers marked <b>demo run</b> come from the notebook. Everything else is labelled <b>illustrative</b>.</p>
+  <div class="sc-tabs" role="tablist" id="scTabs"></div>
+  <div id="scHead" class="sc-head"></div>
+  <div class="sc-body">
+    <ol class="steps" id="scSteps" aria-label="Steps in this scenario"></ol>
+    <div class="step-detail" id="scDetail" aria-live="polite"></div>
+  </div>
+</div></section>
 
 <section id="results"><div class="wrap">
   <h2>What the pipeline produced on real EMR data</h2>
@@ -264,6 +332,13 @@ footer .wrap{border-top:1px solid var(--line);padding-top:20px}
     <div><b>Identity</b>One least-privilege service account per pipeline. Workload Identity Federation for CI, so there are no JSON keys.</div>
     <div><b>Compliance</b>BAA signed. HIPAA-covered services only. Data Access audit logs on. De-identify before the sandbox.</div>
   </div>
+  <div class="panel" style="margin-top:22px">
+    <h3>Which model type? Google's BigQuery ML cheatsheet</h3>
+    <p class="sub" style="max-width:80ch">Start from the task, then the model family. Readmission is <b>"Predict between categories"</b>, and that branch lists logistic regression,
+      boosted trees and the AutoML Tables classifier. Those are exactly the candidates in this project: the GLM, the boosting challenger and the AutoML run in the CT pipeline.
+      Anomaly detection (fraud, credit risk) and ARIMA_PLUS forecasting are the branches to mention for claims and census questions.</p>
+    <p style="margin:0"><a href="ml-model-cheatsheet.pdf" target="_blank" rel="noopener">Open the model-selection cheatsheet (PDF, 1 page)</a></p>
+  </div>
 </div></section>
 
 <section id="observability"><div class="wrap">
@@ -315,6 +390,12 @@ footer .wrap{border-top:1px solid var(--line);padding-top:20px}
   <span class="k">selector</span>: {matchLabels: {app: readmit30-serve}}
   <span class="k">endpoints</span>: [{port: metrics, interval: 30s}]</pre>
     </div>
+    <div class="panel wide">
+      <h3>The same system in Google's own diagram</h3>
+      <p class="sub">Collectors on the left push into Monarch through the Cloud Monitoring ingest API. Grafana, the Prometheus UI and rule evaluators on the right read back with PromQL. The metrics scope decides which projects one read client can see.</p>
+      <figure class="doc"><img src="assets/gmp-architecture.png" alt="Managed Service for Prometheus architecture: collectors write to Monarch via the ingest API; Grafana and other read clients query with PromQL" loading="lazy" width="1604" height="962">
+        <figcaption>Google Cloud Managed Service for Prometheus overview, Google Cloud documentation. CC BY 4.0.</figcaption></figure>
+    </div>
   </div>
 </div></section>
 
@@ -323,6 +404,24 @@ footer .wrap{border-top:1px solid var(--line);padding-top:20px}
   <p class="intro">From Google's <em>Continuous delivery and automation pipelines in ML</em>. The jump that matters is level 1, where you stop shipping a model file and start shipping the pipeline that makes it.</p>
   <div class="levels" role="tablist" id="levels"></div>
   <div class="panel level-body" id="levelBody"></div>
+  <div class="panel" style="margin-top:22px">
+    <figure class="doc" id="levelFig"></figure>
+  </div>
+  <div class="figrow">
+    <div class="panel"><h3>Why the pipeline matters more than the model</h3>
+      <p class="sub">The ML code is the small box in the middle. Configuration, data collection, verification, serving and monitoring are most of the system, and they're what level 1 automates.</p>
+      <figure class="doc"><img src="assets/mlops-elements.png" alt="Elements of an ML system: ML code is a small box surrounded by configuration, data collection, feature extraction, data verification, serving infrastructure and monitoring" loading="lazy" width="1318" height="546">
+        <figcaption>Google Cloud Architecture Center, <em>MLOps: Continuous delivery and automation pipelines in ML</em>. CC BY 4.0.</figcaption></figure></div>
+    <div class="panel"><h3>What this looks like in this project</h3>
+      <table class="t"><tbody>
+        <tr><td><b>ML code</b></td><td>the sklearn Pipeline in notebook §6–7: about 40 lines</td></tr>
+        <tr><td><b>Data verification</b></td><td>the 14-check contract, run in CI and as pipeline step 1</td></tr>
+        <tr><td><b>Feature extraction</b></td><td>BigQuery SQL over FHIR tables, shared by training and scoring</td></tr>
+        <tr><td><b>Serving</b></td><td>a custom container with a named-field contract, plus nightly batch</td></tr>
+        <tr><td><b>Monitoring</b></td><td>Model Monitoring v2 drift, delayed-label AUROC, service SLOs</td></tr>
+        <tr><td><b>Process management</b></td><td>Vertex AI Pipelines, schedules, the gate and the registry</td></tr>
+      </tbody></table></div>
+  </div>
 </div></section>
 
 <section id="cicd"><div class="wrap">
@@ -343,6 +442,45 @@ footer .wrap{border-top:1px solid var(--line);padding-top:20px}
         <tr><td><b>Infra</b></td><td><code>terraform plan</code> runs clean; policy checks pass (no public buckets)</td></tr>
       </tbody></table>
     </div>
+    <div class="panel wide">
+      <h3>Google's six stages of the CI/CD + CT pipeline</h3>
+      <p class="sub">Development, then CI builds and tests the components, CD deploys the pipeline, it runs automatically, the model is delivered, and monitoring closes the loop. The timeline above is this diagram for one repository.</p>
+      <figure class="doc"><img src="assets/mlops-cicd-stages.svg" width="1056" height="496" alt="Stages of the CI/CD automated ML pipeline: development and experimentation, pipeline continuous integration, pipeline continuous delivery, automated triggering, model continuous delivery, monitoring" loading="lazy">
+        <figcaption>Google Cloud Architecture Center, <em>MLOps: Continuous delivery and automation pipelines in ML</em>. CC BY 4.0.</figcaption></figure>
+    </div>
+  </div>
+</div></section>
+
+<section id="verified"><div class="wrap">
+  <h2>Checked against Google's code, December 2026</h2>
+  <p class="intro">The 2021 Vertex Pipelines AutoML blog is still the best walkthrough of this pattern, but its code predates KFP 2.
+    Everything on this page was checked against the packages on PyPI today and the current official notebook that replaced the blog's.
+    Use the right-hand column in an interview.</p>
+  <div class="pins" id="pins"></div>
+  <div class="panel">
+    <h3>What changed since the blog</h3>
+    <table class="t diff"><thead><tr><th>In the 2021 blog</th><th>What runs today</th><th>Why it matters</th></tr></thead><tbody id="diffRows"></tbody></table>
+  </div>
+  <div class="panel" style="margin-top:22px">
+    <button class="copy" id="copyPipe">Copy code</button>
+    <h3>The readmit30 pipeline, assembled from verified parts</h3>
+    <p class="sub">Every import path and argument below exists in <code>google-cloud-pipeline-components</code> 2.23.1 and <code>kfp</code> 2.18.3. Its structure follows the official <code>automl_tabular_classification_beans</code> notebook, adapted to readmission.</p>
+    <pre class="code" id="pipeCode" style="max-height:640px"></pre>
+  </div>
+  <div class="panel" style="margin-top:22px">
+    <h3>Sources</h3>
+    <ul class="srcs">
+      <li><a href="https://docs.cloud.google.com/architecture/mlops-continuous-delivery-and-automation-pipelines-in-machine-learning">MLOps: Continuous delivery and automation pipelines in ML</a> (Architecture Center)</li>
+      <li><a href="https://cloud.google.com/blog/topics/developers-practitioners/use-vertex-pipelines-build-automl-classification-end-end-workflow">Use Vertex Pipelines to build an AutoML classification end-to-end workflow</a> (blog, 2021)</li>
+      <li><a href="https://github.com/GoogleCloudPlatform/vertex-ai-samples/blob/main/notebooks/official/pipelines/automl_tabular_classification_beans.ipynb">automl_tabular_classification_beans.ipynb</a> (current official notebook)</li>
+      <li><a href="https://github.com/kubeflow/pipelines/tree/master/components/google-cloud">kubeflow/pipelines: components/google-cloud</a> (GCPC source)</li>
+      <li><a href="https://docs.cloud.google.com/healthcare-api/docs/how-tos/fhir-bigquery-streaming">Streaming FHIR resource changes to BigQuery</a></li>
+      <li><a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/machine-learning/model-monitoring/set-up-model-monitoring">Set up model monitoring (v2)</a></li>
+      <li><a href="https://docs.cloud.google.com/stackdriver/docs/managed-prometheus">Managed Service for Prometheus</a> and <a href="https://docs.cloud.google.com/stackdriver/docs/managed-prometheus/setup-managed">managed collection setup</a></li>
+      <li><a href="https://github.com/google-github-actions/auth">google-github-actions/auth</a> (Workload Identity Federation)</li>
+      <li><a href="ml-model-cheatsheet.pdf">BigQuery ML model-selection cheatsheet</a> (local PDF)</li>
+    </ul>
+    <p class="sub" style="margin-top:12px">Diagrams in <code>assets/</code> are from Google Cloud documentation, licensed CC BY 4.0; code samples there are Apache 2.0. The blog's own figures aren't copied here because their license isn't stated.</p>
   </div>
 </div></section>
 
@@ -391,10 +529,15 @@ const STAGES = [
   code:`gcloud healthcare fhir-stores create emr \\
   --dataset=ehr --location=us-central1 --version=R4
 
-# stream every FHIR write into BigQuery
-gcloud healthcare fhir-stores update emr --dataset=ehr \\
-  --location=us-central1 \\
-  --stream-configs=bigquery-destination-dataset=bq://$PROJECT.ehr_fhir,schema-type=analytics_v2
+# stream every FHIR write into BigQuery (documented REST call)
+curl -X PATCH \\
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" \\
+  -H "Content-Type: application/json; charset=utf-8" \\
+  "https://healthcare.googleapis.com/v1/projects/$PROJECT/locations/us-central1/datasets/ehr/fhirStores/emr?updateMask=streamConfigs" \\
+  -d '{"streamConfigs": [{"bigqueryDestination": {
+        "datasetUri": "bq://'$PROJECT'.ehr_fhir",
+        "schemaConfig": {"schemaType": "ANALYTICS_V2"},
+        "writeDisposition": "WRITE_APPEND"}}]}'
 
 # de-identified copy for the data-science sandbox
 gcloud healthcare datasets deidentify ehr \\
@@ -458,14 +601,21 @@ precision_score(y_te, p >= thr)`,
   what:`Coded thresholds agreed with the clinical owner: AUROC ≥ ${DATA.gate.thresholds.min_auroc}, beats the baseline, Brier ≤ ${DATA.gate.thresholds.max_brier}, subgroup AUROC gap ≤ ${DATA.gate.thresholds.max_slice_auroc_gap}. Decision for this run: ${DATA.gate.decision.toUpperCase()}.`,
   why:"The release decision is code, versioned and reviewable, not a meeting. A correct rejection is the gate working.",
   inputs:"evaluation metrics", outputs:'"deploy" or "reject"',
-  code:`@dsl.component
-def gate(model: Input[Artifact], min_auroc: float, baseline: float) -> str:
-    auroc = load_eval(model)["auRoc"]
-    return "deploy" if auroc >= min_auroc and auroc > baseline else "reject"
+  code:`@dsl.component(packages_to_install=["google-cloud-aiplatform"])
+def gate(project: str, location: str, model: Input[Artifact],
+         min_auroc: float, baseline_auroc: float) -> str:
+    from google.cloud import aiplatform
+    aiplatform.init(project=project, location=location)
+    m = aiplatform.Model(model.metadata["resourceName"])   # not model.uri
+    auroc = m.list_model_evaluations()[0].to_dict()["metrics"]["auRoc"]
+    return "deploy" if auroc >= min_auroc and auroc > baseline_auroc else "reject"
 
-decision = gate(model=train.outputs["model"], min_auroc=0.70, baseline=0.62)
-with dsl.If(decision.output == "deploy"):
-    ModelDeployOp(model=train.outputs["model"], endpoint=ep.outputs["endpoint"])`,
+decision = gate(project=project, location=location, model=train.outputs["model"],
+                min_auroc=${DATA.gate.thresholds.min_auroc}, baseline_auroc=${fmt(T.baseline_auroc)})
+with dsl.If(decision.output == "deploy", name="deploy-gate"):
+    ModelDeployOp(model=train.outputs["model"], endpoint=ep.outputs["endpoint"],
+                  dedicated_resources_machine_type="n1-standard-4",
+                  dedicated_resources_min_replica_count=1)`,
   q:"What if the model fails the gate the day before release?", a:"Nothing ships, and that is the feature. Report why (here: test CI 0.34–0.82 on 55 patients), propose more data or features, and re-run the same pipeline.", nb:"§9"},
  {id:"register", name:"Register", svc:"Vertex AI Model Registry", loops:["cd"],
   what:`Each run writes a model version with lineage: git SHA, data fingerprint, metrics, gate result, runtime versions and intended use. The demo wrote readmit30/v${DATA.registry_version}. Aliases (champion / challenger) decide what the endpoint serves.`,
@@ -496,7 +646,8 @@ with dsl.If(decision.output == "deploy"):
   what:"Skew (production vs training) and drift (this window vs the last) per feature: Jensen–Shannon distance for numeric features, L∞ for categorical. Delayed labels arrive after 30 days and are joined in BigQuery, and monthly AUROC becomes a custom metric. Alerts go to Pub/Sub, which triggers a retrain after triage.",
   why:"Readmission labels arrive 30+ days late, so input drift is the early warning and performance is the confirmation.",
   inputs:"request–response logs in BigQuery", outputs:"alerts, drift dashboards, retrain trigger",
-  code:`skew  = model_monitoring.SkewDetectionConfig(
+  code:`# Model Monitoring v1 (GA), attached to an endpoint. For v2, see scenario 4.
+skew  = model_monitoring.SkewDetectionConfig(
     data_source=f"bq://{PROJECT}.ml.readmit_features",
     target_field="readmit_30d", skew_thresholds={"age": .15, "creatinine": .15})
 drift = model_monitoring.DriftDetectionConfig(drift_thresholds={"insurance": .2})
@@ -741,7 +892,14 @@ function showLevel(i){
     <p>${l.p}</p><p class="sub">Green steps are automated.</p></div>
     <div><p><b>Main risk:</b> ${l.risk}</p><p><b>In this project:</b> ${l.here}</p>
     <p class="qa"><b>Say it like this</b>“At level 1 and above we deploy a pipeline, not a model, so experimentation and production run the same code.”</p></div>`;
+  const f = LEVEL_FIG[i];
+  $("#levelFig").innerHTML = `<img src="assets/${f.src}" width="${f.w}" height="${f.h}" alt="${f.alt}" loading="lazy"><figcaption>${f.cap} Source: Google Cloud Architecture Center, <em>MLOps: Continuous delivery and automation pipelines in ML</em>. CC BY 4.0.</figcaption>`;
 }
+const LEVEL_FIG = [
+  {src:"mlops-level0-manual.svg", w:1056, h:392, alt:"MLOps level 0: manual, script-driven process from data to a model registry, then a separate deployment", cap:"Level 0. The dashed lines split ML from Ops and experimentation from production. The trained model crosses both by hand, through the registry."},
+  {src:"mlops-level1-ct.svg", w:1056, h:732, alt:"MLOps level 1: an automated pipeline with data validation, training, evaluation and model validation feeding a model registry, with a feature store and ML metadata", cap:"Level 1. The orchestrated experiment and the production pipeline are the same code. Look for the trigger, data validation, model validation and the metadata store."},
+  {src:"mlops-level2-cicd.svg", w:1056, h:670, alt:"MLOps level 2: CI/CD automation with source repository, pipeline CI, package store and automated pipeline deployment feeding the level 1 pipeline", cap:"Level 2. The numbered steps are the six stages: experiment, CI builds and packages components, CD deploys the pipeline, the pipeline runs, CD serves the model, monitoring triggers the next run. Here that's GitHub Actions, Artifact Registry and Vertex AI Pipelines."},
+];
 document.querySelectorAll("#levels button").forEach(b => b.addEventListener("click", () => showLevel(+b.dataset.l)));
 showLevel(1);
 
@@ -765,7 +923,7 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v5
       - run: uv sync && uv run ruff check . && uv run pytest -q
       - run: uv run python -m pipelines.readmit.compile
@@ -775,8 +933,8 @@ jobs:
     environment: staging
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: google-github-actions/auth@v2
+      - uses: actions/checkout@v7
+      - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: \${{ vars.WIF_PROVIDER }}
           service_account: \${{ vars.DEPLOY_SA }}
@@ -789,6 +947,535 @@ jobs:
     steps:
       - run: uv run python -m pipelines.readmit.submit --env prod --canary 10`);
 
+/* ---------- scenarios ---------- */
+const DR = Object.fromEntries(DATA.drift.map(r => [r.feature, r]));
+const JS_T = 0.1; // Model Monitoring v2 default drift threshold used in Google's sample
+const driftLog = DATA.drift.filter(r => r.type !== "output").map(r => {
+  const m = r.type === "categorical" ? "l_infinity" : "jensen_shannon";
+  const over = r.js_or_linf > JS_T;
+  return `${r.feature.padEnd(16)} ${m.padEnd(15)} ${fmt(r.js_or_linf, 3)}  threshold ${JS_T}  ${over ? "ANOMALY" : "ok"}`;
+}).join("\n");
+const nAnom = DATA.drift.filter(r => r.type !== "output" && r.js_or_linf > JS_T).length;
+const LBL = {demo:"From the demo run", illus:"Illustrative output", docs:"As documented by Google"};
+
+const SCEN = [
+{tab:"A discharge reaches BigQuery", sub:"Data path · minutes to hours",
+ title:"08:02, a patient goes home. By 06:00 the next day they're on the call list.",
+ say:"The model never reads the EHR directly. FHIR streams into BigQuery, a view rebuilds discharge-grain features, and one batch job scores the list each morning.",
+ meta:[["Trigger","ADT discharge (A03) becomes a FHIR Encounter"],["Loop","Data path, feeds CT and scoring"],["Systems","Healthcare API, BigQuery, Batch Prediction"],["Outcome","Patient scored on the morning worklist"]],
+ steps:[
+  {t:"08:02", who:"EHR interface engine", title:"The Encounter is written to the FHIR store",
+   body:"The interface engine (Rhapsody, Mirth, Epic Bridges) turns the ADT A03 discharge message into a FHIR R4 <code>Encounter</code> with <code>status: finished</code> and posts it to the Healthcare API. Every write creates a new resource version with its own <code>meta.versionId</code>.",
+   code:`curl -X POST \\
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" \\
+  -H "Content-Type: application/fhir+json; charset=utf-8" \\
+  "https://healthcare.googleapis.com/v1/projects/$PROJECT/locations/us-central1/datasets/ehr/fhirStores/emr/fhir/Encounter" \\
+  -d '{
+    "resourceType": "Encounter",
+    "status": "finished",
+    "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "IMP"},
+    "subject": {"reference": "Patient/synthetic-0042"},
+    "period": {"start": "2026-12-09T14:20:00Z", "end": "2026-12-14T08:02:00Z"},
+    "hospitalization": {"dischargeDisposition": {"text": "Home with services"}}
+  }'`,
+   out:`HTTP/1.1 201 Created
+Location: .../fhir/Encounter/5c1e.../_history/MTc5NzI1...
+{"resourceType": "Encounter", "id": "5c1e...",
+ "meta": {"versionId": "MTc5NzI1...", "lastUpdated": "2026-12-14T08:02:11.482+00:00"},
+ "status": "finished", ...}`, src:"illus"},
+  {t:"once", who:"Platform team, one-time setup", title:"Streaming to BigQuery is switched on",
+   body:"Streaming is configured once, on the store, by patching <code>streamConfigs</code>. Pick <code>ANALYTICS_V2</code>: it's the <code>ANALYTICS</code> schema plus support for extensions that repeat the same URL and for contained resources. Leave out <code>resourceTypes</code> and every type streams. The Cloud Healthcare Service Agent needs BigQuery permissions first.",
+   code:`curl -X PATCH \\
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" \\
+  -H "Content-Type: application/json; charset=utf-8" \\
+  "https://healthcare.googleapis.com/v1/projects/$PROJECT/locations/us-central1/datasets/ehr/fhirStores/emr?updateMask=streamConfigs" \\
+  -d '{"streamConfigs": [{
+        "resourceTypes": ["Encounter", "Condition", "Observation", "MedicationRequest"],
+        "bigqueryDestination": {
+          "datasetUri": "bq://'$PROJECT'.ehr_fhir",
+          "schemaConfig": {"schemaType": "ANALYTICS_V2"},
+          "writeDisposition": "WRITE_APPEND"}}]}'`,
+   gotcha:"<b>Imports from Cloud Storage are not streamed.</b> A historical backfill loaded with <code>fhirStores.import</code> never reaches BigQuery by itself. Run a one-off FHIR export to BigQuery for history, or the training table silently starts on go-live day.", src:"docs"},
+  {t:"08:02", who:"BigQuery", title:"A new row lands next to the old versions",
+   body:"Streaming appends one row per version, so the <code>Encounter</code> table is a change log: the in-progress and finished versions of this stay both exist. Query a view that keeps the latest version of each resource and drops deletes. The SQL below is Google's documented pattern.",
+   code:`CREATE OR REPLACE VIEW ehr_fhir.Encounter_latest AS
+SELECT * EXCEPT (_resource_row_id)
+FROM (
+  SELECT ROW_NUMBER() OVER (PARTITION BY id
+           ORDER BY meta.lastUpdated DESC, commitTimestamp DESC) AS _resource_row_id, *
+  FROM \`PROJECT_ID.ehr_fhir.Encounter\` AS p
+) AS p
+WHERE p._resource_row_id = 1
+  AND NOT EXISTS (SELECT * FROM UNNEST(p.meta.tag) WHERE code = 'DELETE');`,
+   out:`id      versionId  status       meta.lastUpdated         in view?
+5c1e..  MTc4...    in-progress  2026-12-09 14:21:03 UTC  no
+5c1e..  MTc5...    finished     2026-12-14 08:02:11 UTC  yes`, src:"illus"},
+  {t:"02:00", who:"BigQuery scheduled query", title:"Features rebuild at discharge grain",
+   body:"One row per finished inpatient stay, using only facts timestamped before discharge. It's the same logic as notebook §5 (prior admissions, comorbidity flags, last labs), pointed at FHIR tables instead of MIMIC CSVs. In the analytics schema, FHIR dateTimes are strings, so cast them.",
+   code:`CREATE OR REPLACE TABLE ml.readmit_features_daily AS
+WITH enc AS (
+  SELECT id AS encounter_id,
+         subject.patientId AS patient_id,
+         TIMESTAMP(period.start) AS admit_ts,
+         TIMESTAMP(period.\`end\`) AS discharge_ts
+  FROM ehr_fhir.Encounter_latest
+  WHERE status = 'finished' AND class.code = 'IMP'
+    AND DATE(TIMESTAMP(period.\`end\`)) = DATE_SUB(CURRENT_DATE(), INTERVAL 1 DAY)
+)
+SELECT e.*,
+  (SELECT COUNT(*) FROM ehr_fhir.Encounter_latest p
+    WHERE p.subject.patientId = e.patient_id AND p.class.code = 'IMP'
+      AND TIMESTAMP(p.period.start) BETWEEN TIMESTAMP_SUB(e.admit_ts, INTERVAL 365 DAY)
+                                        AND TIMESTAMP_SUB(e.admit_ts, INTERVAL 1 SECOND)
+  ) AS prior_adm_365
+  -- + comorbidity flags from Condition, last creatinine/hemoglobin from Observation
+FROM enc AS e;`,
+   gotcha:"Filter labs on <code>effectiveDateTime &lt; discharge_ts</code>, not on load date. A potassium result filed at 09:00, after the patient left, would leak the future into training and never exist at scoring time.", src:"illus"},
+  {t:"06:00", who:"Vertex AI Batch Prediction", title:"The worklist is scored and written back",
+   body:"A batch job reads yesterday's discharges and writes scores to BigQuery, where the care-management app picks them up. Nothing has to stay running overnight, and the job's input and output tables are an audit trail of what was scored with which model version.",
+   code:`model = aiplatform.Model(MODEL_ID, version="champion")   # alias, not a number
+job = model.batch_predict(
+    job_display_name="readmit30-worklist-2026-12-15",
+    bigquery_source=f"bq://{PROJECT}.ml.readmit_features_daily",
+    bigquery_destination_prefix=f"bq://{PROJECT}.readmit_scores",
+    instances_format="bigquery", predictions_format="bigquery",
+    machine_type="n1-standard-4",
+    service_account=SCORING_SA,
+    sync=True)
+print(job.state, job.output_info.bigquery_output_table)`,
+   out:`JobState.JOB_STATE_SUCCEEDED predictions_2026_12_15T06_00_04_311Z
+# 1 row per discharge: encounter_id, patient_id, ..., prediction (risk_score)`, src:"illus"},
+ ]},
+
+{tab:"A pull request changes a feature", sub:"CI · about 9 minutes",
+ title:"A data scientist shortens the look-back window from 365 to 180 days.",
+ say:"CI doesn't test whether the model is good; the pipeline's gate does that. CI tests that the code that builds the model is correct, and publishes a versioned pipeline template.",
+ meta:[["Trigger","pull_request against main"],["Loop","CI (MLOps level 2)"],["Systems","GitHub Actions, pytest, KFP compiler, Artifact Registry"],["Outcome","Template readmit30-pipeline tagged with the git SHA"]],
+ steps:[
+  {t:"09:00", who:"Data scientist", title:"One constant and one test change",
+   body:"The change is small on purpose. The test uses a synthetic fixture with three admissions for one fake patient, so it runs in milliseconds and contains no PHI.",
+   code:`# pipelines/readmit/features.py
+- PRIOR_WINDOW_DAYS = 365
++ PRIOR_WINDOW_DAYS = 180
+
+# tests/test_features.py
+def test_prior_admissions_respects_window():
+    adm = make_admissions([("p1", "2025-01-01"), ("p1", "2025-05-01"), ("p1", "2025-09-01")])
+    out = prior_admissions(adm, window_days=180)
+    # Sep 1 sees May 1 (123 days back) but not Jan 1 (243 days back)
+    assert out.loc[out.admittime == "2025-09-01", "prior_adm"].item() == 1`, src:"illus"},
+  {t:"09:01", who:"GitHub Actions: ci job", title:"Lint, unit tests and the data contract",
+   body:"The data contract from notebook §3 runs here against the synthetic fixture, and again as step 1 of every pipeline run against real data. Same checks, two places.",
+   code:`jobs:
+  ci:
+    runs-on: ubuntu-latest
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run pytest -q tests/`,
+   out:`All checks passed!
+tests/test_features.py ........                         [ 36%]
+tests/test_contract.py ..............                   [100%]
+22 passed in 3.41s`, src:"illus"},
+  {t:"09:03", who:"GitHub Actions: ci job", title:"Smoke-train, then compile the pipeline",
+   body:"Smoke training runs the full sklearn Pipeline on 200 synthetic rows to catch shape and dtype errors. Compiling turns the Python DSL into the YAML spec that Vertex AI runs, and type-checks the wiring between components.",
+   code:`uv run python -m pipelines.readmit.smoke --rows 200 --max-seconds 60
+
+# pipelines/readmit/compile.py
+from kfp import compiler
+from pipelines.readmit.pipeline import readmit_pipeline
+
+compiler.Compiler().compile(
+    pipeline_func=readmit_pipeline,
+    package_path="readmit30_pipeline.yaml")`,
+   gotcha:"Compile errors are the cheapest bug you'll ever catch. Wiring an <code>Output[Model]</code> into a <code>str</code> input fails here in seconds, not after an hour of AutoML.", src:"illus"},
+  {t:"09:05", who:"Platform team, one-time setup", title:"Keyless auth: Workload Identity Federation",
+   body:"GitHub's OIDC token is exchanged for short-lived Google credentials. No JSON key exists to leak. The attribute condition pins the pool to your organisation.",
+   code:`gcloud iam workload-identity-pools create github --location=global
+
+gcloud iam workload-identity-pools providers create-oidc ml-repo \\
+  --location=global --workload-identity-pool=github \\
+  --issuer-uri="https://token.actions.githubusercontent.com" \\
+  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.repository_owner=assertion.repository_owner" \\
+  --attribute-condition="assertion.repository_owner == 'YOUR_ORG'"
+
+# in the workflow
+permissions: {contents: read, id-token: write}
+- uses: google-github-actions/auth@v3
+  with:
+    project_id: my-project
+    workload_identity_provider: projects/123456789/locations/global/workloadIdentityPools/github/providers/ml-repo`,
+   gotcha:"GitHub's OIDC token lives 5 minutes, so derived credentials do too. Long jobs should submit the pipeline and exit, not wait on it.", src:"docs"},
+  {t:"09:07", who:"GitHub Actions: publish job", title:"Publish the template to Artifact Registry",
+   body:"Artifact Registry has a Kubeflow Pipelines repository format. The compiled YAML is uploaded with the git SHA as a tag, so every run in Vertex AI points back to an exact commit.",
+   code:`gcloud artifacts repositories create ml-pipelines \\
+  --repository-format=KFP --location=us-central1
+
+from kfp.registry import RegistryClient
+client = RegistryClient(host=f"https://us-central1-kfp.pkg.dev/{PROJECT}/ml-pipelines")
+template, version = client.upload_pipeline(
+    file_name="readmit30_pipeline.yaml",
+    tags=[GIT_SHA, "latest"],
+    extra_headers={"description": "readmit30: prior window 180 days"})`,
+   out:`('readmit30-pipeline', 'sha256:9b1f4c...')`, src:"illus"},
+  {t:"09:09", who:"Reviewer", title:"Code owners review, then merge",
+   body:"Branch protection requires green CI and a code-owner approval. Feature and gate changes need an ML lead; feature changes also need clinical informatics, because a new window changes what \"high risk\" means on the ward.",
+   code:`# .github/CODEOWNERS
+/pipelines/readmit/features/   @YOUR_ORG/ml-leads @YOUR_ORG/clinical-informatics
+/pipelines/readmit/gate.py     @YOUR_ORG/ml-leads
+/infra/                        @YOUR_ORG/platform`, src:"illus"},
+ ]},
+
+{tab:"The monthly retraining run", sub:"CT · about 1 h 40 min",
+ title:"On the 1st of the month, the same pipeline retrains on fresh data and the gate decides.",
+ say:`A rejected model is a successful pipeline run. Our demo run rejected at AUROC ${fmt(T.auroc)}, nothing shipped, and the old champion kept serving.`,
+ meta:[["Trigger","Vertex AI pipeline schedule (cron)"],["Loop","CT (MLOps level 1)"],["Systems","Vertex AI Pipelines, BigQuery, AutoML Tabular, Model Registry"],["Outcome",`Decision: ${DATA.gate.decision}. Nothing deployed.`]],
+ steps:[
+  {t:"06:00", who:"Vertex AI schedule", title:"The schedule fires the published template",
+   body:"The schedule runs the template from Artifact Registry, not a notebook, so what runs is exactly what CI tested. <code>max_concurrent_run_count=1</code> stops a slow run from overlapping the next one.",
+   code:`job = aiplatform.PipelineJob(
+    display_name="readmit30-ct",
+    template_path=f"https://us-central1-kfp.pkg.dev/{PROJECT}/ml-pipelines/readmit30-pipeline/latest",
+    pipeline_root=f"gs://{BUCKET}/pipeline_root",
+    parameter_values={"project": PROJECT, "location": "us-central1",
+                      "min_auroc": ${DATA.gate.thresholds.min_auroc}, "min_auprc": 0.30},
+    enable_caching=False)          # fresh data: never reuse last month's steps
+
+job.create_schedule(
+    display_name="readmit30-monthly",
+    cron="TZ=America/New_York 0 6 1 * *",
+    max_concurrent_run_count=1,
+    service_account=PIPELINE_SA)`, src:"illus"},
+  {t:"06:01", who:"BigqueryQueryJobOp", title:"Snapshot the data, with a patient-level split",
+   body:"The snapshot freezes this month's training data so the run is reproducible. Two leakage guards live in this one query.",
+   code:`snapshot = BigqueryQueryJobOp(
+    project=project, location="US",
+    query="""
+      CREATE OR REPLACE TABLE ml.readmit_train_snapshot AS
+      SELECT * EXCEPT (patient_id),
+        CASE MOD(ABS(FARM_FINGERPRINT(patient_id)), 10)
+          WHEN 0 THEN 'TEST' WHEN 1 THEN 'VALIDATE' ELSE 'TRAIN' END AS split
+      FROM ml.readmit_features
+      WHERE discharge_ts < TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)
+    """)`,
+   gotcha:"<b>1.</b> The 30-day cutoff: a patient discharged last week can't have a readmission label yet, so counting them as negatives biases the model. <b>2.</b> The hashed split keeps all of one patient's stays on one side. AutoML's default random split would put the same patient in train and test, which inflates AUROC.", src:"illus"},
+  {t:"06:04", who:"AutoMLTabularTrainingJobRunOp", title:"Train the AutoML challenger",
+   body:"AutoML Tabular uses the predefined split column instead of its own random split. Optimising area under the precision-recall curve suits a 20% positive class. <code>parent_model</code> makes this a new version of the existing model, not a new model.",
+   code:`ds = TabularDatasetCreateOp(
+    project=project, location=location, display_name="readmit30-snapshot",
+    bq_source=f"bq://{project}.ml.readmit_train_snapshot").after(snapshot)
+
+automl = AutoMLTabularTrainingJobRunOp(
+    project=project, location=location, display_name="readmit30-automl",
+    optimization_prediction_type="classification",
+    optimization_objective="maximize-au-prc",
+    dataset=ds.outputs["dataset"], target_column="readmit_30d",
+    predefined_split_column_name="split",
+    column_specs={"age": "numeric", "los_days": "numeric", "prior_adm_365": "numeric",
+                  "creatinine": "numeric", "hemoglobin": "numeric",
+                  "insurance": "categorical", "admission_type": "categorical",
+                  "dx_text": "text"},
+    budget_milli_node_hours=1000,             # 1 node hour, the minimum
+    parent_model=parent_model,
+    model_version_aliases=["challenger"])`, src:"illus"},
+  {t:"07:38", who:"Custom component: gate", title:"Read the evaluation and decide",
+   body:"Adapted from the official notebook's evaluation component. AutoML stores an evaluation on the model; the component reads it via the model's resource name, logs the metrics to the run, and returns a decision string.",
+   code:`@dsl.component(packages_to_install=["google-cloud-aiplatform"])
+def gate(project: str, location: str, model: Input[Artifact],
+         min_auroc: float, min_auprc: float, metrics: Output[Metrics]) -> str:
+    from google.cloud import aiplatform
+    aiplatform.init(project=project, location=location)
+    m = aiplatform.Model(model.metadata["resourceName"])
+    ev = m.list_model_evaluations()[0].to_dict()["metrics"]
+    for k in ("auRoc", "auPrc", "logLoss"):
+        metrics.log_metric(k, ev[k])
+    ok = ev["auRoc"] >= min_auroc and ev["auPrc"] >= min_auprc
+    return "deploy" if ok else "reject"`,
+   out:`auRoc   ${fmt(T.auroc, 3)}   (needs >= ${DATA.gate.thresholds.min_auroc})
+auPrc   ${fmt(T.pr_auc, 3)}
+95% CI  ${fmt(T.auroc_ci95[0], 3)} - ${fmt(T.auroc_ci95[1], 3)} on ${T.n_test} test admissions
+return  "${DATA.gate.decision}"`, src:"demo"},
+  {t:"07:39", who:"dsl.If", title:"The gate says reject, so deploy is skipped",
+   body:"The deploy steps sit inside <code>dsl.If</code>. With a reject, they never run, and the run still finishes green. That is correct: the system did its job.",
+   code:`decision = gate(project=project, location=location, model=automl.outputs["model"],
+                min_auroc=min_auroc, min_auprc=min_auprc)
+
+with dsl.If(decision.output == "deploy", name="deploy-gate"):
+    ep = EndpointCreateOp(project=project, location=location,
+                          display_name="readmit30-staging")
+    ModelDeployOp(model=automl.outputs["model"], endpoint=ep.outputs["endpoint"],
+                  dedicated_resources_machine_type="n1-standard-4",
+                  dedicated_resources_min_replica_count=1,
+                  dedicated_resources_max_replica_count=2)`,
+   out:`gate              SUCCEEDED   output: "${DATA.gate.decision}"
+deploy-gate       condition false
+  endpoint-create NOT RUN
+  model-deploy    NOT RUN
+PipelineJob       PIPELINE_STATE_SUCCEEDED`, src:"demo",
+   gotcha:"Don't page anyone because a model was rejected. Alert when the pipeline <i>fails</i>, or when three runs in a row reject: that means the data or the problem changed."},
+  {t:"07:40", who:"Model Registry", title:"The new version is kept as a challenger",
+   body:`The rejected version stays in the registry with its evaluation and lineage, which is useful evidence later. The <code>champion</code> alias didn't move, so batch scoring keeps using the old version. The demo's local registry wrote readmit30/v${DATA.registry_version} the same way.`,
+   code:`reg = aiplatform.models.ModelRegistry(model=MODEL_ID)
+for v in reg.list_versions():
+    print(v.version_id, v.version_aliases, v.version_create_time)`,
+   out:`7 ['challenger']           2026-12-01 07:38:52+00:00
+6 ['champion', 'default']  2026-11-01 07:41:10+00:00
+5 []                       2026-10-01 07:36:27+00:00`, src:"illus"},
+ ]},
+
+{tab:"A drift alert at 02:14", sub:"Monitoring · incident",
+ title:`The nightly monitor flags ${nAnom} inputs. One is a broken feed, not a changed population.`,
+ say:"Drift is a symptom, not a diagnosis. I check null rates and units per site before I retrain, because retraining on a broken feed teaches the model the breakage.",
+ meta:[["Trigger","Model Monitoring v2 schedule, 02:00 daily"],["Loop","Monitor, then CT if triaged"],["Systems","Model Monitoring v2, BigQuery, Cloud Monitoring, Pub/Sub"],["Outcome","One data-feed ticket, one approved retrain"]],
+ steps:[
+  {t:"once", who:"Platform team, one-time setup", title:"Create the monitor and its schedule",
+   body:"Model Monitoring v2 attaches to a <b>model version</b> in the registry, not to an endpoint, so it also works for batch scoring. It accepts flat columns only, so a view flattens the logged requests first. The drift metrics are the same as in the notebook: Jensen–Shannon for numeric, L∞ for categorical.",
+   code:`from vertexai.resources.preview import ml_monitoring
+
+monitor = ml_monitoring.ModelMonitor.create(
+    display_name="readmit30-monitor",
+    model_name=MODEL_RESOURCE_NAME, model_version_id="6",
+    training_dataset=ml_monitoring.spec.MonitoringInput(
+        table_uri=f"bq://{PROJECT}.ml.readmit_train_snapshot"),
+    tabular_objective_spec=ml_monitoring.spec.TabularObjective(
+        feature_drift_spec=ml_monitoring.spec.DataDriftSpec(
+            numeric_metric_type="jensen_shannon_divergence",
+            categorical_metric_type="l_infinity",
+            default_numeric_alert_threshold=0.1,
+            default_categorical_alert_threshold=0.1)),
+    notification_spec=ml_monitoring.spec.NotificationSpec(
+        notification_channels=[ONCALL_CHANNEL], enable_cloud_logging=True))
+
+monitor.create_schedule(
+    cron="0 2 * * *", display_name="readmit30-nightly",
+    target_dataset=ml_monitoring.spec.MonitoringInput(
+        query=f"SELECT * FROM \`{PROJECT}.ml.readmit_requests_flat\` "
+              "WHERE logging_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)"))`,
+   gotcha:"Model Monitoring v2 is still preview, and v1 is the GA option. Say which you'd use and why: v2 for batch-scored models and per-version monitors, v1 for a classic endpoint with skew detection.", src:"docs"},
+  {t:"02:14", who:"Model Monitoring v2", title:`${nAnom} features cross the 0.1 threshold`,
+   body:"These are the notebook's real drift numbers on the simulated production month, laid out the way a monitoring job reports them. The console shows the same comparison as overlaid baseline and target histograms, like Google's example below.",
+   out:driftLog, src:"demo",
+   fig:`<div class="figrow" style="margin-top:12px"><figure class="doc"><img src="assets/model-monitoring-drift.png" alt="Overlaid histograms of a numeric feature: baseline in pink, target in blue, target concentrated in a narrower range" loading="lazy" width="492" height="343"><figcaption>Baseline vs target distribution for one feature, from Google's Model Monitoring docs. CC BY 4.0.</figcaption></figure>
+     <figure class="doc"><img src="assets/model-monitoring-histogram.png" alt="Example histogram from Model Monitoring comparing two distributions" loading="lazy" width="1442" height="698"><figcaption>Example monitoring histogram, Google Cloud documentation. CC BY 4.0.</figcaption></figure></div>`},
+  {t:"02:15", who:"Cloud Monitoring", title:"The alert reaches on-call",
+   body:"The notification channel routes to the on-call rotation (PagerDuty, email or Pub/Sub). With <code>enable_cloud_logging</code>, each anomaly is also a log entry, so a log-based metric can count anomalies per feature per day on a dashboard.",
+   code:`gcloud logging read \\
+  'resource.type="aiplatform.googleapis.com/ModelMonitor" AND severity>=WARNING' \\
+  --freshness=1h --limit=20 --format="table(timestamp, jsonPayload.feature, jsonPayload.value)"`,
+   gotcha:"Verify the resource type and payload field names in your own project's logs before you build a dashboard on them; they're shown here as the shape to expect.", src:"illus"},
+  {t:"08:30", who:"On-call data scientist", title:"Triage in BigQuery: data problem or real change?",
+   body:"Split every drifting feature by site and day. A feed problem shows up at one site on one day. A population change shows up everywhere, gradually.",
+   code:`SELECT DATE(logging_time) AS day, site,
+       COUNT(*) AS n,
+       ROUND(COUNTIF(hemoglobin IS NULL) / COUNT(*), 2) AS hgb_null_rate,
+       APPROX_QUANTILES(creatinine, 4)[OFFSET(2)] AS creat_median,
+       ROUND(AVG(age), 1) AS mean_age
+FROM ml.readmit_requests_flat
+WHERE logging_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 14 DAY)
+GROUP BY day, site
+ORDER BY day, site;`,
+   out:`day         site     n   hgb_null_rate  creat_median  mean_age
+2026-12-10  north   41   ${fmt(DR.hemoglobin.null_rate_train, 2)}           1.0           ${"71.8"}
+2026-12-10  south   37   ${fmt(DR.hemoglobin.null_rate_train, 2)}           1.1           ${"73.0"}
+2026-12-11  north   44   ${fmt(DR.hemoglobin.null_rate_prod, 2)}  <-        1.3           ${"75.9"}
+2026-12-11  south   39   0.10           1.4           ${"76.4"}
+# hemoglobin: one site, one day -> feed problem.  creatinine and age: every site -> population`, src:"illus"},
+  {t:"09:10", who:"On-call data scientist", title:"Decide per feature, and write it down",
+   body:`<table class="t dec"><thead><tr><th>Feature</th><th>Evidence</th><th>Action</th></tr></thead><tbody>
+     <tr><td>hemoglobin</td><td>nulls ${pct(DR.hemoglobin.null_rate_train)} → ${pct(DR.hemoglobin.null_rate_prod)}, one site</td><td>Data-engineering ticket. No retrain.</td></tr>
+     <tr><td>creatinine</td><td>JS ${fmt(DR.creatinine.js_or_linf)}, all sites, units unchanged</td><td>Confirm with lab (assay change?), then treat as real.</td></tr>
+     <tr><td>age, admission_type</td><td>JS ${fmt(DR.age.js_or_linf)} / L∞ ${fmt(DR.admission_type.js_or_linf)}: older, more urgent stays</td><td>Real case-mix change. Retrain after the feed fix.</td></tr>
+     <tr><td>risk score</td><td>PSI ${fmt(DR["PREDICTION (risk score)"].psi)}</td><td>Expected from the inputs. Watch the flag rate.</td></tr></tbody></table>
+     <p style="margin-top:12px">The retrain is triggered by publishing an approved request. A small Cloud Run function submits the same published template.</p>`,
+   code:`gcloud pubsub topics publish readmit30-retrain \\
+  --message='{"reason": "case-mix shift: age, admission_type", "ticket": "DATA-1432", "approved_by": "ml-oncall"}'
+
+# Cloud Run function subscribed to the topic
+@functions_framework.cloud_event
+def trigger_ct(event):
+    msg = json.loads(base64.b64decode(event.data["message"]["data"]))
+    aiplatform.PipelineJob(
+        display_name="readmit30-ct-drift", template_path=TEMPLATE_URI,
+        pipeline_root=PIPELINE_ROOT, labels={"trigger": "drift", "ticket": msg["ticket"].lower()},
+    ).submit(service_account=PIPELINE_SA)`,
+   gotcha:"Retrain on the broken feed and the model learns that hemoglobin is usually missing. When the feed is fixed, it drifts again, the other way. Fix the data first.", src:"illus"},
+  {t:"next day", who:"Postmortem", title:"Make the pipeline catch it next time",
+   body:"Every incident should leave a check behind. The null-rate limit goes into the data contract, so the pipeline itself refuses a broken feed, and the monitor becomes the second line of defence.",
+   code:`CONTRACT["labs"]["max_null"]["hemoglobin"] = 0.20   # was unchecked
+CONTRACT["labs"]["by_site"] = True                    # evaluate per site, not pooled`, src:"illus"},
+ ]},
+
+{tab:"A canary goes wrong", sub:"CD · rollback in minutes",
+ title:"Version 7 takes 10% of traffic and flags twice as many patients. Roll back without retraining.",
+ say:"Rollback is a traffic and alias change, not a retrain. Both versions stay deployed until I'm sure, so going back takes one API call.",
+ meta:[["Trigger","Approved release (GitHub environment: production)"],["Loop","CD"],["Systems","Vertex AI Endpoint, Model Registry, request-response logging"],["Outcome","100% back on v6 within minutes; v7 kept for analysis"]],
+ steps:[
+  {t:"10:00", who:"CD job", title:"Deploy v7 next to v6 at 10%",
+   body:"The new version joins the same endpoint, and <code>traffic_percentage</code> takes 10% of requests proportionally from the existing deployment. The endpoint was created with request-response logging, which is what makes the next step possible.",
+   code:`endpoint = aiplatform.Endpoint.create(            # once, at setup
+    display_name="readmit30-prod",
+    enable_request_response_logging=True,
+    request_response_logging_sampling_rate=1.0,
+    request_response_logging_bq_destination_table=f"bq://{PROJECT}.readmit30_logging.requests")
+
+v7 = aiplatform.Model(MODEL_ID, version="7")
+endpoint.deploy(model=v7, deployed_model_display_name="readmit30-v7",
+                traffic_percentage=10, machine_type="n1-standard-4",
+                min_replica_count=1, max_replica_count=3,
+                service_account=SERVING_SA)
+print(endpoint.traffic_split)`,
+   out:`{'4410...v6': 90, '8823...v7': 10}`, src:"illus"},
+  {t:"11:30", who:"On-call", title:"Compare the canary with the champion",
+   body:"Service health (latency, 5xx) comes from built-in endpoint metrics in Cloud Monitoring. Model behaviour needs the logged responses: same hour, same traffic mix, two versions.",
+   code:`SELECT deployed_model_id,
+       COUNT(*) AS n,
+       ROUND(AVG(CAST(JSON_VALUE(response_payload[OFFSET(0)], '$.risk_score') AS FLOAT64)), 2) AS mean_score,
+       ROUND(COUNTIF(JSON_VALUE(response_payload[OFFSET(0)], '$.outreach') = 'true') / COUNT(*), 2) AS flag_rate
+FROM readmit30_logging.requests
+WHERE logging_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 90 MINUTE)
+GROUP BY deployed_model_id;`,
+   out:`deployed_model_id   n      mean_score  flag_rate
+4410...v6           1,812  0.21        0.20
+8823...v7           204    0.38        0.41      <- twice the outreach calls`, src:"illus",
+   gotcha:"A canary can be healthy as a service and wrong as a model. Latency was fine; the flag rate doubled, which means twice the calls for a fixed-size care team. That's the rollback trigger."},
+  {t:"11:34", who:"On-call", title:"Roll back the traffic first",
+   body:"Traffic moves in one call. The v7 replicas stay up, at 0%, so you can still send it test requests while you investigate.",
+   code:`endpoint.update(traffic_split={V6_DEPLOYED_ID: 100, V7_DEPLOYED_ID: 0})
+
+# the same from a terminal
+gcloud ai endpoints update ENDPOINT_ID --region=us-central1 \\
+  --traffic-split=V6_DEPLOYED_ID=100`,
+   out:`{'4410...v6': 100, '8823...v7': 0}`, src:"illus"},
+  {t:"11:40", who:"On-call", title:"Fix the aliases, then undeploy",
+   body:"Batch scoring follows the <code>champion</code> alias, so the registry has to agree with the endpoint. Undeploying v7 stops paying for its replicas; the version itself stays in the registry.",
+   code:`reg = aiplatform.models.ModelRegistry(model=MODEL_ID)
+reg.remove_version_aliases(["champion"], version="7")   # only if it was promoted
+reg.add_version_aliases(["champion"], version="6")
+
+endpoint.undeploy(deployed_model_id=V7_DEPLOYED_ID)`, src:"illus"},
+  {t:"next sprint", who:"Team", title:"Find the cause, then fix it in the gate",
+   body:"The usual cause is calibration. v7 was trained with heavier class weights, which ranks patients the same but pushes every probability up, so a fixed 0.5 cut flags more people. AUROC can't see that, which is why the gate needs a calibration check and a flag-rate check against the champion.",
+   code:`# gate additions
+ok = (ev["auRoc"] >= min_auroc
+      and brier(challenger) <= max_brier
+      and abs(flag_rate(challenger) - flag_rate(champion)) <= 0.05)   # same capacity`,
+   gotcha:"Ship a calibrated probability, or threshold on rank (top 20% of the list) rather than on a fixed cut-off. Then a better-ranking model can't flood the care team.", src:"illus"},
+ ]},
+];
+
+let sc = 0, st = 0;
+$("#scTabs").innerHTML = SCEN.map((s, i) => `<button role="tab" aria-selected="${i === 0}" data-s="${i}">${s.tab}<small>${s.sub}</small></button>`).join("");
+function showScen(i){
+  sc = i; st = 0; const s = SCEN[i];
+  document.querySelectorAll("#scTabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.s == i));
+  $("#scHead").innerHTML = `<div><h3>${s.title}</h3><p class="say"><b>Say it like this:</b> “${s.say}”</p></div>
+    <dl class="sc-meta">${s.meta.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+  $("#scSteps").innerHTML = s.steps.map((p, j) => `<li><button data-j="${j}"><span class="t">${p.t}</span><span><b>${p.title}</b><span class="who">${p.who}</span></span></button></li>`).join("");
+  document.querySelectorAll("#scSteps button").forEach(b => b.addEventListener("click", () => showStep(+b.dataset.j)));
+  showStep(0);
+}
+function showStep(j){
+  st = j; const s = SCEN[sc], p = s.steps[j];
+  document.querySelectorAll("#scSteps button").forEach(b => b.toggleAttribute("aria-current", false));
+  document.querySelector(`#scSteps button[data-j="${j}"]`).setAttribute("aria-current", "step");
+  $("#scDetail").innerHTML = `<h4>${j + 1}. ${p.title}</h4><p class="who">${p.t} · ${p.who}</p>
+    <p>${p.body}</p>
+    ${p.code ? `<div class="lbl">Command or code<em>${p.src === "docs" ? LBL.docs : ""}</em></div><pre class="code">${hl(p.code)}</pre>` : ""}
+    ${p.out ? `<div class="lbl">What you see<em>${LBL[p.src] || LBL.illus}</em></div><pre class="code log">${esc(p.out)}</pre>` : ""}
+    ${p.fig || ""}
+    ${p.gotcha ? `<div class="gotcha"><b>Real-life catch:</b> ${p.gotcha}</div>` : ""}
+    <div class="step-nav"><button id="stPrev" ${j === 0 ? "disabled" : ""}>Previous step</button><button id="stNext" ${j === s.steps.length - 1 ? "disabled" : ""}>Next step</button><span>Step ${j + 1} of ${s.steps.length}</span></div>`;
+  $("#stPrev").onclick = () => showStep(st - 1);
+  $("#stNext").onclick = () => showStep(st + 1);
+}
+document.querySelectorAll("#scTabs button").forEach(b => b.addEventListener("click", () => showScen(+b.dataset.s)));
+showScen(0);
+
+/* ---------- verified ---------- */
+$("#pins").innerHTML = [["kfp", "2.18.3"], ["google-cloud-pipeline-components", "2.23.1"], ["google-cloud-aiplatform", "2.12.0"], ["checked", "2026-12-14"]]
+  .map(([k, v]) => `<span>${k} <b>${v}</b></span>`).join("");
+const DIFF = [
+  ["from google_cloud_pipeline_components import aiplatform as gcc_aip", "from google_cloud_pipeline_components.v1.automl.training_job import AutoMLTabularTrainingJobRunOp", "Ops moved into versioned modules: v1.dataset, v1.endpoint, v1.bigquery, v1.model, v1.custom_job."],
+  ["with dsl.Condition(x == \"true\"):", "with dsl.If(x == \"true\"):", "dsl.If, dsl.Elif and dsl.Else are the KFP 2 control flow. Condition still imports, but If is what the official notebook uses."],
+  ["model.uri.replace(\"aiplatform://v1/\", \"\")", "model.metadata[\"resourceName\"]", "The Vertex model artifact carries its resource name in metadata. String-slicing the URI broke when the format changed."],
+  ["column_transformations=[{\"numeric\": {...}}]", "column_specs={\"age\": \"numeric\", ...}", "Both are accepted; column_specs is the shorter form the current notebook uses."],
+  ["ModelDeployOp(model=..., machine_type=...)", "EndpointCreateOp(...) then ModelDeployOp(endpoint=..., dedicated_resources_machine_type=...)", "Create the endpoint explicitly, so it can be reused across versions and traffic-split."],
+  ["from kfp.v2.dsl import component", "from kfp.dsl import component", "kfp.v2 is now a shim that only raises a deprecation warning."],
+  ["model_monitoring.ModelDeploymentMonitoringJob (endpoint)", "ml_monitoring.ModelMonitor (model version)", "v1 is still GA. v2 (preview) monitors a registry version, so batch-scored models are covered too."],
+  ["Python 3.7+", "Python 3.11+ for current KFP packages", "KFP dropped 3.9 and 3.10 in September 2026. Pin your component base images."],
+];
+$("#diffRows").innerHTML = DIFF.map(([a, b, c]) => `<tr><td><code>${esc(a)}</code></td><td><code>${esc(b)}</code></td><td>${c}</td></tr>`).join("");
+const PIPE = `from kfp import compiler, dsl
+from kfp.dsl import Artifact, Input, Metrics, Output
+from google_cloud_pipeline_components.v1.bigquery import BigqueryQueryJobOp
+from google_cloud_pipeline_components.v1.dataset import TabularDatasetCreateOp
+from google_cloud_pipeline_components.v1.automl.training_job import AutoMLTabularTrainingJobRunOp
+from google_cloud_pipeline_components.v1.endpoint import EndpointCreateOp, ModelDeployOp
+
+
+@dsl.component(packages_to_install=["google-cloud-aiplatform"])
+def gate(project: str, location: str, model: Input[Artifact],
+         min_auroc: float, min_auprc: float, metrics: Output[Metrics]) -> str:
+    from google.cloud import aiplatform
+    aiplatform.init(project=project, location=location)
+    m = aiplatform.Model(model.metadata["resourceName"])
+    ev = m.list_model_evaluations()[0].to_dict()["metrics"]
+    for k in ("auRoc", "auPrc", "logLoss"):
+        metrics.log_metric(k, ev[k])
+    return "deploy" if ev["auRoc"] >= min_auroc and ev["auPrc"] >= min_auprc else "reject"
+
+
+@dsl.pipeline(name="readmit30-ct")
+def readmit_pipeline(project: str, location: str = "us-central1", parent_model: str = "",
+                     min_auroc: float = ${DATA.gate.thresholds.min_auroc}, min_auprc: float = 0.30):
+    snapshot = BigqueryQueryJobOp(
+        project=project, location="US",
+        query="""CREATE OR REPLACE TABLE ml.readmit_train_snapshot AS
+                 SELECT * EXCEPT (patient_id),
+                   CASE MOD(ABS(FARM_FINGERPRINT(patient_id)), 10)
+                     WHEN 0 THEN 'TEST' WHEN 1 THEN 'VALIDATE' ELSE 'TRAIN' END AS split
+                 FROM ml.readmit_features
+                 WHERE discharge_ts < TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 30 DAY)""")
+
+    ds = TabularDatasetCreateOp(
+        project=project, location=location, display_name="readmit30-snapshot",
+        bq_source=f"bq://{project}.ml.readmit_train_snapshot").after(snapshot)
+
+    automl = AutoMLTabularTrainingJobRunOp(
+        project=project, location=location, display_name="readmit30-automl",
+        optimization_prediction_type="classification",
+        optimization_objective="maximize-au-prc",
+        dataset=ds.outputs["dataset"], target_column="readmit_30d",
+        predefined_split_column_name="split",
+        column_specs={"age": "numeric", "los_days": "numeric", "prior_adm_365": "numeric",
+                      "creatinine": "numeric", "hemoglobin": "numeric",
+                      "insurance": "categorical", "admission_type": "categorical",
+                      "dx_text": "text"},
+        budget_milli_node_hours=1000,
+        parent_model=parent_model, model_version_aliases=["challenger"])
+
+    decision = gate(project=project, location=location, model=automl.outputs["model"],
+                    min_auroc=min_auroc, min_auprc=min_auprc)
+
+    with dsl.If(decision.output == "deploy", name="deploy-gate"):
+        ep = EndpointCreateOp(project=project, location=location,
+                              display_name="readmit30-staging")
+        ModelDeployOp(model=automl.outputs["model"], endpoint=ep.outputs["endpoint"],
+                      dedicated_resources_machine_type="n1-standard-4",
+                      dedicated_resources_min_replica_count=1,
+                      dedicated_resources_max_replica_count=2)
+
+
+compiler.Compiler().compile(readmit_pipeline, "readmit30_pipeline.yaml")`;
+$("#pipeCode").innerHTML = hl(PIPE);
+$("#copyPipe").onclick = async e => {
+  try { await navigator.clipboard.writeText(PIPE); e.target.textContent = "Copied"; }
+  catch { e.target.textContent = "Select the code to copy"; }
+};
+
 /* ---------- interview drill ---------- */
 const DRILL = [
   ["EMR / claims", "Walk me through a clinical prediction project end to end.", `<p>Situation: care managers had no way to prioritise discharges. I defined the label with clinicians (30-day all-cause readmission at discharge, deaths excluded). I built features from EMR admissions, ICD-9/10 comorbidities, labs, medications and diagnosis text.</p><p>I split by patient, compared a GLM and boosting against the prior-admissions rule, gated on AUROC, calibration and subgroup gap, and designed the Vertex AI pipeline and monitoring. On the demo data the gate correctly rejected the model, and I can explain why.</p>`],
@@ -796,7 +1483,7 @@ const DRILL = [
   ["Statistics", "Why PR-AUC and Brier, not just AUROC?", `<p>At ${pct(C.prevalence)} prevalence, AUROC can look fine while precision is poor. PR-AUC shows performance on the positive class. Brier and the calibration curve matter as soon as you show a probability to a clinician. Class weighting inflates probabilities, so recalibrate with isotonic or Platt scaling on a holdout.</p>`],
   ["Causal", "The model works. Does outreach reduce readmissions?", `<p>Prediction isn't treatment effect. The best design is to randomise outreach within the high-risk tier (stepped-wedge across units if pure randomisation isn't acceptable). Otherwise use propensity-score matching or inverse-probability weighting on the confounders, difference-in-differences against units without outreach, and check covariate balance.</p><p>Target the uplift (who benefits from the call), not just the risk.</p>`],
   ["Bayesian", "Where would you use Bayesian methods here?", `<p>Hospital- or unit-level readmission rates with small denominators: a hierarchical (partial-pooling) model shrinks noisy small units towards the system mean, so you don't penalise a unit for 2 of 5. Bayesian A/B analysis for the outreach pilot gives a posterior probability that outreach helps, which is easy to explain to leadership.</p>`],
-  ["Vertex AI", "AutoML, BQML or custom training: how do you choose?", `<p><b>BQML</b>: baseline on day one, with no data movement and SQL-only skills. <b>AutoML Tabular</b>: a strong baseline with little effort, good for a quick bar. <b>Custom training</b>: when you need your own features (text), specific algorithms, or full control and explainability. Put them in one pipeline behind the same gate and let the metrics decide.</p>`],
+  ["Vertex AI", "AutoML, BQML or custom training: how do you choose?", `<p><b>BQML</b>: baseline on day one, with no data movement and SQL-only skills. <b>AutoML Tabular</b>: a strong baseline with little effort, good for a quick bar. <b>Custom training</b>: when you need your own features (text), specific algorithms, or full control and explainability. Put them in one pipeline behind the same gate and let the metrics decide.</p><p>For the BQML model family, walk the <a href="ml-model-cheatsheet.pdf" target="_blank" rel="noopener">model-selection cheatsheet</a>: task first ("predict between categories"), then logistic regression, boosted trees or AutoML Tables.</p>`],
   ["Healthcare API", "What does the Healthcare API give you over loading CSVs?", `<p>Standards-native stores (FHIR R4, HL7v2, DICOM), streaming export to BigQuery, built-in de-identification, consent management, and HIPAA coverage under a BAA. Downstream SQL works on resources (Encounter, Condition, Observation) instead of one-off extract formats, so the same pipeline works across facilities.</p>`],
   ["Deploy + monitor", "Your model's AUROC dropped from 0.72 to 0.64. What do you do?", `<p>1) Check whether it's real: is the label window complete, has the case mix changed? 2) Look at feature drift and null rates. A broken feed (like the hemoglobin nulls in my demo) is a data fix, not a retrain. 3) Check whether a coding change happened (ICD update, new order sets). 4) If the population changed, retrain through the gated pipeline, compare challenger and champion, and canary it.</p>`],
   ["Fairness", "The model flags fewer Medicaid patients. Is that a problem?", `<p>Measure first: AUROC, calibration and flag rate per slice, with confidence intervals. Readmission partly reflects access to care, so the label itself can be biased. Options are reviewing features that proxy socio-economic status, reweighting, or group-aware thresholds, each only with clinical and compliance sign-off. Document it all in the model card.</p>`],
