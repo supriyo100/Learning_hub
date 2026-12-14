@@ -1,0 +1,313 @@
+{
+  "generated_utc": "2026-12-14T12:20:41+00:00",
+  "dataset": "MIMIC-IV Clinical Database Demo 2.2",
+  "cohort": {
+    "index_admissions": 260,
+    "patients": 95,
+    "positives": 53,
+    "prevalence": 0.20384615384615384
+  },
+  "features": {
+    "numeric": 19,
+    "categorical": 5,
+    "text_svd_components": 15
+  },
+  "contract": {
+    "checks": 14,
+    "passed": 14
+  },
+  "cv": [
+    {
+      "model": "baseline_prior_adm",
+      "auroc": 0.568,
+      "auroc_sd": 0.088,
+      "pr_auc": null,
+      "brier": null,
+      "fit_s": null
+    },
+    {
+      "model": "logreg_glm",
+      "auroc": 0.646,
+      "auroc_sd": 0.09,
+      "pr_auc": 0.393,
+      "brier": 0.199,
+      "fit_s": 0.7
+    },
+    {
+      "model": "hist_gboost",
+      "auroc": 0.564,
+      "auroc_sd": 0.104,
+      "pr_auc": 0.314,
+      "brier": 0.182,
+      "fit_s": 1.3
+    }
+  ],
+  "champion": "logreg_glm",
+  "test": {
+    "auroc": 0.5888888888888888,
+    "auroc_ci95": [
+      0.3355,
+      0.8244444444444444
+    ],
+    "pr_auc": 0.40444434269434265,
+    "brier": 0.20874320641318203,
+    "baseline_auroc": 0.5511111111111111,
+    "prevalence_test": 0.18181818181818182,
+    "capacity_threshold": 0.6665106295948091,
+    "precision_at_capacity": 0.36363636363636365,
+    "recall_at_capacity": 0.4,
+    "n_test": 55.0
+  },
+  "roc": {
+    "fpr": [
+      0.0,
+      0.022,
+      0.022,
+      0.178,
+      0.178,
+      0.578,
+      0.578,
+      0.622,
+      0.622,
+      0.756,
+      0.756,
+      0.911,
+      0.911,
+      0.978,
+      0.978,
+      1.0,
+      1.0
+    ],
+    "tpr": [
+      0.0,
+      0.0,
+      0.4,
+      0.4,
+      0.5,
+      0.5,
+      0.6,
+      0.6,
+      0.7,
+      0.7,
+      0.8,
+      0.8,
+      0.9,
+      0.9,
+      1.0,
+      1.0,
+      1.0
+    ]
+  },
+  "roc_baseline": {
+    "fpr": [
+      0.0,
+      0.022,
+      0.089,
+      0.178,
+      0.222,
+      0.444,
+      1.0
+    ],
+    "tpr": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.3,
+      0.6,
+      1.0
+    ]
+  },
+  "calibration": {
+    "pred": [
+      0.112,
+      0.186,
+      0.29,
+      0.486,
+      0.791
+    ],
+    "obs": [
+      0.182,
+      0.182,
+      0.091,
+      0.091,
+      0.364
+    ]
+  },
+  "importance": {
+    "glucose": 0.0312,
+    "sodium": 0.0202,
+    "age": 0.0196,
+    "icu_stay": 0.0146,
+    "sepsis": 0.0117,
+    "n_abnormal": 0.0117,
+    "prior_adm_365": 0.0114,
+    "ckd": 0.0103,
+    "dx_text": 0.007,
+    "creatinine": 0.0037,
+    "los_days": 0.0034,
+    "potassium": 0.0021
+  },
+  "slices": [
+    {
+      "slice": "gender=F",
+      "n": 23,
+      "prevalence": 0.261,
+      "auroc": 0.745,
+      "flag_rate": 0.435
+    },
+    {
+      "slice": "gender=M",
+      "n": 32,
+      "prevalence": 0.125,
+      "auroc": 0.321,
+      "flag_rate": 0.031
+    },
+    {
+      "slice": "insurance=Medicaid",
+      "n": 3,
+      "prevalence": 0.667,
+      "auroc": 0.0,
+      "flag_rate": 1.0
+    },
+    {
+      "slice": "insurance=Medicare",
+      "n": 16,
+      "prevalence": 0.125,
+      "auroc": 0.607,
+      "flag_rate": 0.25
+    },
+    {
+      "slice": "insurance=Other",
+      "n": 36,
+      "prevalence": 0.167,
+      "auroc": 0.467,
+      "flag_rate": 0.111
+    }
+  ],
+  "gate": {
+    "thresholds": {
+      "min_auroc": 0.65,
+      "min_lift_over_baseline": 0.0,
+      "max_brier": 0.25,
+      "max_slice_auroc_gap": 0.2
+    },
+    "checks": {
+      "auroc >= min": false,
+      "beats heuristic baseline": true,
+      "brier <= max": true,
+      "slice gap <= max": false
+    },
+    "decision": "reject"
+  },
+  "registry_version": 1,
+  "drift": [
+    {
+      "feature": "age",
+      "type": "numeric",
+      "psi": 0.5328,
+      "js_or_linf": 0.2469,
+      "null_rate_train": 0.0,
+      "null_rate_prod": 0.0,
+      "status": "ALERT"
+    },
+    {
+      "feature": "los_days",
+      "type": "numeric",
+      "psi": 0.1655,
+      "js_or_linf": 0.143,
+      "null_rate_train": 0.0,
+      "null_rate_prod": 0.0,
+      "status": "watch"
+    },
+    {
+      "feature": "prior_adm_365",
+      "type": "numeric",
+      "psi": 0.0382,
+      "js_or_linf": 0.0689,
+      "null_rate_train": 0.0,
+      "null_rate_prod": 0.0,
+      "status": "stable"
+    },
+    {
+      "feature": "creatinine",
+      "type": "numeric",
+      "psi": 2.8502,
+      "js_or_linf": 0.3722,
+      "null_rate_train": 0.0976,
+      "null_rate_prod": 0.095,
+      "status": "ALERT"
+    },
+    {
+      "feature": "hemoglobin",
+      "type": "numeric",
+      "psi": 0.3747,
+      "js_or_linf": 0.211,
+      "null_rate_train": 0.1073,
+      "null_rate_prod": 0.39,
+      "status": "ALERT"
+    },
+    {
+      "feature": "n_distinct_drugs",
+      "type": "numeric",
+      "psi": 0.1943,
+      "js_or_linf": 0.1527,
+      "null_rate_train": 0.0,
+      "null_rate_prod": 0.0,
+      "status": "watch"
+    },
+    {
+      "feature": "insurance",
+      "type": "categorical",
+      "psi": 0.1249,
+      "js_or_linf": 0.1571,
+      "null_rate_train": 0.0,
+      "null_rate_prod": 0.0,
+      "status": "watch"
+    },
+    {
+      "feature": "admission_type",
+      "type": "categorical",
+      "psi": 0.5393,
+      "js_or_linf": 0.1232,
+      "null_rate_train": 0.0,
+      "null_rate_prod": 0.0,
+      "status": "ALERT"
+    },
+    {
+      "feature": "gender",
+      "type": "categorical",
+      "psi": 0.0238,
+      "js_or_linf": 0.077,
+      "null_rate_train": 0.0,
+      "null_rate_prod": 0.0,
+      "status": "stable"
+    },
+    {
+      "feature": "PREDICTION (risk score)",
+      "type": "output",
+      "psi": 0.2677,
+      "js_or_linf": 0.181,
+      "null_rate_train": 0.0,
+      "null_rate_prod": 0.0,
+      "status": "ALERT"
+    }
+  ],
+  "readmit_by_prior": [
+    {
+      "prior": "0",
+      "readmit_rate": 0.1679,
+      "n": 131
+    },
+    {
+      "prior": "1",
+      "readmit_rate": 0.2,
+      "n": 55
+    },
+    {
+      "prior": "2+",
+      "readmit_rate": 0.2703,
+      "n": 74
+    }
+  ]
+}

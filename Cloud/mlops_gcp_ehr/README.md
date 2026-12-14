@@ -1,0 +1,31 @@
+# EHR readmission model: MLOps on Google Cloud
+
+Interview prep for a healthcare Senior Data Scientist role: one clinical model (30-day readmission)
+taken through the whole ML lifecycle on real de-identified EMR data, with each step mapped to GCP.
+
+| File | What it is |
+|---|---|
+| `ehr_readmission_mlops_gcp.ipynb` | Executed notebook: contract, cohort, features (ICD, labs, text), grouped CV, gate, registry, serving, drift, plus the GCP code (Healthcare API, BigQuery/BQML, KFP pipeline, Model Monitoring, GitHub Actions) and an interview drill |
+| `mlops_gcp_ehr_guide.html` | Interactive guide. Open it in a browser. |
+| `metrics_summary.json` | Aggregate-only metrics exported by the notebook (no patient rows) |
+| `guide_template.html`, `build_guide.py` | Source for the guide; the build step injects the JSON |
+
+## Data
+
+MIMIC-IV Clinical Database Demo v2.2 (PhysioNet, open access, 100 patients). It is read in place from
+the EHR project and never copied here. Override the path with `MIMIC_DEMO_DIR`.
+
+## Rebuild
+
+```bash
+uv sync                                   # learning group: pandas, scikit-learn, matplotlib, nbclient
+cd Cloud/mlops_gcp_ehr
+uv run jupyter nbconvert --execute --inplace ehr_readmission_mlops_gcp.ipynb   # or Run All in VS Code
+uv run python build_guide.py
+```
+
+Model artifacts and the local "registry" go to `data/processed/mlops_ehr/`, which is gitignored.
+
+On the demo data the evaluation gate **rejects** the model (test AUROC 0.59, 95% CI 0.34–0.82 on 55
+admissions). That outcome is intentional and honest: it shows the gate working. The same pipeline
+pointed at full MIMIC-IV or a hospital EMR is the next step.
