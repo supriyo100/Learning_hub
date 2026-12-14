@@ -20,7 +20,8 @@ the EHR project and never copied here. Override the path with `MIMIC_DEMO_DIR`.
 ```bash
 uv sync                                   # learning group: pandas, scikit-learn, matplotlib, nbclient
 cd Cloud/mlops_gcp_ehr
-uv run jupyter nbconvert --execute --inplace ehr_readmission_mlops_gcp.ipynb   # or Run All in VS Code
+# Run All in VS Code, or headless:
+uv run python -c "import nbformat,nbclient as c;f='ehr_readmission_mlops_gcp.ipynb';nb=nbformat.read(f,4);c.NotebookClient(nb,timeout=600).execute();nbformat.write(nb,f)"
 uv run python build_guide.py
 ```
 
