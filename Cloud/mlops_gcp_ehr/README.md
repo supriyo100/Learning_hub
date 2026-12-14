@@ -12,8 +12,9 @@ taken through the whole ML lifecycle on real de-identified EMR data, with each s
 
 ## Data
 
-MIMIC-IV Clinical Database Demo v2.2 (PhysioNet, open access, 100 patients). It is read in place from
-the EHR project and never copied here. Override the path with `MIMIC_DEMO_DIR`.
+MIMIC-IV Clinical Database Demo v2.2 (PhysioNet, open access, 100 patients). The notebook looks for it
+in this order: `$MIMIC_DEMO_DIR`, then `./datasets/mimic-iv-clinical-database-demo-2.2/` (a local copy,
+gitignored via `Cloud/**/datasets/`), then the EHR project's `datasets/` folder. Never commit the data.
 
 ## Rebuild
 
