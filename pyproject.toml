@@ -24,6 +24,9 @@ dev = [
   "mypy>=1.10.0",
   "pre-commit>=3.7.0",
   "ipykernel>=6.29.0",
+  "jupysql",
+  "duckdb-engine",
+  "psycopg2-binary",
 ]
 docs = [
   "mkdocs>=1.5.0",

@@ -1,0 +1,1607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Readmission notebook: cell-by-cell interview guide</title>
+<meta name="description" content="Every cell of the 30-day readmission notebook explained, plus the data-science topics an interviewer will probe: metrics, hypothesis tests, hyperparameters, windowing, time series, classical and neural NLP, regression families and bias-variance.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#FBF5F3; --panel:#FFFFFF; --ink:#1A2528; --ink-2:#3F5055; --muted:#66777B;
+  --line:#E6D3CF; --grid:#F4E1DD; --grid-major:#EBC9C4;
+  --ecg:#BE2A30; --ecg-soft:#F9E3E2;
+  --teal:#0E6B66; --teal-soft:#D9EEEB;
+  --mark:#F5DC82; --blue:#2C4F8C;
+  --code-bg:#172023; --code-ink:#E5EEEE; --code-dim:#8FA5A8;
+  --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --text:"Newsreader",Georgia,"Times New Roman",serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  --side:232px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 18px/1.62 var(--text);-webkit-font-smoothing:antialiased}
+a{color:var(--blue)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px;border-radius:4px}
+code,pre{font-family:var(--mono);font-variant-ligatures:none}
+p{margin:0 0 1em;max-width:68ch}
+h1,h2,h3,h4{font-family:var(--display);line-height:1.12;letter-spacing:-.015em;margin:0}
+mark{background:linear-gradient(transparent 55%,var(--mark) 55%);color:inherit;padding:0 1px}
+code{font-size:.84em;background:#F3E6E3;padding:1px 5px;border-radius:4px}
+pre code{background:none;padding:0;font-size:inherit}
+
+/* shell */
+.shell{display:grid;grid-template-columns:var(--side) minmax(0,1fr)}
+aside.toc{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:22px 14px 30px 22px;border-right:1px solid var(--line);background:var(--paper)}
+aside.toc .name{font:800 17px/1.15 var(--display);margin:0 0 4px}
+aside.toc .sub{font-size:14px;color:var(--muted);margin:0 0 18px;line-height:1.35}
+aside.toc a{display:block;font:500 14.5px/1.25 var(--display);color:var(--ink-2);text-decoration:none;padding:7px 10px;border-radius:8px;margin-bottom:1px}
+aside.toc a:hover{background:var(--grid)}
+aside.toc a[aria-current="true"]{background:var(--ink);color:#fff}
+aside.toc .grp{font:700 13px var(--display);color:var(--muted);margin:16px 10px 4px}
+main{min-width:0}
+.col{max-width:900px;margin:0 auto;padding:0 28px}
+
+/* hero */
+.hero{position:relative;overflow:hidden;border-bottom:1px solid var(--grid-major);
+  background:
+   linear-gradient(var(--grid-major) 1px,transparent 1px) 0 0/80px 80px,
+   linear-gradient(90deg,var(--grid-major) 1px,transparent 1px) 0 0/80px 80px,
+   linear-gradient(var(--grid) 1px,transparent 1px) 0 0/16px 16px,
+   linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/16px 16px,#FDF8F6}
+.hero .col{padding-top:64px;padding-bottom:20px}
+.hero h1{font-size:clamp(36px,5.6vw,64px);font-weight:800;max-width:15ch;margin-bottom:18px}
+.hero .lead{font-size:21px;line-height:1.5;color:var(--ink-2);max-width:56ch;margin-bottom:8px}
+.ecg{display:block;width:100%;height:120px;margin-top:14px}
+.ecg path{fill:none;stroke:var(--ecg);stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:2400;stroke-dashoffset:2400;animation:draw 3.2s .2s cubic-bezier(.4,.1,.2,1) forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){.ecg path{animation:none;stroke-dashoffset:0}html{scroll-behavior:auto}}
+
+/* sections */
+section.chap{padding:64px 0 8px;border-top:1px solid var(--line)}
+section.chap:first-of-type{border-top:0}
+.chap>.col>h2{font-size:clamp(28px,3.6vw,40px);font-weight:800;margin-bottom:10px}
+.chap .intro{font-size:20px;color:var(--ink-2);max-width:60ch;margin-bottom:26px}
+.chap h3{font-size:22px;font-weight:700;margin:34px 0 10px}
+.chap h4{font-size:17px;font-weight:700;margin:20px 0 6px}
+ul.tight,ol.tight{margin:0 0 1em;padding-left:1.25em;max-width:68ch}
+ul.tight li,ol.tight li{margin-bottom:.35em}
+
+/* generic panels */
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin:18px 0}
+.panel.say{border-left:5px solid var(--teal);background:#F6FBFA}
+.panel.warn{border-left:5px solid var(--ecg);background:#FFF8F7}
+.panel>h4:first-child{margin-top:0}
+.say-label,.warn-label{font:700 15px var(--display);margin:0 0 4px;display:block}
+.say-label{color:var(--teal)} .warn-label{color:var(--ecg)}
+.twocol{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:760px){.twocol{grid-template-columns:1fr}}
+
+/* tables */
+.tw{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:15.5px;line-height:1.45}
+th,td{text-align:left;padding:9px 13px;vertical-align:top;border-bottom:1px solid var(--grid)}
+th{font:700 14.5px var(--display);background:#F9EFEC;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td:first-child{font-weight:600}
+td code{white-space:nowrap}
+
+/* cell cards */
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 22px}
+.toolbar button{font:600 14px var(--display);border:1.5px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 14px;border-radius:999px;cursor:pointer}
+.toolbar button:hover{border-color:var(--ink)}
+.toolbar button[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.phase{font:800 24px var(--display);margin:46px 0 4px;padding-top:6px}
+.phase small{display:block;font:400 17px var(--text);color:var(--muted);margin-top:4px;max-width:64ch}
+details.cell{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:14px 0;overflow:hidden}
+details.cell>summary{list-style:none;cursor:pointer;display:flex;gap:14px;align-items:baseline;padding:14px 18px;font:700 18px var(--display)}
+details.cell>summary::-webkit-details-marker{display:none}
+details.cell>summary::after{content:"+";margin-left:auto;font:500 22px var(--mono);color:var(--muted)}
+details.cell[open]>summary::after{content:"\2212"}
+details.cell[open]>summary{border-bottom:1px solid var(--grid)}
+.in{font:500 13.5px var(--mono);background:var(--ink);color:#fff;border-radius:5px;padding:2px 8px;white-space:nowrap;flex:none}
+.in.md{background:var(--teal)}
+.cellbody{padding:6px 20px 18px}
+.cellbody h4{margin:14px 0 4px;font-size:15.5px;color:var(--teal)}
+.cellbody h4.q{color:var(--ecg)}
+.cellbody p,.cellbody ul{margin-bottom:.7em}
+pre.code{background:var(--code-bg);color:var(--code-ink);border-radius:8px;padding:14px 16px;overflow:auto;font-size:13.5px;line-height:1.55;margin:10px 0 6px;tab-size:4}
+pre.code .c{color:var(--code-dim)}
+.cellbody .grid2{display:grid;grid-template-columns:1.05fr 1fr;gap:20px;align-items:start}
+@media(max-width:820px){.cellbody .grid2{grid-template-columns:1fr}}
+.qa{border-top:1px dashed var(--line);margin-top:12px;padding-top:6px}
+.qa p{margin:.35em 0}
+.flaw{background:#FFF6E0;border:1px solid #EBD28B;border-radius:8px;padding:10px 14px;margin:12px 0 4px;font-size:16.5px}
+.flaw b{font-family:var(--display)}
+
+/* demos */
+.demo{background:var(--panel);border:1.5px solid var(--ink);border-radius:12px;padding:20px 22px;margin:22px 0;box-shadow:6px 6px 0 var(--grid-major)}
+.demo>h3{margin:0 0 4px!important;font-size:21px}
+.demo .hint{color:var(--muted);font-size:16px;margin-bottom:14px;max-width:62ch}
+.ctrl{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 22px;margin-bottom:14px}
+.ctrl label{display:block;font:600 14.5px var(--display)}
+.ctrl label span.v{font:500 14px var(--mono);color:var(--teal);float:right}
+.ctrl input[type=range]{width:100%;accent-color:var(--ecg)}
+.cm{display:grid;grid-template-columns:auto 1fr 1fr;gap:4px;font:600 14px var(--display);text-align:center;max-width:420px}
+.cm div{padding:10px 6px;border-radius:6px}
+.cm .h{background:none;color:var(--muted);padding:2px 6px;font-weight:600}
+.cm .tp,.cm .tn{background:var(--teal-soft)} .cm .fp,.cm .fn{background:var(--ecg-soft)}
+.cm b{display:block;font:800 24px var(--display)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-top:14px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:#FDF9F8}
+.stat span{display:block;font:600 13.5px var(--display);color:var(--muted)}
+.stat b{font:800 22px var(--display)}
+.demo-flex{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
+.demo-flex>*{flex:1 1 300px;min-width:0}
+svg.plot{width:100%;height:auto;background:#FFFDFC;border:1px solid var(--line);border-radius:8px}
+canvas.plot{width:100%;height:auto;background:#FFFDFC;border:1px solid var(--line);border-radius:8px;display:block}
+.btn{font:600 14px var(--display);border:1.5px solid var(--ink);background:var(--ink);color:#fff;border-radius:999px;padding:7px 14px;cursor:pointer}
+.btn.ghost{background:var(--panel);color:var(--ink)}
+.chk{font:600 14.5px var(--display);display:inline-flex;gap:6px;align-items:center}
+.bars{display:grid;gap:5px;margin-top:10px}
+.bar{display:grid;grid-template-columns:110px 1fr 56px;gap:10px;align-items:center;font:500 14px var(--mono)}
+.bar i{display:block;height:14px;background:var(--teal);border-radius:3px}
+select{font:500 15px var(--display);padding:7px 10px;border:1.5px solid var(--line);border-radius:8px;background:#fff}
+
+/* timeline diagram */
+.tl{width:100%;height:auto}
+.tl text{font:600 13px var(--display);fill:var(--ink)}
+.tl .sm{font:400 12.5px var(--text);fill:var(--ink-2)}
+
+/* faq */
+details.faq{background:var(--panel);border:1px solid var(--line);border-radius:8px;margin:8px 0}
+details.faq>summary{cursor:pointer;padding:12px 16px;font:600 16.5px/1.35 var(--display);list-style:none}
+details.faq>summary::-webkit-details-marker{display:none}
+details.faq>summary::before{content:"Q";font:700 13px var(--mono);color:#fff;background:var(--ecg);border-radius:4px;padding:1px 6px;margin-right:10px}
+details.faq>div{padding:2px 18px 12px 18px}
+details.faq p{margin:.4em 0}
+
+footer{padding:50px 0 80px;color:var(--muted);font-size:15px}
+
+/* mobile nav */
+@media(max-width:980px){
+  .shell{display:block}
+  aside.toc{position:sticky;top:0;z-index:30;height:auto;display:flex;gap:4px;align-items:center;overflow-x:auto;padding:8px 12px;border-right:0;border-bottom:1px solid var(--line)}
+  aside.toc .name,aside.toc .sub,aside.toc .grp{display:none}
+  aside.toc a{white-space:nowrap;margin:0}
+  .col{padding:0 18px}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside class="toc" aria-label="Contents">
+  <p class="name">Readmission notebook, interview edition</p>
+  <p class="sub">30-day readmission on MIMIC-IV demo</p>
+  <a href="#start">Start here</a>
+  <div class="grp">The notebook</div>
+  <a href="#cells">Cell by cell</a>
+  <div class="grp">Concepts to know cold</div>
+  <a href="#metrics">Metrics</a>
+  <a href="#hypothesis">Hypothesis testing</a>
+  <a href="#hyper">Hyperparameters</a>
+  <a href="#windowing">Windowing</a>
+  <a href="#timeseries">Time series</a>
+  <a href="#nlp-classic">Classical NLP</a>
+  <a href="#nlp-models">NLP models</a>
+  <a href="#regression">Regression families</a>
+  <a href="#biasvar">Bias and variance</a>
+  <div class="grp">Put it together</div>
+  <a href="#e2e">End to end</a>
+  <a href="#drill">Question bank</a>
+</aside>
+<main>
+
+<header class="hero" id="start">
+  <div class="col">
+    <h1>Explain every cell, then defend every choice.</h1>
+    <p class="lead">A 30-day readmission model built on real hospital records. This guide walks the notebook one cell at a time, then covers the statistics and machine-learning topics an interviewer will use to test whether you understand what the code is doing.</p>
+    <svg class="ecg" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 70 H120 l10 -8 l10 8 H200 l12 6 l12 -78 l14 100 l10 -28 H330 l14 -14 l18 14 H500 l10 -8 l10 8 H580 l12 6 l12 -78 l14 100 l10 -28 H710 l14 -14 l18 14 H880 l10 -8 l10 8 H960 l12 6 l12 -78 l14 100 l10 -28 H1090 l14 -14 l18 14 H1200"/>
+    </svg>
+  </div>
+</header>
+
+<section class="chap" style="padding-top:44px">
+<div class="col">
+  <h2>The 60-second version</h2>
+  <p class="intro">Say this first. Everything else in the guide is the evidence behind it.</p>
+  <div class="panel say">
+    <span class="say-label">What you say</span>
+    <p>"I built a model that, at discharge, ranks patients by their chance of coming back within 30 days, so a care-management team can phone the riskiest 20% first. I used the MIMIC-IV demo: 260 admissions from 95 patients, 53 readmitted. I checked the data against a contract, defined the label at the moment of discharge, and split by patient so nobody appears on both sides of the split. I compared a logistic regression and a gradient-boosted tree against the rule clinicians already use, which is prior admissions. Every transform sits inside one scikit-learn pipeline so what I train is exactly what I serve."</p>
+    <p>"Then I put a gate in front of deployment, and the gate said no. Test AUROC was 0.59 with a 95% interval of 0.34 to 0.82, because the test set has only 10 readmissions. I think that is the most useful result in the notebook: it shows the process works and it shows I know what 55 patients can and cannot tell you."</p>
+  </div>
+
+  <div class="tw"><table>
+    <thead><tr><th>Question</th><th>Answer from this notebook</th></tr></thead>
+    <tbody>
+    <tr><td>Who uses the output?</td><td>Care managers with capacity to call 20% of discharges.</td></tr>
+    <tr><td>Prediction time</td><td>Discharge. Only information known then may be a feature.</td></tr>
+    <tr><td>Label</td><td>Next admission starts within 30 days of discharge. In-hospital deaths excluded.</td></tr>
+    <tr><td>Unit and split</td><td>One row per admission. Split and cross-validate by patient.</td></tr>
+    <tr><td>Baselines</td><td>Prior admissions in the last year. Cross-validated AUROC 0.57.</td></tr>
+    <tr><td>Models</td><td>Logistic regression (CV AUROC 0.65) beat histogram gradient boosting (0.56).</td></tr>
+    <tr><td>Held-out result</td><td>AUROC 0.59, PR-AUC 0.40 against a 0.18 prevalence, precision 0.36 and recall 0.40 at the top 20%.</td></tr>
+    <tr><td>Decision</td><td>Reject. AUROC under the 0.65 floor, subgroup gap too wide.</td></tr>
+    </tbody></table></div>
+
+  <div class="panel warn">
+    <span class="warn-label">Be ready to name the weak spots yourself</span>
+    <p>Interviewers respect a candidate who finds the flaws first. This guide marks them in the cell cards with a yellow box. The big ones: the outreach threshold is computed from the test set, the Brier score is worse than guessing the prevalence, boosting never used its native missing-value handling, and ICD codes are only final after discharge.</p>
+  </div>
+</div>
+</section>
+
+<section class="chap" id="cells">
+<div class="col">
+  <h2>The notebook, cell by cell</h2>
+  <p class="intro">43 cells: 18 hold code and 25 hold text or GCP snippets. Numbers match the cell positions in VS Code, counting text cells. Each card says what the code does, why it was written that way, and what an interviewer is likely to ask.</p>
+  <div class="toolbar">
+    <button id="expandAll" type="button">Expand all</button>
+    <button id="collapseAll" type="button">Collapse all</button>
+    <button id="codeOnly" type="button" aria-pressed="false">Show code cells only</button>
+  </div>
+
+  <!-- ============ PHASE: setup ============ -->
+  <h3 class="phase">Frame the problem and set up<small>Cells 1 to 4. No modelling yet, but this is where interviews are often won.</small></h3>
+
+  <details class="cell md" open><summary><span class="in md">Cells 1 to 3</span>Business question, MLOps levels, configuration</summary><div class="cellbody">
+    <p>Cell 1 states the question as a clinician would ask it and maps each lifecycle stage to a Google Cloud service. Cell 2 places the work on Google's three MLOps maturity levels. Cell 3 announces that configuration will come from environment variables, the way a pipeline component receives parameters.</p>
+    <h4>Say it like this</h4>
+    <ul>
+      <li>Level 0 is a person handing over a model file. Level 1 automates the training pipeline so retraining is a button press. Level 2 adds CI/CD for the pipeline code itself.</li>
+      <li>"At level 1 and above you deploy a pipeline, not a model." The same code produces every model version, so experiments and production stay symmetric.</li>
+    </ul>
+  </div></details>
+
+  <details class="cell" open><summary><span class="in">In [4]</span>Imports, paths and constants</summary><div class="cellbody">
+<pre class="code">SEED = 42
+READMIT_WINDOW_DAYS = 30
+CAPACITY_FRACTION = 0.20      <span class="c"># care team can call the top 20% riskiest discharges</span>
+DEMO_DIR = next((Path(c) for c in _CANDIDATES if c and Path(c).exists()), ...)
+ART = REPO / "data" / "processed" / "mlops_ehr"   <span class="c"># gitignored: models + registry</span></pre>
+    <h4>What it does</h4>
+    <ul>
+      <li>Imports everything the notebook uses. Notable pieces: <code>GroupShuffleSplit</code> and <code>StratifiedGroupKFold</code> (patient-safe splitting), <code>ColumnTransformer</code> (different preprocessing per column type), <code>TruncatedSVD</code> (text compression), <code>jensenshannon</code> (drift).</li>
+      <li>Looks for the dataset in three places in order: an environment variable, a local <code>datasets/</code> folder, then a project folder. <code>next(...)</code> returns the first that exists.</li>
+      <li>Walks up the directory tree to find <code>pyproject.toml</code> and treats that folder as the repo root. Model artifacts go in a gitignored folder so patient-derived files are never committed.</li>
+      <li>Fixes <code>SEED</code>, the label window, and the capacity fraction as named constants. The <code>assert</code> stops the run if data is missing.</li>
+    </ul>
+    <h4>Why</h4>
+    <p>Business parameters (30 days, 20%) are named once and reused, so changing the policy is a one-line edit. The seed makes cross-validation folds and bootstrap draws reproducible.</p>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> Why filter warnings, and is it safe? <b>A:</b> Only two categories are silenced, one for a known scikit-learn rename that does not change results. Blanket suppression would be unsafe because it hides real deprecations. I would pin library versions in CI so the rename shows up there instead.</p>
+    </div>
+  </div></details>
+
+  <!-- ============ PHASE: validate ============ -->
+  <h3 class="phase">Ingest and validate<small>Cells 5 to 8. Refuse to train on data that breaks the contract.</small></h3>
+
+  <details class="cell" open><summary><span class="in">In [6]</span>Load the seven tables</summary><div class="cellbody">
+<pre class="code">def load(table, **kw):
+    return pd.read_csv(DEMO_DIR / f"{table}.csv", **kw)
+
+labs = load("hosp/labevents", usecols=["hadm_id","itemid","charttime","valuenum","flag"],
+            parse_dates=["charttime"])</pre>
+    <h4>What it does</h4>
+    <ul>
+      <li>One small helper loads each CSV. <code>parse_dates</code> converts text timestamps to datetimes up front, so date arithmetic later is safe.</li>
+      <li><code>usecols</code> loads only the columns needed. Lab events is the biggest table, so this saves memory and mirrors selecting columns in BigQuery.</li>
+      <li>The last line builds a table of row and column counts per table for a quick sanity glance.</li>
+    </ul>
+    <h4>Know the tables</h4>
+    <p><code>admissions</code> is the spine, one row per hospital stay (<code>hadm_id</code>) with a <code>subject_id</code> for the patient. <code>diagnoses_icd</code> holds many diagnosis codes per stay. <code>labevents</code> holds many lab results per stay. <code>prescriptions</code> and <code>icustays</code> add medication and ICU signals.</p>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> What is the grain of each table, and why does it matter? <b>A:</b> Admissions is one row per stay. Diagnoses and labs are many rows per stay, so they must be aggregated to one row per stay before joining. Joining them raw would multiply admission rows and silently corrupt the label counts.</p>
+    </div>
+  </div></details>
+
+  <details class="cell" open><summary><span class="in">In [7]</span>The data contract</summary><div class="cellbody">
+<pre class="code">CONTRACT = {"admissions": {"required": [...], "pk": ["hadm_id"],
+                           "max_null": {"admittime": 0.0, "dischtime": 0.0}}, ...}
+
+def validate(tables, contract):
+    ...
+    dup  = int(df.duplicated(rule["pk"]).sum())          <span class="c"># primary key unique?</span>
+    rate = float(df[col].isna().mean())                  <span class="c"># null rate within limit?</span>
+    ...
+assert report.passed.all(), "Data contract failed: stop the pipeline here (fail fast)."</pre>
+    <h4>What it does</h4>
+    <ul>
+      <li>Declares expectations as data: required columns, primary keys, maximum null rates.</li>
+      <li><code>validate</code> turns each expectation into a pass or fail row, then adds two logic checks: discharge is not before admission, and adult age is within 18 to 91 (MIMIC caps ages at 91 for privacy).</li>
+      <li>The <code>assert</code> kills the run on any failure. 14 of 14 checks passed.</li>
+    </ul>
+    <h4>Why</h4>
+    <p>A silent schema change, such as a renamed column or a table that suddenly has half the rows, is the most common cause of a broken model in production. Failing fast is cheaper than debugging a bad model weeks later.</p>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> How do you stop bad data reaching a model? <b>A:</b> A contract at the pipeline boundary that fails the run and pages an owner. On Google Cloud, a component running TensorFlow Data Validation against a stored schema, or a Dataplex data-quality scan on the BigQuery table. The same contract also runs in CI on a synthetic fixture.</p>
+      <p><b>Q:</b> What would you add? <b>A:</b> Distribution checks (a range or mean that drifts is a different failure from a missing column), freshness checks, and row-count bounds against last month.</p>
+    </div>
+  </div></details>
+
+  <!-- ============ PHASE: cohort ============ -->
+  <h3 class="phase">Cohort and label<small>Cells 9 and 10. Most readmission models are wrong here, not in the algorithm.</small></h3>
+
+  <details class="cell md" open><summary><span class="in md">Cell 9</span>The label definition table</summary><div class="cellbody">
+    <ul>
+      <li><b>Unit:</b> one index admission, because the call-or-not decision happens at discharge.</li>
+      <li><b>Prediction time:</b> discharge. Anything learned after discharge is leakage.</li>
+      <li><b>Positive:</b> the next admission begins within 30 days of discharge (simplified from the CMS Hospital Readmissions Reduction Program, which excludes planned readmissions).</li>
+      <li><b>Excluded:</b> in-hospital deaths, since they cannot be readmitted.</li>
+      <li><b>Caveat said aloud:</b> a patient who dies at home after discharge counts as "not readmitted". That is a competing risk.</li>
+    </ul>
+  </div></details>
+
+  <details class="cell" open><summary><span class="in">In [10]</span>Build the label with a shift</summary><div class="cellbody">
+<pre class="code">cohort = adm.sort_values(["subject_id", "admittime"]).copy()
+cohort["next_admittime"] = cohort.groupby("subject_id")["admittime"].shift(-1)
+cohort["days_to_next"] = (cohort.next_admittime - cohort.dischtime).dt.total_seconds() / 86400
+cohort = cohort[cohort.hospital_expire_flag == 0].copy()
+cohort["readmit_30d"] = (cohort.days_to_next &lt;= READMIT_WINDOW_DAYS).astype(int)</pre>
+    <h4>What it does</h4>
+    <ul>
+      <li>Sorts each patient's stays by time, then <code>shift(-1)</code> within each patient pulls the <em>next</em> admission time onto the current row. This is the pandas twin of SQL <code>LEAD()</code>.</li>
+      <li>Computes days from discharge to the next admission, drops in-hospital deaths, and marks 1 if that gap is 30 days or less.</li>
+      <li>The shift happens <em>before</em> the death filter, so a death admission is never wrongly removed from a patient's history.</li>
+      <li>Result: 260 index admissions, 95 patients, 53 readmissions, prevalence 20.4%.</li>
+    </ul>
+    <div class="flaw"><b>Flaw to name:</b> a patient's last recorded stay has no next admission, so <code>NaN &lt;= 30</code> is false and the label becomes 0. That treats "no follow-up observed" as "not readmitted". This is right-censoring. Near the end of the data window it biases prevalence downward. MIMIC also only sees one hospital system, so a readmission elsewhere is invisible.</div>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> How would you handle the censoring? <b>A:</b> Drop index admissions whose 30-day window extends past the end of the data. Or move to survival analysis (Kaplan-Meier, Cox, or a discrete-time model) which handles censoring natively.</p>
+      <p><b>Q:</b> Why not predict at admission instead? <b>A:</b> You can, but the action is different. A discharge model drives follow-up calls. An admission model drives in-stay care and has fewer features available.</p>
+    </div>
+  </div></details>
+
+  <!-- ============ PHASE: features ============ -->
+  <h3 class="phase">Feature engineering<small>Cells 11 to 13. Four families of features from structured and unstructured data.</small></h3>
+
+  <details class="cell" open><summary><span class="in">In [12]</span>Build the feature table</summary><div class="cellbody">
+<pre class="code">f["age"] = f.anchor_age + (f.admittime.dt.year - f.anchor_year)
+
+def prior_admissions(g, days=365):
+    t = g.admittime.values
+    return pd.Series([int(((t &lt; t[i]) &amp; (t &gt;= t[i] - np.timedelta64(days, "D"))).sum())
+                      for i in range(len(t))], index=g.index)
+f["prior_adm_365"] = f.groupby("subject_id", group_keys=False).apply(prior_admissions)
+
+hit = ((dxx.icd_version == 10) &amp; dxx.icd_code.str.startswith(p10)) | \
+      ((dxx.icd_version == 9)  &amp; dxx.icd_code.str.startswith(p9))
+
+lab_last = (labs[labs.itemid.isin(LAB_ITEMS)].sort_values("charttime")
+            .groupby(["hadm_id","itemid"]).valuenum.last().unstack())
+
+dx_text = titles.groupby("hadm_id").long_title.apply(lambda s: " ; ".join(s.dropna()))</pre>
+    <h4>What it does, block by block</h4>
+    <ul>
+      <li><b>Demographics and utilisation.</b> MIMIC stores a shifted anchor year, so age at admission is <code>anchor_age</code> plus years since <code>anchor_year</code>. Length of stay is discharge minus admit in days. <code>prior_adm_365</code> counts this patient's earlier admissions in the 365 days before this one. The comparison <code>t &lt; t[i]</code> excludes the current and future stays, so it cannot leak. This is a lookback window (see the windowing chapter).</li>
+      <li><b>Comorbidity flags.</b> Prefix matches on ICD codes for heart failure, diabetes, kidney disease, COPD and sepsis. Both ICD-9 and ICD-10 prefixes are mapped because MIMIC crosses the October 2015 transition. <code>max</code> over a stay's rows gives 1 if any code matched.</li>
+      <li><b>Labs.</b> For six common tests, take the last recorded value per stay (sorted by time, then <code>.last()</code>), pivot to one column per test, and count total and abnormal events.</li>
+      <li><b>Medications and ICU.</b> Number of distinct drugs, and whether there was any ICU stay.</li>
+      <li><b>Text.</b> Diagnosis titles are joined in order into one document per stay. This is the stand-in for a discharge summary.</li>
+      <li>Missing counts are filled with 0 (no diagnoses means zero). Missing lab values are deliberately left as <code>NaN</code> for the pipeline to impute and flag.</li>
+      <li>Ends by defining <code>NUM</code> (19 numeric), <code>CAT</code> (5 categorical), <code>TEXT</code> (1), the feature matrix <code>X</code>, the label <code>y</code> and the <code>groups</code> vector of patient ids.</li>
+    </ul>
+    <div class="flaw"><b>Flaw to name:</b> ICD diagnosis codes are usually finalised by coders <em>after</em> discharge, and the notebook uses them as if they were known at discharge. In production you would use only codes available at the discharge timestamp, such as the working diagnosis list or problem list. Also, the row-by-row <code>prior_admissions</code> is quadratic per patient. In BigQuery it is one windowed <code>COUNT(*)</code> over a time range.</div>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> Why "last value" for labs and not mean or max? <b>A:</b> The discharge value best reflects clinical state at the decision point. Trend features (last minus first, slope) are a natural extension and often more predictive.</p>
+      <p><b>Q:</b> Why is prior utilisation so predictive? <b>A:</b> It is a proxy for chronic illness, social instability and access to care. LACE and HOSPITAL, the standard published scores, both include prior visits.</p>
+    </div>
+  </div></details>
+
+  <details class="cell" open><summary><span class="in">In [13]</span>Univariate sanity check</summary><div class="cellbody">
+<pre class="code">uni = summ.groupby("prior").readmit_30d.agg(["mean", "size"])
+ax.bar(uni.index, uni.readmit_rate, color="#1F8A70")
+ax.axhline(prevalence, ls="--", label=f"overall {prevalence:.0%}")</pre>
+    <h4>What it does</h4>
+    <p>Buckets prior admissions into 0, 1 and 2 or more, then plots the readmission rate in each against the overall rate. The rates are 16.8%, 20.0% and 27.0% with 131, 55 and 74 admissions. It prints only aggregates, never patient rows.</p>
+    <h4>Why</h4>
+    <p>Before any model, check that a feature you believe in moves the outcome in the expected direction. If it did not, suspect the label or the feature code.</p>
+    <div class="flaw"><b>Statistical honesty:</b> the rising trend looks convincing, but a chi-square test on those counts gives p = 0.22, and a trend test (Cochran-Armitage) gives p = 0.085. With 260 admissions the strongest signal in the data is not significant at 5%. That is the root cause of the low model AUROC. See the hypothesis chapter.</div>
+  </div></details>
+
+  <!-- ============ PHASE: split ============ -->
+  <h3 class="phase">Split without leakage<small>Cells 14 and 15.</small></h3>
+
+  <details class="cell" open><summary><span class="in">In [15]</span>Grouped train and test split</summary><div class="cellbody">
+<pre class="code">gss = GroupShuffleSplit(n_splits=1, test_size=0.25, random_state=SEED)
+tr, te = next(gss.split(X, y, groups))
+assert not set(groups[tr]) &amp; set(groups[te]), "patient overlap between train and test"</pre>
+    <h4>What it does</h4>
+    <p>Randomly assigns whole patients, not rows, to train (about 75%) or test (about 25%). The assertion proves no patient straddles the line. The test set ends up with 55 admissions and about 18% positives, which is only 10 events.</p>
+    <h4>Why</h4>
+    <ul>
+      <li><b>Patient leakage:</b> if one patient's three stays are split across train and test, the model can memorise the person, and test performance looks better than it will be on new patients.</li>
+      <li><b>Temporal leakage:</b> production trains on the past and scores the future. MIMIC shifts dates per patient so calendar time cannot be used here. On real data, add an out-of-time holdout.</li>
+    </ul>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> Random grouped split or time split? <b>A:</b> Time split when the world drifts (practice patterns, coding changes, seasons), because it simulates deployment. Grouped random split when there is no usable calendar, as here. Best is both: grouped by patient and ordered by time.</p>
+    </div>
+  </div></details>
+
+  <!-- ============ PHASE: train ============ -->
+  <h3 class="phase">Train and compare<small>Cells 16 to 19.</small></h3>
+
+  <details class="cell" open><summary><span class="in">In [17]</span>Pipelines and grouped cross-validation</summary><div class="cellbody">
+<pre class="code">num  = Pipeline([("impute", SimpleImputer(strategy="median", add_indicator=True)),
+                 ("scale",  StandardScaler())])
+cat  = OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=5, sparse_output=False)
+text = Pipeline([("tfidf", TfidfVectorizer(ngram_range=(1,2), min_df=2, max_features=3000, sublinear_tf=True)),
+                 ("svd",   TruncatedSVD(n_components=15, random_state=SEED))])
+prep = ColumnTransformer([("num", num, NUM), ("cat", cat, CAT), ("text", text, TEXT)])
+
+LogisticRegression(C=0.3, class_weight="balanced", max_iter=5000)
+HistGradientBoostingClassifier(max_depth=3, learning_rate=0.05, max_iter=150,
+                               l2_regularization=1.0, min_samples_leaf=10, class_weight="balanced")
+
+cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=SEED)</pre>
+    <h4>What it does</h4>
+    <ul>
+      <li><b>Numeric branch:</b> fill missing values with the training median and add a 0/1 "was missing" column per feature, then standardise to zero mean and unit variance.</li>
+      <li><b>Categorical branch:</b> one-hot encode. Categories seen fewer than 5 times are pooled into an "infrequent" bucket, and unseen categories at serving time go there too instead of crashing.</li>
+      <li><b>Text branch:</b> TF-IDF over unigrams and bigrams, then SVD down to 15 dense components. This is latent semantic analysis.</li>
+      <li><b>Two models share the same preprocessing:</b> a regularised logistic regression and a shallow, slow-learning, heavily regularised gradient-boosted tree. Both reweight the rare positive class.</li>
+      <li><b>Evaluation:</b> 5-fold cross-validation that keeps patients together and keeps the class ratio similar in each fold. Reports mean and spread of AUROC, PR-AUC and Brier. A fourth row scores the prior-admissions rule alone.</li>
+    </ul>
+    <div class="grid2">
+      <div>
+        <h4>Results (cross-validated)</h4>
+        <div class="tw" style="margin:6px 0"><table>
+          <thead><tr><th>Model</th><th>AUROC</th><th>PR-AUC</th><th>Brier</th></tr></thead>
+          <tbody>
+          <tr><td>Prior-admissions rule</td><td>0.57 ± 0.09</td><td>n/a</td><td>n/a</td></tr>
+          <tr><td>Logistic regression</td><td>0.65 ± 0.09</td><td>0.39</td><td>0.199</td></tr>
+          <tr><td>Gradient boosting</td><td>0.56 ± 0.10</td><td>0.31</td><td>0.182</td></tr>
+          </tbody></table></div>
+      </div>
+      <div>
+        <h4>How to read it</h4>
+        <p>The ± is a fold-to-fold standard deviation. Fold spreads of 0.09 to 0.10 are as large as the gap between models. With about 45 positives in training, a single fold can swing by 0.1 by chance.</p>
+      </div>
+    </div>
+    <div class="flaw"><b>Flaw to name:</b> the text says gradient boosting "handles missing labs natively", but the shared preprocessor imputes first, so boosting never sees a missing value. That wastes a real advantage of tree models. A fairer comparison gives boosting its own preprocessor that keeps <code>NaN</code>. Also, scaling is unnecessary for trees, though harmless.</div>
+    <h4>Why a Pipeline at all</h4>
+    <p>Every fit step (imputer medians, scaler means, vocabulary, SVD basis) is learned from the training fold only, inside each CV split. That prevents preprocessing leakage and guarantees the same transforms at serving time. Cross-validation reuses the pipeline's <code>fit</code> per fold.</p>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> Why did logistic regression beat boosting? <b>A:</b> At about 200 rows and 45 positives, a high-capacity model has high variance. A linear model with an L2 penalty has high bias but much lower variance, and wins. Boosting usually overtakes with thousands of rows. This is bias-variance, with a demo later in the guide.</p>
+      <p><b>Q:</b> What does <code>C=0.3</code> do? <b>A:</b> <code>C</code> is the inverse of regularisation strength. Smaller C means stronger L2 shrinkage of the coefficients. 0.3 is stronger than the default of 1.</p>
+      <p><b>Q:</b> What does <code>class_weight="balanced"</code> do? <b>A:</b> Weights each class inversely to its frequency in the loss, so about 5 times as much per positive. It helps ranking and recall but inflates predicted probabilities (see calibration).</p>
+    </div>
+  </div></details>
+
+  <details class="cell md" open><summary><span class="in md">Cell 18</span>Reading the CV table, plus Vertex AI Experiments</summary><div class="cellbody">
+    <p>Reinforces that the standard deviation matters as much as the mean. On Google Cloud each candidate becomes a Vertex AI Experiments run (<code>start_run</code>, <code>log_metrics</code>), and hyperparameter search becomes a Vertex AI Vizier or <code>HyperparameterTuningJob</code> (Bayesian optimisation by default).</p>
+  </div></details>
+
+  <details class="cell" open><summary><span class="in">In [19]</span>Pick the champion, score the test set</summary><div class="cellbody">
+<pre class="code">champion_name = learned.auroc.idxmax()                        <span class="c"># selected on CV only</span>
+champion = clone(candidates[champion_name]).fit(X_tr, y_tr)   <span class="c"># refit on all training data</span>
+p_te = champion.predict_proba(X_te)[:, 1]
+
+def bootstrap_auc(y_true, score, n=1000, seed=SEED):
+    rng, vals = np.random.default_rng(seed), []
+    for _ in range(n):
+        i = rng.integers(0, len(y_true), len(y_true))            <span class="c"># resample rows with replacement</span>
+        if y_true[i].min() != y_true[i].max():
+            vals.append(roc_auc_score(y_true[i], score[i]))
+    return np.percentile(vals, [2.5, 97.5])
+
+k = max(1, int(round(CAPACITY_FRACTION * len(p_te))))
+thr = np.sort(p_te)[::-1][k - 1]                               <span class="c"># score of the k-th highest</span>
+flag = (p_te &gt;= thr).astype(int)</pre>
+    <h4>What it does</h4>
+    <ul>
+      <li>Chooses the model with the best <em>cross-validated</em> AUROC. The test set plays no part in choosing, which keeps it an honest final exam.</li>
+      <li>Refits a fresh copy (<code>clone</code>) on all of the training data and predicts probabilities on the held-out patients.</li>
+      <li>Computes AUROC, PR-AUC and Brier score, and a 95% bootstrap confidence interval for AUROC: resample the 55 test rows with replacement 1,000 times, recompute AUROC each time, take the 2.5th and 97.5th percentiles.</li>
+      <li>Turns the capacity policy into a threshold: sort scores high to low and take the score of the 11th patient, so the top 20% are flagged. Then computes precision and recall at that operating point.</li>
+    </ul>
+    <h4>Held-out numbers</h4>
+    <div class="tw" style="margin:6px 0"><table>
+      <thead><tr><th>Metric</th><th>Value</th><th>What it says</th></tr></thead>
+      <tbody>
+      <tr><td>AUROC</td><td>0.589 (0.336 to 0.824)</td><td>Not distinguishable from 0.5 with this sample.</td></tr>
+      <tr><td>Rule AUROC</td><td>0.551</td><td>Model is slightly ahead of the heuristic, within noise.</td></tr>
+      <tr><td>PR-AUC</td><td>0.404</td><td>Prevalence is 0.182, so the floor is 0.18. Better than chance.</td></tr>
+      <tr><td>Brier</td><td>0.209</td><td>Worse than predicting 0.182 for everyone (0.149). See below.</td></tr>
+      <tr><td>Precision at top 20%</td><td>0.364</td><td>4 of 11 flagged patients are readmitted. Lift 2.0 over the 18% base rate.</td></tr>
+      <tr><td>Recall at top 20%</td><td>0.400</td><td>4 of the 10 readmissions were caught.</td></tr>
+      </tbody></table></div>
+    <div class="flaw"><b>Flaws to name:</b> (1) The outreach threshold <code>thr</code> comes from the <em>test</em> predictions, and then gets saved to the registry and used in serving. In production fix it on a validation split or training scores, then re-check the flag rate on new data. (2) The model Brier of 0.209 exceeds the no-skill Brier of 0.149, so the Brier skill score is about −0.40. The probabilities are poor, partly because <code>class_weight="balanced"</code> shifts them upward. The gate threshold of 0.25 is too lax because even a coin flip at 0.5 scores 0.25.</div>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> Why a bootstrap interval and not a formula? <b>A:</b> It makes no distributional assumption and works for any metric. For AUROC specifically, DeLong's method gives an analytic interval and a paired test between two models. Either way the message is the same: wide.</p>
+      <p><b>Q:</b> Why select on CV and not the test set? <b>A:</b> Choosing on the test set makes it part of training and inflates the reported number. The test set must be touched once.</p>
+    </div>
+  </div></details>
+
+  <details class="cell" open><summary><span class="in">In [20]</span>ROC curve and calibration plot</summary><div class="cellbody">
+<pre class="code">fpr, tpr, _ = roc_curve(y_te, p_te)
+frac_pos, mean_pred = calibration_curve(y_te, p_te, n_bins=5, strategy="quantile")</pre>
+    <h4>What it does</h4>
+    <ul>
+      <li><b>Left plot, ROC:</b> true positive rate against false positive rate across every threshold, for the model and for the prior-admissions rule, with the diagonal as chance.</li>
+      <li><b>Right plot, calibration:</b> splits test patients into five equal-sized groups by predicted risk. For each group it plots the mean predicted risk against the observed readmission rate. A calibrated model hugs the diagonal.</li>
+    </ul>
+    <p>The saved calibration points are far from the diagonal: the top group is predicted at 0.79 but observed at 0.36, while the bottom is predicted at 0.11 and observed at 0.18. With 11 patients per bin this is also very noisy.</p>
+    <h4>Cell 21 explains why</h4>
+    <p><code>class_weight="balanced"</code> is fine for <em>ranking</em> (AUROC, top-20% outreach), but wrong for displaying "34% risk" to a clinician. To show probabilities, recalibrate on a separate holdout with <code>CalibratedClassifierCV</code> (isotonic needs lots of data, Platt scaling needs less), then report Brier and a calibration plot.</p>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> Discrimination versus calibration? <b>A:</b> Discrimination is ranking: does a sicker patient score higher (AUROC). Calibration is honesty: of patients scored 30%, do about 30% come back. Outreach lists need discrimination. Dosing or consent conversations need calibration.</p>
+    </div>
+  </div></details>
+
+  <!-- ============ PHASE: fairness ============ -->
+  <h3 class="phase">Fairness and explainability<small>Cells 22 to 25.</small></h3>
+
+  <details class="cell" open><summary><span class="in">In [23]</span>Performance by subgroup</summary><div class="cellbody">
+<pre class="code">def slice_table(col):
+    for val, idx in X_te.groupby(col).groups.items():
+        m = X_te.index.get_indexer(idx)
+        ys, ps = y_te[m], p_te[m]
+        rows.append({"slice": f"{col}={val}", "n": len(m), "prevalence": ys.mean(),
+                     "auroc": roc_auc_score(ys, ps) if 0 &lt; ys.sum() &lt; len(ys) else np.nan,
+                     "flag_rate": (ps &gt;= thr).mean()})
+slice_gap = float(valid.auroc.max() - valid.auroc.min())   <span class="c"># only slices with n &gt;= 15</span></pre>
+    <h4>What it does</h4>
+    <p>For each gender and insurance group in the test set, reports size, readmission rate, AUROC and the share flagged for outreach. AUROC is undefined when a slice has only one class, so it returns <code>NaN</code>. The gap is the max minus min AUROC across slices with at least 15 patients.</p>
+    <h4>What the numbers say</h4>
+    <p>Female AUROC 0.75 on 23 patients, male 0.32 on 32. Female patients were flagged 43% of the time and male patients 3%. The gap of about 0.42 fails the 0.20 limit. Medicaid has only 3 patients and is reported but not gated.</p>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> Is a gap of 0.42 on 23 versus 32 patients real? <b>A:</b> Probably mostly noise, since a 95% interval on 23 patients spans well over 0.4. But a gate cannot know that, so blocking is the safe default for a clinical model. In production you want confidence intervals on slice metrics and a minimum sample size per slice.</p>
+      <p><b>Q:</b> Which fairness definition? <b>A:</b> Name the options: equal flag rates (demographic parity), equal recall (equal opportunity), equal calibration. They conflict when base rates differ, so the choice is a clinical and ethics decision, not a coding one. Also note that readmission itself reflects access to care, so the label can encode bias.</p>
+    </div>
+  </div></details>
+
+  <details class="cell" open><summary><span class="in">In [24]</span>Permutation importance</summary><div class="cellbody">
+<pre class="code">pi = permutation_importance(champion, X_te, y_te, scoring="roc_auc", n_repeats=20, random_state=SEED)</pre>
+    <h4>What it does</h4>
+    <p>Shuffles one raw input column at a time in the test set, rescoring each time, and measures the AUROC drop. A big drop means the model leaned on that column. It shuffles the <em>raw</em> columns (the whole text field counts as one feature), which is what a clinician can read. Top results: glucose 0.031, sodium 0.020, age 0.020, ICU stay 0.015.</p>
+    <h4>Limits to say out loud</h4>
+    <ul>
+      <li>Computed on 55 rows, so it is noisy. Repeating 20 times reduces shuffle noise, not sampling noise.</li>
+      <li>Correlated features share credit, so each looks less important than the pair really is.</li>
+      <li>It measures reliance, not causation. Glucose being "important" does not mean controlling glucose prevents readmission.</li>
+    </ul>
+    <p>Cell 25 adds that on Google Cloud, Vertex Explainable AI returns per-prediction attributions (sampled Shapley) from the endpoint. Compare global (permutation importance, coefficients) with local (SHAP per patient).</p>
+  </div></details>
+
+  <!-- ============ PHASE: gate + registry ============ -->
+  <h3 class="phase">Gate, registry and serving<small>Cells 26 to 32.</small></h3>
+
+  <details class="cell" open><summary><span class="in">In [27]</span>The evaluation gate</summary><div class="cellbody">
+<pre class="code">GATE = {"min_auroc": 0.65, "min_lift_over_baseline": 0.0, "max_brier": 0.25, "max_slice_auroc_gap": 0.20}
+checks = {"auroc &gt;= min": auc &gt;= GATE["min_auroc"],
+          "beats heuristic baseline": auc - base_auc &gt; GATE["min_lift_over_baseline"],
+          "brier &lt;= max": brier &lt;= GATE["max_brier"],
+          "slice gap &lt;= max": slice_gap &lt;= GATE["max_slice_auroc_gap"]}
+decision = "deploy" if all(checks.values()) else "reject"</pre>
+    <h4>What it does</h4>
+    <p>Turns the release rule into code. All four checks must pass. Here two fail (AUROC 0.59 below 0.65, slice gap 0.42 above 0.20) and two pass, so the decision is <b>reject</b>.</p>
+    <h4>Why it matters</h4>
+    <p>Thresholds are agreed with the clinical owner <em>before</em> training, so nobody can move the goalposts after seeing results. In Vertex AI Pipelines the gate is a component that emits "deploy" or "reject", followed by a <code>dsl.If</code> block around the deploy step.</p>
+    <p>Cell 28 is the answer to "so what?" The reject is correct because the interval is wide, the GLM beat boosting as expected on small data, and the slice gap is mostly noise. Next steps: run the same pipeline on full MIMIC-IV (about 430,000 admissions) or hospital data, add note embeddings, use an out-of-time holdout, and re-run the gate. Nothing changes except the data parameter.</p>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> Should the gate use the point estimate or the interval? <b>A:</b> A stricter gate requires the <em>lower</em> bound of the interval to beat the baseline, or a paired test against the incumbent. A point estimate of 0.66 on 55 patients would have passed this gate on luck.</p>
+    </div>
+  </div></details>
+
+  <details class="cell" open><summary><span class="in">In [29]</span>Register a versioned model</summary><div class="cellbody">
+<pre class="code">version = 1 + max([int(p.name[1:]) for p in registry.glob("v*")] or [0])
+joblib.dump(champion, vdir / "model.joblib")
+metadata = {"git_sha": git_sha(), "data_fingerprint": data_fingerprint, "features": {...},
+            "metrics_test": {...}, "gate": {...}, "runtime": {"sklearn": sklearn.__version__},
+            "intended_use": "Rank discharges for care-manager outreach. Not for denying care."}</pre>
+    <h4>What it does</h4>
+    <ul>
+      <li>Computes the next version number by scanning existing <code>v1</code>, <code>v2</code> folders. Saves the fitted pipeline with joblib.</li>
+      <li>Writes a metadata file: the git commit, a hash fingerprint of the training features, library versions, metrics, the gate result, and an intended-use statement.</li>
+      <li>Registers even though the gate said reject, with the decision recorded. That is useful for audit, but a real registry would only <em>promote</em> models that pass.</li>
+    </ul>
+    <h4>Why</h4>
+    <p>You must be able to answer "which code and which data produced the model that scored this patient". That is lineage. Vertex AI Model Registry plus Vertex ML Metadata does this at scale, with version aliases such as <code>challenger</code> and <code>champion</code>. Cell 30 shows the upload call and explains a custom serving container: the prebuilt scikit-learn container passes plain arrays, but this pipeline needs named columns and a text field.</p>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> Risk of <code>joblib</code>/pickle? <b>A:</b> It executes code on load, so only load artifacts you produced, and pin library versions (scikit-learn warns when versions differ). For stricter contracts, export to ONNX or serve through a container built from the same pinned image.</p>
+    </div>
+  </div></details>
+
+  <details class="cell" open><summary><span class="in">In [32]</span>The serving contract</summary><div class="cellbody">
+<pre class="code">def predict(instances: list[dict]) -> list[dict]:
+    df = pd.DataFrame(instances).reindex(columns=NUM + CAT + [TEXT])
+    risk = served.predict_proba(df)[:, 1]
+    return [{"risk_score": round(float(r), 4), "outreach": bool(r &gt;= thr),
+             "model_version": f"readmit30/v{version}"} for r in risk]</pre>
+    <h4>What it does</h4>
+    <ul>
+      <li>Reloads the model from disk exactly as a server would. <code>predict</code> accepts a list of dictionaries (JSON-like), builds a table and forces the training column order with <code>reindex</code>. A missing field becomes <code>NaN</code>, which the pipeline's imputer handles.</li>
+      <li>Returns the score, an outreach flag, and the model version, so every prediction can be traced to the model that made it.</li>
+      <li>Scores two synthetic patients (an older heart-failure patient and a young appendicitis patient) and times the call. No real patient is used.</li>
+    </ul>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> What is training-serving skew and how is it prevented here? <b>A:</b> Skew is when serving computes features differently from training. Here the preprocessing is inside the one serialised pipeline, so only raw inputs cross the API. The remaining risk is the raw feature <em>queries</em>: use the same SQL for training and batch scoring, and a feature store for online features.</p>
+      <p><b>Q:</b> Batch or online? <b>A:</b> Readmission scoring at discharge is naturally batch (nightly list) or near-real-time. Online endpoints are only needed if a clinician is waiting on the screen.</p>
+    </div>
+  </div></details>
+
+  <!-- ============ PHASE: monitoring ============ -->
+  <h3 class="phase">Monitoring<small>Cells 33 to 36.</small></h3>
+
+  <details class="cell md" open><summary><span class="in md">Cell 33</span>What can go wrong after deployment</summary><div class="cellbody">
+    <div class="tw" style="margin:6px 0"><table>
+      <thead><tr><th>Signal</th><th>Question</th><th>Labels needed?</th></tr></thead>
+      <tbody>
+      <tr><td>Training-serving skew</td><td>Does production input look like training input?</td><td>No</td></tr>
+      <tr><td>Feature or prediction drift</td><td>Is production input changing over time?</td><td>No</td></tr>
+      <tr><td>Performance decay</td><td>Is AUROC still acceptable?</td><td>Yes, and readmission labels arrive 30 or more days late</td></tr>
+      <tr><td>Service health</td><td>Latency, errors, throughput</td><td>No</td></tr>
+      </tbody></table></div>
+    <p>Vertex Model Monitoring uses Jensen-Shannon divergence for numeric features and L-infinity distance for categorical ones. Many teams also report PSI.</p>
+  </div></details>
+
+  <details class="cell" open><summary><span class="in">In [34]</span>Simulate a drifted month and measure it</summary><div class="cellbody">
+<pre class="code">prod = X_te.sample(400, replace=True, random_state=SEED).reset_index(drop=True)
+prod["age"] = prod.age + rng.normal(8, 3, len(prod))                  <span class="c"># older population</span>
+prod["creatinine"] = prod.creatinine * 1.35                           <span class="c"># sicker, or a lab recalibration</span>
+prod.loc[rng.random(len(prod)) &lt; 0.30, "hemoglobin"] = np.nan        <span class="c"># upstream feed drops a lab</span>
+
+def psi(expected, actual, bins=10):
+    edges = np.unique(np.quantile(e, np.linspace(0, 1, bins + 1)))     <span class="c"># bins from TRAINING quantiles</span>
+    pe = np.histogram(e, edges)[0] / len(e) + 1e-6
+    pa = np.histogram(a, edges)[0] / len(a) + 1e-6
+    return float(np.sum((pa - pe) * np.log(pa / pe))), pe, pa</pre>
+    <h4>What it does</h4>
+    <ul>
+      <li>Builds a fake "production month" by resampling 400 test rows and deliberately damaging them: older patients, creatinine scaled up, a shifted payer mix, and 30% of hemoglobin values blanked.</li>
+      <li><b>PSI</b> (population stability index) cuts the training distribution into 10 equal-count bins, then measures how the production share per bin differs: <code>Σ (actual% − expected%) × ln(actual% ÷ expected%)</code>. The tiny <code>1e-6</code> avoids a log of zero. Rules of thumb: under 0.1 stable, 0.1 to 0.25 watch, over 0.25 act.</li>
+      <li><b>Jensen-Shannon</b> from SciPy is symmetric and bounded. Note that SciPy returns the <em>distance</em> (the square root of the divergence).</li>
+      <li>For categoricals it reports PSI and the largest single-category share change (L-infinity).</li>
+      <li>Also scores the production set with the model and compares score distributions. That is prediction drift, which needs no labels.</li>
+    </ul>
+    <h4>Results</h4>
+    <p>Creatinine PSI 2.85, age 0.53, hemoglobin 0.37, the risk score 0.27 are all alerts. The hemoglobin null rate jumped from 11% to 39%, which is a data-engineering ticket, not a retrain. The share flagged for outreach changes with no model change, so care-manager workload moves.</p>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> Drift detected. Retrain? <b>A:</b> Triage first. Is it a broken feed (null rate jump), a real population shift, or seasonal? Only a real shift that hurts performance justifies retraining, and it still goes through the same gated pipeline.</p>
+      <p><b>Q:</b> How do you monitor performance when labels lag? <b>A:</b> Watch input and score drift now as a leading indicator. When 30 days pass, join predictions to outcomes and compute AUROC and calibration monthly as a custom Cloud Monitoring metric.</p>
+    </div>
+  </div></details>
+
+  <details class="cell" open><summary><span class="in">In [35]</span>Drift chart</summary><div class="cellbody">
+    <p>Horizontal bars of PSI per feature, coloured by status, with dashed lines at 0.1 and 0.25. It also prints how the outreach rate moves from training to production. Cell 36 explains the alert path: Model Monitoring writes to Cloud Logging, a Cloud Monitoring alert policy fires, and a Pub/Sub message can start the training pipeline through a Cloud Function or Cloud Run job. That is continuous training, MLOps level 1.</p>
+  </div></details>
+
+  <!-- ============ PHASE: GCP ============ -->
+  <h3 class="phase">The production version on Google Cloud<small>Cells 37 to 40. Code in text cells, not executed.</small></h3>
+
+  <details class="cell md" open><summary><span class="in md">Cells 37 to 40</span>Healthcare API, BigQuery, BigQuery ML, Vertex Pipeline, Monitoring, CI/CD</summary><div class="cellbody">
+    <div class="tw" style="margin:6px 0"><table>
+      <thead><tr><th>Cell</th><th>What it shows</th><th>Key idea to say</th></tr></thead>
+      <tbody>
+      <tr><td>37 (12.1)</td><td><code>gcloud healthcare</code> creates a FHIR store, streams it to BigQuery, de-identifies a copy</td><td>FHIR in, flattened SQL tables out, with de-identification before analytics.</td></tr>
+      <tr><td>37 (12.2)</td><td>One SQL query builds the label and features. <code>LEAD()</code> finds the next admission, <code>COUNT(*) OVER (... RANGE BETWEEN ... PRECEDING AND 1 PRECEDING)</code> counts a 365-day lookback</td><td>Same logic as cells 10 and 12 in window-function form. Windowing chapter below.</td></tr>
+      <tr><td>37 (12.3)</td><td><code>CREATE MODEL ... BOOSTED_TREE_CLASSIFIER</code> with <code>auto_class_weights</code> and explainability</td><td>BigQuery ML is the fastest baseline: no data movement.</td></tr>
+      <tr><td>38 (12.4)</td><td>KFP pipeline: SQL features, contract check, dataset, AutoML training, gate, <code>dsl.If</code> deploy to an endpoint</td><td>Each notebook section is a pipeline component. Deploy the pipeline, not the model.</td></tr>
+      <tr><td>39 (12.5, 12.6)</td><td>Skew and drift configs on a monitoring job. PodMonitoring for a GKE-served model</td><td>Managed Vertex monitoring versus Prometheus metrics for self-hosted serving.</td></tr>
+      <tr><td>40 (12.7, 12.8)</td><td>GitHub Actions: CI on pull request, deploy to staging, human approval for production. HIPAA guardrails</td><td>Workload Identity Federation, so no JSON keys. No real PHI in CI. VPC Service Controls, CMEK, audit logs, BAA.</td></tr>
+      </tbody></table></div>
+    <div class="qa"><h4 class="q">Interview</h4>
+      <p><b>Q:</b> What does CI test in an ML repo? <b>A:</b> Feature functions as unit tests, the data contract against a synthetic fixture, a smoke-test training run on a tiny sample, that the pipeline compiles, and the serving request schema.</p>
+    </div>
+  </div></details>
+
+  <!-- ============ PHASE: export ============ -->
+  <h3 class="phase">Export and rehearse<small>Cells 41 to 43.</small></h3>
+
+  <details class="cell" open><summary><span class="in">In [42]</span>Export an aggregate-only summary</summary><div class="cellbody">
+<pre class="code">summary = {"cohort": {...}, "cv": cv_table.reset_index().replace({np.nan: None}).to_dict("records"),
+           "test": metadata["metrics_test"], "roc": {...}, "calibration": {...},
+           "importance": imp.round(4).to_dict(), "slices": [...], "gate": metadata["gate"], "drift": [...]}
+SUMMARY_JSON.write_text(json.dumps(summary, indent=2, default=float))</pre>
+    <h4>What it does</h4>
+    <p>Collects the cohort counts, CV table, test metrics, downsampled ROC points, calibration points, importances, slice table, gate and drift into one JSON file. Only aggregates leave the notebook, never rows. <code>replace({np.nan: None})</code> makes missing values valid JSON, and <code>default=float</code> converts NumPy scalars. A small script injects this file into the interactive HTML guide.</p>
+  </div></details>
+
+  <details class="cell md" open><summary><span class="in md">Cell 43</span>Interview drill: job requirement to answer to section</summary><div class="cellbody">
+    <p>A table mapping typical job-description lines to a 30-second answer and a notebook section. Most are covered in this guide's question bank. Three deserve extra attention:</p>
+    <ul>
+      <li><b>Causal.</b> A prediction is not an intervention effect. To show outreach reduces readmissions, randomise outreach inside the top-risk group, or use propensity matching or difference-in-differences. (Hypothesis chapter has the sample-size arithmetic.)</li>
+      <li><b>Bayesian.</b> With small groups, a hierarchical model shrinks noisy group rates toward the overall mean.</li>
+      <li><b>Explain to non-technical people.</b> "Of every 10 patients we call, about 4 come back within a month, versus 2 if we called at random." That is precision and lift in plain words.</li>
+    </ul>
+  </div></details>
+</div>
+</section>
+
+<!-- ======================= METRICS ======================= -->
+<section class="chap" id="metrics">
+<div class="col">
+  <h2>Metrics</h2>
+  <p class="intro">Pick the metric from the decision the model supports, then say what it cannot tell you.</p>
+
+  <div class="demo" id="demoMetrics">
+    <h3>Threshold, prevalence and model strength</h3>
+    <p class="hint">Scores for readmitted and non-readmitted patients are modelled as two bell curves. Move the threshold and watch precision fall while recall rises. Then change prevalence: AUROC does not move, but precision collapses.</p>
+    <div class="ctrl">
+      <label>Model strength (AUROC) <span class="v" id="vAuc"></span><input type="range" id="sD" min="0" max="3" step="0.05" value="0.8"></label>
+      <label>Prevalence <span class="v" id="vPrev"></span><input type="range" id="sP" min="0.01" max="0.5" step="0.01" value="0.2"></label>
+      <label>Threshold on risk score <span class="v" id="vT"></span><input type="range" id="sT" min="-2" max="4" step="0.05" value="1.2"></label>
+    </div>
+    <div class="demo-flex">
+      <div>
+        <p style="margin-bottom:6px;font:600 14.5px var(--display)">Per 1,000 discharges</p>
+        <div class="cm" id="cm"></div>
+        <div class="stats" id="mstats"></div>
+      </div>
+      <div>
+        <svg class="plot" id="rocplot" viewBox="0 0 320 320" role="img" aria-label="ROC curve with the current operating point"></svg>
+      </div>
+    </div>
+  </div>
+
+  <h3>Classification metrics from the confusion matrix</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Metric</th><th>Formula</th><th>Use when</th><th>Watch out</th></tr></thead>
+    <tbody>
+    <tr><td>Accuracy</td><td>(TP+TN) / all</td><td>Balanced classes, equal error costs</td><td>With 20% prevalence, "nobody readmits" scores 80%.</td></tr>
+    <tr><td>Precision (PPV)</td><td>TP / (TP+FP)</td><td>Cost of a false alarm is high, or a team has fixed capacity</td><td>Depends on prevalence. Same model, different hospital, different precision.</td></tr>
+    <tr><td>Recall (sensitivity, TPR)</td><td>TP / (TP+FN)</td><td>Missing a case is costly (screening)</td><td>Trivially 1.0 if you flag everyone.</td></tr>
+    <tr><td>Specificity (TNR)</td><td>TN / (TN+FP)</td><td>Rule-out tests</td><td>Equals 1 minus the false positive rate.</td></tr>
+    <tr><td>F1</td><td>2PR / (P+R)</td><td>One number for imbalanced data</td><td>Ignores true negatives. F-beta weights recall more (beta above 1).</td></tr>
+    <tr><td>ROC-AUC</td><td>Area under TPR vs FPR</td><td>Ranking quality, threshold-free</td><td>Insensitive to prevalence, so it can look fine when precision is awful.</td></tr>
+    <tr><td>PR-AUC (average precision)</td><td>Area under precision vs recall</td><td>Rare positives, you care about the flagged list</td><td>Baseline equals prevalence, not 0.5. Compare against it.</td></tr>
+    <tr><td>Log loss</td><td>−mean[y ln p + (1−y) ln(1−p)]</td><td>Probabilities matter. Training loss for logistic regression</td><td>Punishes confident wrong answers hard.</td></tr>
+    <tr><td>Brier score</td><td>mean[(p − y)²]</td><td>Probability quality in one number</td><td>Compare to the no-skill value prevalence × (1 − prevalence). Brier skill score = 1 − Brier ÷ no-skill.</td></tr>
+    <tr><td>Precision at k, lift</td><td>Precision in the top k ÷ prevalence</td><td>A fixed outreach capacity (this notebook)</td><td>Noisy when k is small. Report the interval.</td></tr>
+    <tr><td>Cohen's kappa, MCC</td><td>Agreement beyond chance</td><td>Imbalanced classes, annotators</td><td>MCC uses all four cells and is a good single summary.</td></tr>
+    </tbody></table></div>
+
+  <div class="panel say">
+    <span class="say-label">The ROC versus PR answer</span>
+    <p>"AUROC asks whether a random positive outranks a random negative. It does not care how many negatives there are, so when positives are rare it can look excellent while the flagged list is mostly false alarms. PR-AUC and precision at capacity change with the base rate, which is what the care team actually experiences. I report both, plus calibration if anyone will read the probability."</p>
+  </div>
+
+  <h3>Calibration</h3>
+  <p>Reliability curve (cell 20), Brier score, and expected calibration error (average gap between predicted and observed per bin). Fix with Platt scaling (a sigmoid on the score, few parameters, good for small data) or isotonic regression (a step function, flexible, needs thousands of rows). Fit the calibrator on data the model has not seen.</p>
+
+  <h3>Regression, ranking, NLP and time-series metrics</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Task</th><th>Metrics</th><th>Notes</th></tr></thead>
+    <tbody>
+    <tr><td>Regression</td><td>MAE, RMSE, R², adjusted R², MAPE, median absolute error</td><td>RMSE punishes big misses. MAE is robust and in original units. R² compares to predicting the mean and can be negative on a test set. MAPE explodes near zero. For skewed length of stay, work on the log scale or use a Gamma deviance.</td></tr>
+    <tr><td>Survival</td><td>Concordance index, time-dependent AUC, integrated Brier score</td><td>Concordance is AUROC generalised to censored data.</td></tr>
+    <tr><td>Forecasting</td><td>MAE, RMSE, sMAPE, MASE, pinball loss for quantiles</td><td>MASE scales by a naive forecast so series of different scale compare. Beat the seasonal naive first.</td></tr>
+    <tr><td>Ranking and retrieval</td><td>Precision@k, recall@k, MRR, NDCG</td><td>For search over notes and retrieval-augmented generation.</td></tr>
+    <tr><td>Token classification (NER)</td><td>Entity-level precision, recall, F1 (strict or relaxed overlap)</td><td>Report per entity type. Micro versus macro averaging changes the story.</td></tr>
+    <tr><td>Text classification</td><td>Macro-F1, per-class recall, confusion matrix</td><td>Macro averages classes equally, so it exposes failures on rare classes.</td></tr>
+    <tr><td>Generation and summarisation</td><td>ROUGE, BLEU, BERTScore, LLM or human grading, factuality checks</td><td>ROUGE and BLEU count word overlap and miss meaning. In clinical text add a hallucination audit.</td></tr>
+    <tr><td>Language models</td><td>Perplexity, bits per token</td><td>Only comparable with the same tokeniser and data.</td></tr>
+    <tr><td>Clustering</td><td>Silhouette, Davies-Bouldin, stability across seeds</td><td>No ground truth, so check clinical coherence by hand.</td></tr>
+    </tbody></table></div>
+
+  <h3>Confidence intervals and comparing models</h3>
+  <ul class="tight">
+    <li><b>Bootstrap</b> (cell 19): resample test rows, recompute, take percentiles. Resample <em>patients</em>, not rows, if patients contribute multiple rows.</li>
+    <li><b>DeLong test</b> compares two AUROCs on the same test set. <b>McNemar</b> compares two classifiers' errors on the same labelled set. A <b>paired bootstrap</b> on the AUROC difference works for any metric.</li>
+    <li>Cross-validation scores are correlated across folds, so the naive standard error is too small. Prefer repeated grouped CV and a paired comparison.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ======================= HYPOTHESIS ======================= -->
+<section class="chap" id="hypothesis">
+<div class="col">
+  <h2>Hypothesis testing</h2>
+  <p class="intro">The notebook uses an interval where a test could go. Know both, and know when a sample is too small for either.</p>
+
+  <h3>The framework in six lines</h3>
+  <ol class="tight">
+    <li><b>Null (H0)</b> says nothing is going on: outreach has no effect on readmission. <b>Alternative (H1)</b> says there is an effect (two-sided) or a direction (one-sided).</li>
+    <li>Choose the test statistic and the significance level α (usually 0.05) before looking.</li>
+    <li>The <b>p-value</b> is the probability of seeing data at least this extreme <em>if H0 were true</em>. It is not the probability that H0 is true.</li>
+    <li><b>Type I error</b> (false positive) has probability α. <b>Type II error</b> (false negative) has probability β. <b>Power</b> is 1 − β.</li>
+    <li>Report the effect size with a confidence interval, not just "significant".</li>
+    <li>Statistical significance is not clinical significance. A tiny effect in a huge sample is significant and useless.</li>
+  </ol>
+
+  <h3>Which test</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Question</th><th>Test</th><th>Assumptions and notes</th></tr></thead>
+    <tbody>
+    <tr><td>Mean of a numeric outcome differs between two groups</td><td>Welch's t-test</td><td>Roughly normal means or large n. Welch does not assume equal variance. Use this instead of Student's by default.</td></tr>
+    <tr><td>Same, but skewed or ordinal (length of stay, lab values)</td><td>Mann-Whitney U</td><td>Compares distributions, often read as a shift in median. Rank-based.</td></tr>
+    <tr><td>Same patients before and after</td><td>Paired t-test, Wilcoxon signed-rank</td><td>Pairing removes between-patient variance.</td></tr>
+    <tr><td>Three or more groups, numeric outcome</td><td>ANOVA, Kruskal-Wallis, then post-hoc (Tukey)</td><td>A significant ANOVA does not say which groups differ.</td></tr>
+    <tr><td>Two proportions (readmission rate, treated versus not)</td><td>Chi-square, or Fisher's exact when expected counts are under 5</td><td>Independent observations. Z-test for proportions is equivalent to 2×2 chi-square.</td></tr>
+    <tr><td>Ordered groups (0, 1, 2 or more prior admissions)</td><td>Cochran-Armitage trend test</td><td>More power than plain chi-square when you expect a dose-response.</td></tr>
+    <tr><td>Paired binary outcomes (two classifiers on the same patients)</td><td>McNemar</td><td>Uses only the discordant pairs.</td></tr>
+    <tr><td>Two AUROCs on the same test set</td><td>DeLong</td><td>Accounts for correlated scores. Bootstrap also works.</td></tr>
+    <tr><td>Two distributions (training vs production feature)</td><td>Kolmogorov-Smirnov, chi-square, PSI</td><td>With large n every tiny shift is significant, which is why PSI thresholds are used in practice.</td></tr>
+    <tr><td>Association between two numeric variables</td><td>Pearson, Spearman, Kendall</td><td>Spearman and Kendall for monotonic or ranked data. Correlation is not causation.</td></tr>
+    <tr><td>Anything awkward</td><td>Permutation test, bootstrap</td><td>Shuffle labels many times to build the null distribution. Few assumptions.</td></tr>
+    <tr><td>Time to event, two groups</td><td>Log-rank test, Cox regression</td><td>Handles censoring.</td></tr>
+    </tbody></table></div>
+
+  <h3>Worked example from the notebook</h3>
+  <div class="panel">
+    <p>Readmission by prior admissions (cell 13): 22 of 131, 11 of 55 and 20 of 74. A chi-square test on that 3×2 table gives <b>p = 0.22</b>. The Cochran-Armitage trend test gives <b>z = 1.72, p = 0.085</b>. The rate rises with utilisation, but 260 admissions cannot confirm it at the 5% level. The same lack of power explains the wide AUROC interval of 0.34 to 0.82 on 10 test readmissions.</p>
+  </div>
+
+  <h3>Sample size and power</h3>
+  <p>To prove outreach calls cut readmissions from 20% to 15% with 80% power and α = 0.05 (two-sided), each arm needs</p>
+  <pre class="code">n per arm ≈ (z<sub>1-α/2</sub> + z<sub>power</sub>)² × [p1(1−p1) + p2(1−p2)] / (p1 − p2)²
+         = (1.96 + 0.84)² × (0.16 + 0.1275) / 0.05²  ≈ 900 patients</pre>
+  <p>That is 1,800 patients for a small, realistic effect. Halve the effect and the requirement roughly quadruples. This is the number to quote when someone says "just run a quick pilot".</p>
+
+  <h3>Pitfalls that interviewers probe</h3>
+  <ul class="tight">
+    <li><b>Multiple comparisons.</b> Testing 20 features or 8 subgroups at α = 0.05 gives about one false positive by chance. Bonferroni (divide α by the number of tests) is simple and conservative. Benjamini-Hochberg controls the false discovery rate and is better for exploratory work.</li>
+    <li><b>Peeking and p-hacking.</b> Stopping a trial when p dips below 0.05 inflates false positives. Fix the sample size in advance or use sequential methods with a spending function.</li>
+    <li><b>Non-independence.</b> Several admissions per patient violate the independence assumption. Resample or model at the patient level, or use mixed-effects or cluster-robust methods.</li>
+    <li><b>Prediction versus causation.</b> A good predictor is not evidence that acting on it helps. Use randomisation, or observational designs with confounding control (propensity scores, difference-in-differences, instrumental variables).</li>
+    <li><b>Confidence versus credible intervals.</b> A 95% confidence interval is a statement about the procedure over repeated samples. A Bayesian credible interval is a probability statement about the parameter given the prior and data. Hierarchical Bayesian models help with small subgroup counts by shrinking noisy estimates to the group mean.</li>
+  </ul>
+  <pre class="code"><span class="c"># the three lines behind the worked example</span>
+from scipy.stats import chi2_contingency
+table = [[22, 109], [11, 44], [20, 54]]           <span class="c"># readmitted, not readmitted per prior-admissions bucket</span>
+chi2, p, dof, expected = chi2_contingency(table)</pre>
+</div>
+</section>
+
+<!-- ======================= HYPERPARAMETERS ======================= -->
+<section class="chap" id="hyper">
+<div class="col">
+  <h2>Hyperparameters</h2>
+  <p class="intro">Parameters are learned from data. Hyperparameters are set before training and control how much the model is allowed to fit.</p>
+
+  <h3>What each setting in this notebook does</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Setting</th><th>Value in notebook</th><th>Effect</th><th>Direction</th></tr></thead>
+    <tbody>
+    <tr><td><code>LogisticRegression C</code></td><td>0.3</td><td>Inverse L2 penalty strength.</td><td>Smaller C means more bias, less variance.</td></tr>
+    <tr><td><code>class_weight</code></td><td>balanced</td><td>Reweights the loss by class frequency.</td><td>Raises recall, shifts probabilities upward.</td></tr>
+    <tr><td><code>max_depth</code> (boosting)</td><td>3</td><td>Tree depth, so interaction order.</td><td>Deeper means more variance.</td></tr>
+    <tr><td><code>learning_rate</code></td><td>0.05</td><td>Shrinks each tree's contribution.</td><td>Smaller needs more trees but generalises better.</td></tr>
+    <tr><td><code>max_iter</code> (boosting)</td><td>150</td><td>Number of trees.</td><td>More trees fit more. Use early stopping.</td></tr>
+    <tr><td><code>l2_regularization</code></td><td>1.0</td><td>Penalises large leaf values.</td><td>Larger means smoother, lower variance.</td></tr>
+    <tr><td><code>min_samples_leaf</code></td><td>10</td><td>Minimum rows per leaf.</td><td>Larger stops tiny, noisy leaves.</td></tr>
+    <tr><td><code>TfidfVectorizer ngram_range</code></td><td>(1, 2)</td><td>Words and word pairs.</td><td>Bigrams catch "heart failure" and add sparsity.</td></tr>
+    <tr><td><code>min_df</code>, <code>max_features</code></td><td>2, 3000</td><td>Drop rare terms, cap vocabulary.</td><td>Controls dimensionality and noise.</td></tr>
+    <tr><td><code>sublinear_tf</code></td><td>True</td><td>Uses 1 + ln(tf) so repeats saturate.</td><td>Stops long documents dominating.</td></tr>
+    <tr><td><code>TruncatedSVD n_components</code></td><td>15</td><td>Number of latent topics kept.</td><td>More keeps detail and noise.</td></tr>
+    <tr><td><code>OneHotEncoder min_frequency</code></td><td>5</td><td>Pools rare categories.</td><td>Avoids coefficients for categories seen once.</td></tr>
+    <tr><td><code>StratifiedGroupKFold n_splits</code></td><td>5</td><td>Number of folds.</td><td>An evaluation choice, not a model choice. Fewer positives per fold with more folds.</td></tr>
+    </tbody></table></div>
+
+  <h3>Common hyperparameters by model family</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Family</th><th>Key hyperparameters</th></tr></thead>
+    <tbody>
+    <tr><td>Linear and logistic</td><td>Penalty type (L1, L2, elastic net mix), strength (alpha or C), solver, class weights</td></tr>
+    <tr><td>Random forest</td><td>Number of trees, max depth, <code>max_features</code>, <code>min_samples_leaf</code>, bootstrap fraction</td></tr>
+    <tr><td>Gradient boosting (XGBoost, LightGBM, HistGB)</td><td>Learning rate, trees, depth or leaves, subsample, column subsample, L1 and L2, minimum child weight, early stopping rounds</td></tr>
+    <tr><td>SVM</td><td>C, kernel, gamma, epsilon (regression)</td></tr>
+    <tr><td>k-nearest neighbours</td><td>k, distance metric, weighting</td></tr>
+    <tr><td>Neural networks</td><td>Learning rate and schedule, batch size, layers and width, dropout, weight decay, epochs with early stopping, optimiser</td></tr>
+    <tr><td>Transformers (fine-tuning)</td><td>Learning rate (about 2e-5 to 5e-5), warm-up, epochs (2 to 4), max sequence length, batch size, LoRA rank</td></tr>
+    <tr><td>ARIMA and ETS</td><td>(p, d, q) and seasonal orders, trend and seasonality type, smoothing parameters</td></tr>
+    <tr><td>Topic models (LDA)</td><td>Number of topics, document-topic prior alpha, topic-word prior beta</td></tr>
+    </tbody></table></div>
+
+  <h3>Search strategies</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Method</th><th>How</th><th>Pick it when</th></tr></thead>
+    <tbody>
+    <tr><td>Grid search</td><td>Try every combination.</td><td>Two or three hyperparameters, cheap model. Cost explodes with dimensions.</td></tr>
+    <tr><td>Random search</td><td>Sample combinations at random from ranges.</td><td>Default starting point. Beats grid when only a few parameters matter.</td></tr>
+    <tr><td>Bayesian optimisation (Optuna, Vizier, Hyperopt)</td><td>Model the score surface, pick the next trial where gain is likely.</td><td>Expensive trainings. Vertex AI Vizier does this.</td></tr>
+    <tr><td>Successive halving, Hyperband</td><td>Start many cheap runs, keep the best, give them more budget.</td><td>Many candidates and a way to train partially (epochs, trees).</td></tr>
+    <tr><td>Manual with learning curves</td><td>Look at train versus validation curves and move one knob.</td><td>Deep models and small teams.</td></tr>
+    </tbody></table></div>
+
+  <h3>Rules that matter more than the method</h3>
+  <ul class="tight">
+    <li><b>Tune inside cross-validation, and never on the test set.</b> If you tune and report on the same folds, the score is optimistic. <b>Nested CV</b> puts the search inside an outer loop that scores it honestly.</li>
+    <li><b>Keep the grouping.</b> The tuner must use the same grouped, stratified splitter, or patient leakage returns through the search.</li>
+    <li><b>Search on a log scale</b> for things like C, learning rate and alpha.</li>
+    <li><b>Optimise the metric you will report.</b> The notebook selects on AUROC, but the decision is at a 20% capacity, so precision at k or PR-AUC would match better.</li>
+    <li><b>With 45 positives the noise exceeds most tuning gains.</b> Tuning a model whose fold standard deviation is 0.09 mostly fits the folds. Prefer a few well-reasoned settings over a large search.</li>
+    <li>Seed everything, log every trial, and pick simpler models when scores tie (one-standard-error rule).</li>
+  </ul>
+  <pre class="code">from sklearn.model_selection import RandomizedSearchCV, StratifiedGroupKFold
+from scipy.stats import loguniform
+
+search = RandomizedSearchCV(
+    candidates["logreg_glm"],                                   <span class="c"># the full Pipeline, so tuning sees no leakage</span>
+    param_distributions={"clf__C": loguniform(1e-3, 1e1),
+                         "prep__text__svd__n_components": [5, 10, 15, 30]},
+    n_iter=30, scoring="average_precision",
+    cv=StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42),
+    random_state=42, n_jobs=-1)
+search.fit(X_tr, y_tr, groups=g_tr)                              <span class="c"># groups are passed to fit</span>
+print(search.best_params_, search.best_score_)</pre>
+  <p>Double-underscore names reach inside the pipeline: <code>clf__C</code> is the C of the step named <code>clf</code>. The step names in the notebook are <code>prep</code> and <code>clf</code>, and inside <code>prep</code> the column transformer names are <code>num</code>, <code>cat</code> and <code>text</code>.</p>
+</div>
+</section>
+
+<!-- ======================= WINDOWING ======================= -->
+<section class="chap" id="windowing">
+<div class="col">
+  <h2>Windowing</h2>
+  <p class="intro">"Window" means four different things in this field. Separate them and you avoid most leakage.</p>
+
+  <h3>1. Observation, gap and outcome windows</h3>
+  <p>Every prediction problem on longitudinal data has three time zones around the prediction time. The notebook's design is drawn below.</p>
+  <svg class="tl" viewBox="0 0 900 190" role="img" aria-label="Timeline: 365-day lookback window before admission, the index stay, prediction at discharge, and a 30-day outcome window after discharge">
+    <line x1="30" y1="110" x2="870" y2="110" stroke="#1A2528" stroke-width="2"/>
+    <rect x="40" y="70" width="330" height="40" fill="#D9EEEB" stroke="#0E6B66"/>
+    <text x="52" y="94">Lookback: prior admissions, 365 days</text>
+    <rect x="370" y="60" width="160" height="50" fill="#EDE1DE" stroke="#66777B"/>
+    <text x="383" y="82">Index stay</text><text class="sm" x="383" y="100">labs, drugs, ICU, ICD</text>
+    <line x1="530" y1="40" x2="530" y2="150" stroke="#BE2A30" stroke-width="3"/>
+    <text x="498" y="32" style="fill:#BE2A30">Prediction time: discharge</text>
+    <rect x="530" y="70" width="270" height="40" fill="#F9E3E2" stroke="#BE2A30" stroke-dasharray="5 4"/>
+    <text x="544" y="94">Outcome: next admission within 30 days</text>
+    <text class="sm" x="40" y="140">Features may use anything to the left of the red line.</text>
+    <text class="sm" x="40" y="160">Features that touch the right side are leakage. Gap windows (a buffer after discharge) are optional.</text>
+    <text class="sm" x="540" y="140">Label only.</text>
+  </svg>
+  <ul class="tight">
+    <li><b>Lookback (observation) window</b>: how far back features reach. Cell 12 uses 365 days for prior admissions. Wider windows give more history and more missingness for new patients.</li>
+    <li><b>Prediction time (index date)</b>: the instant the model is called. Define it first, then build features by asking "did I know this by then?"</li>
+    <li><b>Gap (blackout) window</b>: a buffer between the last feature and the outcome so the model cannot use information that arrives too late to act on.</li>
+    <li><b>Outcome (label) window</b>: the 30 days in cell 10. Patients without a full window are censored (see the cell 10 flaw).</li>
+  </ul>
+
+  <h3>2. Window functions in SQL and pandas</h3>
+  <p>A window function computes over related rows without collapsing them, as <code>GROUP BY</code> would.</p>
+  <pre class="code"><span class="c">-- BigQuery (cell 37): label and 365-day lookback in one pass</span>
+SELECT subject_id, hadm_id,
+  LEAD(admittime) OVER (PARTITION BY subject_id ORDER BY admittime) AS next_admittime,
+  COUNT(*) OVER (PARTITION BY subject_id ORDER BY UNIX_SECONDS(admittime)
+                 RANGE BETWEEN 31536000 PRECEDING AND 1 PRECEDING) AS prior_adm_365
+FROM ehr.admissions;</pre>
+  <div class="tw"><table>
+    <thead><tr><th>Idea</th><th>SQL</th><th>pandas</th></tr></thead>
+    <tbody>
+    <tr><td>Next or previous row in a group</td><td><code>LEAD()</code>, <code>LAG()</code></td><td><code>groupby().shift(-1)</code>, <code>shift(1)</code></td></tr>
+    <tr><td>Running total or count</td><td><code>SUM() OVER (... ROWS UNBOUNDED PRECEDING)</code></td><td><code>cumsum()</code>, <code>expanding()</code></td></tr>
+    <tr><td>Rolling mean of last 7 rows</td><td><code>AVG() OVER (... ROWS 6 PRECEDING)</code></td><td><code>rolling(7).mean()</code></td></tr>
+    <tr><td>Rolling over a time span</td><td><code>RANGE BETWEEN ... PRECEDING</code></td><td><code>rolling("30D", on="time")</code></td></tr>
+    <tr><td>Rank within group</td><td><code>ROW_NUMBER()</code>, <code>RANK()</code></td><td><code>groupby().rank()</code></td></tr>
+    <tr><td>First or last value</td><td><code>FIRST_VALUE()</code>, <code>LAST_VALUE()</code></td><td><code>groupby().first()</code>, <code>last()</code> (cell 12)</td></tr>
+    </tbody></table></div>
+  <p><b>ROWS versus RANGE:</b> ROWS counts physical rows, RANGE counts a value distance such as 365 days. Use RANGE for "within the last year". Excluding the current row (<code>1 PRECEDING</code> as the end) is what keeps the feature from including itself.</p>
+
+  <h3>3. Windows for validation</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Scheme</th><th>Training data</th><th>Use</th></tr></thead>
+    <tbody>
+    <tr><td>Random k-fold</td><td>Anything not in the fold</td><td>Independent rows only. Wrong for time-ordered or repeated-patient data.</td></tr>
+    <tr><td>Grouped k-fold (the notebook)</td><td>Other patients</td><td>Repeated measures per person.</td></tr>
+    <tr><td>Expanding window (<code>TimeSeriesSplit</code>)</td><td>Everything up to time t</td><td>Mirrors retraining on all history. Test follows train.</td></tr>
+    <tr><td>Sliding (rolling) window</td><td>The most recent W periods</td><td>When old data is stale or drift is strong.</td></tr>
+    <tr><td>Rolling-origin backtest</td><td>Repeated expanding or sliding with a fixed forecast horizon</td><td>Forecasting. Average the errors across origins.</td></tr>
+    </tbody></table></div>
+  <p>For EHR models the strongest design combines them: group by patient inside each time block, and hold out the most recent months as a final test.</p>
+
+  <h3>4. Windows in streaming and in NLP</h3>
+  <ul class="tight">
+    <li><b>Streaming:</b> tumbling windows (fixed, non-overlapping, for example hourly counts), hopping or sliding windows (fixed length, advancing by a smaller step, overlapping), and session windows (closed by a gap in activity). Dataflow and Apache Beam use these for vitals and device feeds. Late data needs watermarks.</li>
+    <li><b>NLP context window:</b> the number of tokens a model can read at once, 512 for BERT-class encoders. Longer clinical notes are split into overlapping chunks (for example 400 tokens with a stride of 100), each scored, and the scores pooled with max, mean or attention. Overlap keeps entities from being cut in half.</li>
+    <li><b>Word embeddings:</b> word2vec's window is how many neighbouring words count as context.</li>
+    <li><b>Retrieval:</b> RAG chunks documents with overlap for the same reason.</li>
+  </ul>
+  <div class="panel say">
+    <span class="say-label">If asked "how do you avoid leakage with windows?"</span>
+    <p>"I fix the prediction timestamp first, then every feature query filters on <code>event_time &lt; prediction_time</code> and I check it with a unit test on a synthetic patient. Aggregations exclude the current row. The label window starts after the prediction time, and I handle patients whose label window is incomplete explicitly. Validation respects both patient and time."</p>
+  </div>
+</div>
+</section>
+
+<!-- ======================= TIME SERIES ======================= -->
+<section class="chap" id="timeseries">
+<div class="col">
+  <h2>Time-series analysis</h2>
+  <p class="intro">The notebook is cross-sectional, one row per discharge. Hospital data is full of series, though, and interviewers will ask where you would use them: bed demand, vital signs, lab trajectories, and time to readmission.</p>
+
+  <h3>Anatomy of a series</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Part</th><th>Meaning</th><th>Hospital example</th></tr></thead>
+    <tbody>
+    <tr><td>Trend</td><td>Long-run direction</td><td>Admissions slowly rising with an ageing population.</td></tr>
+    <tr><td>Seasonality</td><td>Repeating pattern with a fixed period</td><td>Weekly: busier Mondays. Yearly: winter respiratory surge.</td></tr>
+    <tr><td>Cycle</td><td>Rises and falls with no fixed period</td><td>Outbreak waves.</td></tr>
+    <tr><td>Residual (noise)</td><td>What remains</td><td>Random day-to-day variation. Check it looks like white noise.</td></tr>
+    </tbody></table></div>
+  <p>Additive: <code>y = trend + season + noise</code>. Multiplicative: <code>y = trend × season × noise</code>, appropriate when seasonal swings grow with the level. A log transform turns multiplicative into additive. STL decomposition separates the parts robustly.</p>
+
+  <h3>Stationarity and autocorrelation</h3>
+  <ul class="tight">
+    <li>A series is <b>(weakly) stationary</b> when its mean, variance and autocorrelation do not depend on time. Many classical models need it.</li>
+    <li><b>Make it stationary:</b> difference (<code>y_t − y_{t−1}</code>) to remove a trend, seasonally difference (<code>y_t − y_{t−7}</code>) to remove seasonality, log-transform to stabilise variance.</li>
+    <li><b>Tests:</b> ADF has the null "unit root (non-stationary)", so a small p suggests stationary. KPSS has the opposite null. Use both.</li>
+    <li><b>ACF</b> shows the correlation with each lag. <b>PACF</b> shows the correlation at a lag after removing shorter lags. A sharp PACF cut-off suggests an AR order, a sharp ACF cut-off suggests an MA order, and spikes at 7, 14, 21 suggest weekly seasonality.</li>
+    <li><b>Ljung-Box</b> tests whether residuals are white noise. If not, the model has missed structure.</li>
+  </ul>
+
+  <h3>Models</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Model</th><th>Idea</th><th>Strength</th><th>Weakness</th></tr></thead>
+    <tbody>
+    <tr><td>Naive, seasonal naive</td><td>Tomorrow equals today. Next Monday equals last Monday.</td><td>The benchmark every model must beat.</td><td>No learning.</td></tr>
+    <tr><td>Exponential smoothing (ETS, Holt-Winters)</td><td>Weighted average that favours recent data, with trend and season terms.</td><td>Fast, strong on seasonal business series.</td><td>Univariate. Weak with irregular shocks.</td></tr>
+    <tr><td>ARIMA(p,d,q), SARIMA</td><td>Autoregression on p lags, d differences, q lagged errors. S adds seasonal terms. SARIMAX adds external regressors.</td><td>Interpretable. Gives prediction intervals.</td><td>Needs tuning and stationarity. One series at a time.</td></tr>
+    <tr><td>Prophet-style additive models</td><td>Trend plus multiple seasonalities plus holidays.</td><td>Handles holidays and missing days.</td><td>Not magic. Often matched by ETS.</td></tr>
+    <tr><td>Gradient boosting on lag features</td><td>Turn the series into a table: lags, rolling means, calendar fields, then regress.</td><td>Many series at once, many covariates, nonlinear.</td><td>You build the time features. Needs care against leakage.</td></tr>
+    <tr><td>RNN and LSTM, temporal CNN</td><td>Neural sequence models.</td><td>Multivariate, long histories.</td><td>Data hungry. Often loses to boosting on tabular data.</td></tr>
+    <tr><td>Transformers (Temporal Fusion Transformer, PatchTST)</td><td>Attention over time steps, with static and known-future covariates.</td><td>Large panels, multi-horizon, interpretable attention.</td><td>Heavy. Needs lots of series.</td></tr>
+    <tr><td>State-space models, Kalman filter</td><td>Hidden state evolves, noisy observations.</td><td>Missing data, irregular timing, online updating.</td><td>Requires a model of the dynamics.</td></tr>
+    <tr><td>Survival models (Cox, Kaplan-Meier, discrete-time)</td><td>Time until an event, with censoring.</td><td>The natural form of "time to readmission".</td><td>Proportional hazards assumption for Cox.</td></tr>
+    </tbody></table></div>
+
+  <h3>Backtesting without cheating</h3>
+  <ul class="tight">
+    <li>Never shuffle. Train on the past, test on the future. Use <code>TimeSeriesSplit</code> or a rolling-origin backtest and average errors over several origins.</li>
+    <li>Match the forecast <b>horizon</b> in validation to the horizon in production. A model good at 1 day ahead can be poor at 14.</li>
+    <li>Lag features must use only data available at the forecast origin. A rolling mean that includes today's value when predicting today is the classic leak. Use <code>shift(1)</code> before <code>rolling()</code>.</li>
+    <li>Scale and encode with statistics from the training window only.</li>
+    <li>Compare to seasonal naive using MASE. A fancy model that cannot beat it is not worth deploying.</li>
+  </ul>
+<pre class="code">import pandas as pd
+from statsmodels.tsa.statespace.sarimax import SARIMAX
+from statsmodels.tsa.stattools import adfuller
+
+daily = admissions.set_index("admittime").resample("D").size()       <span class="c"># admissions per day</span>
+print(adfuller(daily)[1])                                            <span class="c"># p-value: small suggests stationary</span>
+model = SARIMAX(daily, order=(1, 0, 1), seasonal_order=(1, 1, 1, 7)).fit(disp=False)
+forecast = model.get_forecast(steps=14).summary_frame()              <span class="c"># mean and interval</span>
+
+<span class="c"># lag-feature version for a boosted model: shift first, so nothing from "today" leaks</span>
+df = daily.to_frame("y")
+df["lag1"] = df.y.shift(1); df["lag7"] = df.y.shift(7)
+df["roll7"] = df.y.shift(1).rolling(7).mean(); df["dow"] = df.index.dayofweek</pre>
+
+  <h3>Where it shows up in EHR work</h3>
+  <ul class="tight">
+    <li><b>Capacity forecasting:</b> daily admissions, emergency department arrivals, bed occupancy. Hierarchical forecasts per ward must sum to the hospital total.</li>
+    <li><b>Patient trajectories:</b> irregularly sampled vitals and labs. Handle with last-observation-carried-forward plus time-since-measurement, summary windows, or sequence models and state-space methods. Missingness itself carries signal because tests are ordered when a clinician is worried.</li>
+    <li><b>Early warning (sepsis, deterioration):</b> rolling windows over the last hours, retraining on time-split data, and alert-fatigue limits.</li>
+    <li><b>Time to readmission:</b> survival analysis. It uses patients censored before 30 days instead of mislabelling them as 0, and handles death as a competing risk (Fine-Gray or cause-specific hazards).</li>
+    <li><b>Monitoring the model itself</b> (cell 34) is a time series of PSI and monthly AUROC with alert thresholds.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ======================= CLASSICAL NLP ======================= -->
+<section class="chap" id="nlp-classic">
+<div class="col">
+  <h2>Classical NLP</h2>
+  <p class="intro">The notebook's text path is the classical one: tokenise, count, weight, compress, classify. It is a fast, explainable baseline and a good interview anchor.</p>
+
+  <h3>The pipeline in order</h3>
+  <ol class="tight">
+    <li><b>Clean and normalise.</b> Lowercase, strip markup, fix de-identification placeholders, expand clinical abbreviations (SOB means shortness of breath, not what it means elsewhere).</li>
+    <li><b>Tokenise.</b> Split into words or sub-words. Clinical text has odd tokens: "2.5mg", "b/l", "c/o".</li>
+    <li><b>Reduce variation.</b> Stop-word removal, stemming (crude suffix cutting: "kidneys" to "kidney", "studies" to "studi"), lemmatisation (dictionary-based: "better" to "good"). Clinical negation words such as "no" and "denies" must not be dropped as stop words.</li>
+    <li><b>Vectorise.</b> Bag of words, n-grams, TF-IDF.</li>
+    <li><b>Compress or select.</b> SVD, chi-square selection, topic models.</li>
+    <li><b>Model.</b> Logistic regression, linear SVM, naive Bayes, boosted trees.</li>
+  </ol>
+
+  <h3>Representations</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Method</th><th>What it is</th><th>Pros and cons</th></tr></thead>
+    <tbody>
+    <tr><td>Bag of words</td><td>Count of each vocabulary word per document.</td><td>Simple. Ignores order. Very high dimensional and sparse.</td></tr>
+    <tr><td>N-grams</td><td>Counts of word pairs or triples (the notebook uses 1 and 2).</td><td>Captures "heart failure" and "no fever". Vocabulary grows fast, so cap it.</td></tr>
+    <tr><td>TF-IDF</td><td>Term frequency times inverse document frequency.</td><td>Down-weights words found everywhere. Still sparse, no meaning of words.</td></tr>
+    <tr><td>Hashing trick</td><td>Hash words into a fixed number of buckets.</td><td>No vocabulary to store, so good for streaming. Collisions, and no readable features.</td></tr>
+    <tr><td>LSA (TruncatedSVD)</td><td>Low-rank factorisation of the TF-IDF matrix.</td><td>Dense, merges synonyms into shared topics (the notebook's 15 components). Components can be negative and hard to read.</td></tr>
+    <tr><td>LDA, NMF</td><td>Topic models giving word groups per topic and topic mix per document.</td><td>Readable topics. LDA needs a topic count and is unstable on tiny corpora.</td></tr>
+    <tr><td>word2vec, GloVe, fastText</td><td>Dense word vectors learned from context windows. Average them for a document.</td><td>Captures similarity. One vector per word regardless of context. fastText handles misspellings through sub-words.</td></tr>
+    </tbody></table></div>
+
+  <div class="demo" id="demoTfidf">
+    <h3>TF-IDF on diagnosis titles</h3>
+    <p class="hint">Edit the four documents, one per line. Pick one to see which words get the most weight. Words found in every document get less. Try "sublinear" to see what <code>sublinear_tf=True</code> does when a word repeats.</p>
+    <div class="ctrl" style="grid-template-columns:1fr">
+      <textarea id="tfDocs" rows="5" style="width:100%;font:500 14px var(--mono);padding:10px;border:1.5px solid var(--line);border-radius:8px">heart failure ; chronic kidney disease ; type 2 diabetes
+acute appendicitis
+sepsis ; acute kidney failure ; urinary tract infection
+type 2 diabetes ; hypertension ; heart failure ; heart failure</textarea>
+    </div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+      <label class="chk">Document <select id="tfPick"></select></label>
+      <label class="chk"><input type="checkbox" id="tfSub"> Sublinear tf (1 + ln tf)</label>
+    </div>
+    <div class="bars" id="tfBars" aria-live="polite"></div>
+    <p class="hint" style="margin:12px 0 0">Scikit-learn's formula: <code>idf = ln((1+n)/(1+df)) + 1</code>, <code>weight = tf × idf</code>, then each document vector is scaled to length 1 (L2). One-letter tokens are ignored by default, which is why "2" in "type 2 diabetes" does not appear.</p>
+  </div>
+
+  <h3>Classical models on text</h3>
+  <ul class="tight">
+    <li><b>Multinomial naive Bayes:</b> assumes words are independent given the class. Very fast, strong on small data, poorly calibrated.</li>
+    <li><b>Logistic regression and linear SVM on TF-IDF:</b> the workhorse. Coefficients show which words push the class up. Strong L2 or L1 penalties are essential with more words than documents.</li>
+    <li><b>Gradient boosting on SVD components:</b> can add interactions, but loses word-level interpretability.</li>
+    <li><b>Conditional random fields (CRF):</b> classical sequence labelling for entity recognition before neural models.</li>
+  </ul>
+
+  <h3>Clinical text is its own problem</h3>
+  <ul class="tight">
+    <li><b>Negation and uncertainty.</b> "No evidence of pneumonia" is not pneumonia. NegEx and ConText are rule-based fixes that look for trigger words within a window of the concept.</li>
+    <li><b>Section structure.</b> Family history versus current problem. Split notes by headings before extracting.</li>
+    <li><b>Abbreviations and ambiguity</b>, misspellings, copy-forward text that repeats old notes, and telegraphic grammar.</li>
+    <li><b>Concept normalisation.</b> Map phrases to codes (UMLS, SNOMED CT, RxNorm) so "heart attack" and "myocardial infarction" are one feature. cTAKES, MetaMap and the Healthcare Natural Language API do this.</li>
+    <li><b>Privacy.</b> Notes are rich in identifiers. De-identify before analytics, and never put raw notes in logs or CI.</li>
+    <li><b>Time of authorship.</b> A discharge summary is written at or after discharge. Using it to predict readmission "at discharge" assumes it is finished in time.</li>
+  </ul>
+<pre class="code">from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+
+clf = make_pipeline(TfidfVectorizer(ngram_range=(1, 2), min_df=2, sublinear_tf=True, stop_words=None),
+                    LogisticRegression(C=0.5, class_weight="balanced", max_iter=2000))
+clf.fit(notes_train, y_train)
+terms = clf[0].get_feature_names_out(); coefs = clf[1].coef_[0]
+top = sorted(zip(coefs, terms))[-15:]                      <span class="c"># words that push risk up</span></pre>
+</div>
+</section>
+
+<!-- ======================= NLP MODELS ======================= -->
+<section class="chap" id="nlp-models">
+<div class="col">
+  <h2>Models for NLP</h2>
+  <p class="intro">Know the family tree, what each branch is good at, and how to choose without defaulting to the largest model.</p>
+
+  <h3>The progression</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Generation</th><th>Models</th><th>Key idea</th><th>Limit</th></tr></thead>
+    <tbody>
+    <tr><td>Counts</td><td>TF-IDF with linear models</td><td>Words as independent features.</td><td>No order, no meaning.</td></tr>
+    <tr><td>Static embeddings</td><td>word2vec, GloVe, fastText</td><td>Words become vectors that capture similarity.</td><td>"Cold" (illness) and "cold" (temperature) share one vector.</td></tr>
+    <tr><td>Recurrent</td><td>RNN, LSTM, GRU, BiLSTM-CRF</td><td>Read tokens in order, carry a hidden state.</td><td>Slow to train, forgets long context, hard to parallelise.</td></tr>
+    <tr><td>Attention and transformers</td><td>Transformer, BERT, GPT, T5</td><td>Every token attends to every other. Parallel training, contextual embeddings.</td><td>Cost grows with the square of sequence length. Fixed context window.</td></tr>
+    <tr><td>Large language models</td><td>Instruction-tuned decoder models, such as Gemini and Claude</td><td>Pre-trained at scale, steered by prompts, tools and retrieval.</td><td>Hallucination, cost, latency, data governance.</td></tr>
+    </tbody></table></div>
+
+  <h3>Three transformer shapes</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Shape</th><th>Examples</th><th>Trained by</th><th>Best for</th></tr></thead>
+    <tbody>
+    <tr><td>Encoder only</td><td>BERT, RoBERTa, DeBERTa, BioBERT, ClinicalBERT, BioClinicalBERT, GatorTron</td><td>Masked-word prediction (fill the blank using both sides).</td><td>Classification, entity extraction, sentence embeddings, search. Small and cheap to serve.</td></tr>
+    <tr><td>Decoder only</td><td>GPT family, Llama, Gemini, Claude</td><td>Predict the next token.</td><td>Generation, summarisation, question answering, extraction by prompt, agents.</td></tr>
+    <tr><td>Encoder-decoder</td><td>T5, BART, Flan-T5</td><td>Read a sequence, write a sequence.</td><td>Translation, summarisation, text-to-text tasks.</td></tr>
+    </tbody></table></div>
+  <p><b>Domain pre-training matters.</b> BioBERT continues from BERT on biomedical papers (PubMed). ClinicalBERT and BioClinicalBERT continue on MIMIC clinical notes. GatorTron was trained on a large body of clinical text. They know that "SOB", "HTN" and "CHF" are medical terms. General models can still do well when prompted, but check on your own notes.</p>
+
+  <h3>How a transformer works, in an interview-sized paragraph</h3>
+  <p>Text is split into sub-word <b>tokens</b> (WordPiece or byte-pair encoding, so rare medical words become pieces) and turned into vectors with <b>position</b> information added. Each layer runs <b>self-attention</b>: every token forms a query, key and value, scores its query against all keys, takes a softmax-weighted sum of the values, and does this in several <b>heads</b> so different heads can track different relations. A feed-forward network, residual connections and layer normalisation follow. Stack many layers and you get contextual vectors where "cold" differs by sentence. Attention is <code>softmax(QKᵀ/√d)V</code>. Cost grows with the square of length, which is why BERT stops at 512 tokens and why long notes need chunking (windowing chapter).</p>
+
+  <h3>Choosing an approach</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Situation</th><th>Reach for</th><th>Why</th></tr></thead>
+    <tbody>
+    <tr><td>Few hundred labelled notes, need a baseline today</td><td>TF-IDF with logistic regression</td><td>Fast, explainable, hard to beat at this size.</td></tr>
+    <tr><td>Thousands of labelled notes, a fixed task such as note classification or entity extraction</td><td>Fine-tune a clinical encoder (ClinicalBERT or similar)</td><td>Strong, small, cheap to serve, runs inside your boundary.</td></tr>
+    <tr><td>Little labelled data, many tasks, language varies</td><td>Prompt a large model, with a few examples and a strict output schema</td><td>No training. Validate against a labelled sample before trusting.</td></tr>
+    <tr><td>Need answers grounded in your documents</td><td>Retrieval-augmented generation: embed chunks, retrieve, answer with citations</td><td>Reduces invention, and the source is auditable.</td></tr>
+    <tr><td>Notes become one feature in a tabular model</td><td>Sentence embeddings, then reduce (PCA or SVD) and feed the tabular model</td><td>Cheap, fits the existing pipeline, plug-in point of cell 17.</td></tr>
+    <tr><td>Limited GPU or tight latency</td><td>Distilled or quantised encoder, or LoRA adapters</td><td>Most of the accuracy at a fraction of the cost.</td></tr>
+    </tbody></table></div>
+
+  <h3>Adapting a pre-trained model</h3>
+  <ul class="tight">
+    <li><b>Feature extraction:</b> freeze the model, take embeddings, train a small classifier. Cheapest.</li>
+    <li><b>Full fine-tuning:</b> update all weights on your labels. Learning rate about 2e-5 to 5e-5, 2 to 4 epochs, warm-up, early stopping.</li>
+    <li><b>Parameter-efficient fine-tuning (LoRA, adapters):</b> train small added matrices only. A fraction of the memory and one base model with many tasks.</li>
+    <li><b>Prompting and few-shot:</b> no weight changes. Pair with structured output and evaluation.</li>
+    <li><b>Retrieval (RAG):</b> keep knowledge outside the model.</li>
+  </ul>
+<pre class="code">from transformers import AutoTokenizer, AutoModelForSequenceClassification
+
+name = "emilyalsentzer/Bio_ClinicalBERT"                     <span class="c"># encoder pre-trained on MIMIC notes</span>
+tok = AutoTokenizer.from_pretrained(name)
+model = AutoModelForSequenceClassification.from_pretrained(name, num_labels=2)
+batch = tok(list_of_notes, truncation=True, max_length=512, stride=128,
+            return_overflowing_tokens=True, padding=True, return_tensors="pt")   <span class="c"># sliding chunks</span>
+<span class="c"># train, then pool chunk scores per note (max or mean) to get one prediction per patient</span></pre>
+
+  <h3>Task menu and metrics</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Task</th><th>Example</th><th>Evaluate with</th></tr></thead>
+    <tbody>
+    <tr><td>Document classification</td><td>Does this discharge summary mention social risk?</td><td>Macro-F1, per-class recall, calibration</td></tr>
+    <tr><td>Named entity recognition</td><td>Pull out drugs, doses, problems</td><td>Entity-level F1, strict and relaxed</td></tr>
+    <tr><td>Relation extraction</td><td>Drug X for problem Y</td><td>F1 on relations</td></tr>
+    <tr><td>Concept normalisation</td><td>Map phrase to a SNOMED code</td><td>Accuracy at top 1 and top 5</td></tr>
+    <tr><td>Summarisation</td><td>Hospital course in five lines</td><td>Clinician review, factuality checks, ROUGE as a rough guide</td></tr>
+    <tr><td>Question answering and retrieval</td><td>Find relevant notes for a query</td><td>Recall@k, NDCG, answer faithfulness to sources</td></tr>
+    </tbody></table></div>
+  <div class="panel warn">
+    <span class="warn-label">Say these caveats unprompted</span>
+    <p>Large models can state things the note never said, so clinical use needs grounding, human review and a log of inputs and outputs. Check performance by subgroup, because language in notes differs across clinicians and patient groups. Keep PHI inside a HIPAA-covered environment under a BAA. A bigger model is not a better model until it beats the TF-IDF baseline on your own held-out notes.</p>
+  </div>
+</div>
+</section>
+
+<!-- ======================= REGRESSION ======================= -->
+<section class="chap" id="regression">
+<div class="col">
+  <h2>Regression families</h2>
+  <p class="intro">Choose by the shape of the outcome first, then by the amount of data and the need for interpretability.</p>
+
+  <h3>Match the outcome to the model</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Outcome</th><th>Model</th><th>Link and distribution</th><th>Hospital example</th></tr></thead>
+    <tbody>
+    <tr><td>Continuous, roughly symmetric</td><td>Linear regression (OLS)</td><td>Identity, Gaussian</td><td>Change in systolic blood pressure.</td></tr>
+    <tr><td>Continuous, positive and right-skewed</td><td>Gamma GLM with log link, or OLS on log(y)</td><td>Log, Gamma</td><td>Length of stay, cost.</td></tr>
+    <tr><td>Count</td><td>Poisson regression</td><td>Log, Poisson</td><td>Emergency visits per year.</td></tr>
+    <tr><td>Overdispersed count (variance exceeds mean)</td><td>Negative binomial</td><td>Log, NB</td><td>Admissions per patient when a few are very frequent.</td></tr>
+    <tr><td>Count with many zeros</td><td>Zero-inflated or hurdle models</td><td>Mixture</td><td>Number of ICU days, most are 0.</td></tr>
+    <tr><td>Binary</td><td>Logistic regression</td><td>Logit, Bernoulli</td><td>30-day readmission (the notebook).</td></tr>
+    <tr><td>Unordered categories</td><td>Multinomial (softmax) regression</td><td>Generalised logit</td><td>Discharge destination.</td></tr>
+    <tr><td>Ordered categories</td><td>Ordinal logistic</td><td>Cumulative logit</td><td>Severity: mild, moderate, severe.</td></tr>
+    <tr><td>Time to event, censored</td><td>Cox proportional hazards, accelerated failure time</td><td>Hazard</td><td>Time to readmission or death.</td></tr>
+    <tr><td>Proportion between 0 and 1</td><td>Beta regression, or binomial with counts</td><td>Logit, Beta</td><td>Fraction of days adherent.</td></tr>
+    <tr><td>Any quantile, not just the mean</td><td>Quantile regression</td><td>Pinball loss</td><td>The 90th percentile of length of stay for staffing.</td></tr>
+    </tbody></table></div>
+
+  <h3>Linear regression, and the family around it</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Variant</th><th>Change to the loss</th><th>Effect</th><th>Use when</th></tr></thead>
+    <tbody>
+    <tr><td>OLS</td><td>Sum of squared errors</td><td>Unbiased, can have high variance.</td><td>Many rows, few uncorrelated features, inference wanted.</td></tr>
+    <tr><td>Ridge (L2)</td><td>+ λ Σ w²</td><td>Shrinks all coefficients, keeps all features.</td><td>Correlated features, p near n. This is the notebook's logistic penalty.</td></tr>
+    <tr><td>Lasso (L1)</td><td>+ λ Σ |w|</td><td>Shrinks some coefficients to exactly zero, so it selects features.</td><td>Sparse truth, many features. Unstable among correlated ones.</td></tr>
+    <tr><td>Elastic net</td><td>Mix of L1 and L2</td><td>Selects groups of correlated features.</td><td>Genomics, claims codes.</td></tr>
+    <tr><td>Polynomial and splines</td><td>Add powers or basis functions of x</td><td>Curved relationships, still linear in the coefficients.</td><td>Smooth non-linearity. Splines beat high-degree polynomials at the edges.</td></tr>
+    <tr><td>GAM</td><td>Sum of smooth functions of each feature</td><td>Non-linear and still interpretable.</td><td>Clinical risk with plotted effects.</td></tr>
+    <tr><td>Robust (Huber, RANSAC)</td><td>Down-weights large residuals</td><td>Resists outliers.</td><td>Data entry errors in vitals.</td></tr>
+    <tr><td>Bayesian regression</td><td>Priors on coefficients</td><td>Full uncertainty. Ridge is a Gaussian prior, lasso a Laplace prior.</td><td>Small data, hierarchical groups (hospitals).</td></tr>
+    <tr><td>Mixed-effects</td><td>Random intercepts or slopes per group</td><td>Handles repeated measures and clustering.</td><td>Multiple visits per patient, patients within hospitals.</td></tr>
+    <tr><td>Trees, forests, boosting</td><td>Piecewise-constant fits</td><td>Non-linear, interactions, no scaling needed.</td><td>Tabular data with enough rows.</td></tr>
+    <tr><td>SVR, kernel ridge, Gaussian process</td><td>Kernel-based smooth functions</td><td>Flexible. The Gaussian process gives uncertainty.</td><td>Small, smooth problems.</td></tr>
+    </tbody></table></div>
+
+  <h3>Linear regression assumptions, and how to check them</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Assumption</th><th>Check</th><th>Fix</th></tr></thead>
+    <tbody>
+    <tr><td>Linearity in the parameters</td><td>Residuals versus fitted show a curve</td><td>Transform, add splines or interactions</td></tr>
+    <tr><td>Independent errors</td><td>Durbin-Watson, residual ACF, repeated patients</td><td>Mixed models, cluster-robust errors, time-series terms</td></tr>
+    <tr><td>Constant variance (homoscedasticity)</td><td>Funnel shape in residuals, Breusch-Pagan</td><td>Log transform, weighted least squares, robust standard errors</td></tr>
+    <tr><td>Normal errors (matters for small-sample inference)</td><td>QQ plot</td><td>Transform, bootstrap, GLM with the right family</td></tr>
+    <tr><td>No severe multicollinearity</td><td>Variance inflation factor above about 5 to 10</td><td>Drop or combine features, ridge</td></tr>
+    <tr><td>No influential outliers</td><td>Cook's distance, leverage</td><td>Investigate, robust regression</td></tr>
+    </tbody></table></div>
+
+  <h3>Reading a logistic regression</h3>
+  <ul class="tight">
+    <li>The model is <code>log(p / (1−p)) = b0 + b1·x1 + ...</code>. A coefficient <code>b</code> is a change in <b>log-odds</b> per unit of the feature. <code>exp(b)</code> is the <b>odds ratio</b>.</li>
+    <li>With standardised features (cell 17) coefficients are comparable: the odds ratio is per one standard deviation.</li>
+    <li>Odds ratios exaggerate risk ratios when the outcome is common. At 20% prevalence they are close, not equal.</li>
+    <li>Fitted by maximum likelihood, which is minimising log loss. Perfect separation makes the unpenalised fit diverge, one more reason for regularisation.</li>
+    <li>Linear regression for a binary outcome (linear probability model) can predict outside 0 to 1, but is sometimes used for easy interpretation.</li>
+  </ul>
+<pre class="code">import statsmodels.api as sm
+import statsmodels.formula.api as smf
+
+glm_los   = smf.glm("los_days ~ age + chf + icu_stay", data=feat, family=sm.families.Gamma(sm.families.links.Log())).fit()
+glm_count = smf.glm("n_visits ~ age + chf", data=d, family=sm.families.NegativeBinomial()).fit()
+from lifelines import CoxPHFitter
+cox       = CoxPHFitter().fit(df, duration_col="days_to_next", event_col="readmitted")   <span class="c"># lifelines</span></pre>
+</div>
+</section>
+
+<!-- ======================= BIAS VARIANCE ======================= -->
+<section class="chap" id="biasvar">
+<div class="col">
+  <h2>Bias and variance</h2>
+  <p class="intro">This is the reason logistic regression beat boosting in cell 17. Play with the demo, then read the vocabulary.</p>
+
+  <div class="demo" id="demoBV">
+    <h3>Fit a curve to 20 noisy points</h3>
+    <p class="hint">The grey curve is the truth, a sine wave. Dots are noisy training data. The red line is a polynomial fit. Raise the degree and the fit chases noise: training error falls while test error rises. Tick "overlay 25 refits" to see variance directly, and add regularisation to tame it.</p>
+    <div class="ctrl">
+      <label>Polynomial degree <span class="v" id="vDeg"></span><input type="range" id="bvDeg" min="1" max="14" step="1" value="3"></label>
+      <label>Ridge strength (log10 λ) <span class="v" id="vLam"></span><input type="range" id="bvLam" min="-8" max="1" step="0.5" value="-8"></label>
+      <label>Training points <span class="v" id="vN"></span><input type="range" id="bvN" min="8" max="80" step="2" value="20"></label>
+      <label>Noise level <span class="v" id="vNoise"></span><input type="range" id="bvNoise" min="0.05" max="0.8" step="0.05" value="0.3"></label>
+    </div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+      <label class="chk"><input type="checkbox" id="bvOverlay"> Overlay 25 refits on resampled data</label>
+      <button class="btn ghost" id="bvNew" type="button">Draw a new sample</button>
+    </div>
+    <div class="demo-flex">
+      <div><canvas class="plot" id="bvFit" width="640" height="400" role="img" aria-label="Polynomial fit to noisy sine data"></canvas></div>
+      <div><canvas class="plot" id="bvErr" width="640" height="400" role="img" aria-label="Training and test error against polynomial degree"></canvas></div>
+    </div>
+    <div class="stats" id="bvStats"></div>
+    <p class="hint" style="margin:12px 0 0" id="bvRead"></p>
+  </div>
+
+  <h3>The decomposition</h3>
+  <p>For squared error at a point x, with true function f, fitted model f̂ and noise variance σ²:</p>
+  <pre class="code">E[(y − f̂(x))²] = Bias²[f̂(x)] + Var[f̂(x)] + σ²
+Bias  = E[f̂(x)] − f(x)          <span class="c"># how far the average fit is from the truth, over many training sets</span>
+Var   = E[(f̂(x) − E[f̂(x)])²]    <span class="c"># how much the fit moves when the training set changes</span>
+σ²                              <span class="c"># irreducible noise: no model can remove it</span></pre>
+
+  <div class="tw"><table>
+    <thead><tr><th></th><th>High bias (underfit)</th><th>High variance (overfit)</th></tr></thead>
+    <tbody>
+    <tr><td>Symptom</td><td>Train and validation error both high and close together.</td><td>Train error low, validation error much higher. Large fold-to-fold spread.</td></tr>
+    <tr><td>Learning curve</td><td>Curves converge early at a poor score. More data does not help.</td><td>A persistent gap that narrows as data grows. More data helps.</td></tr>
+    <tr><td>Typical cause</td><td>Model too simple, features missing, too much regularisation.</td><td>Model too flexible, too many features, too little data.</td></tr>
+    <tr><td>Fixes</td><td>Richer model, better features, interactions, less regularisation, train longer.</td><td>More data, simpler model, regularisation, early stopping, bagging, dropout, feature selection.</td></tr>
+    </tbody></table></div>
+
+  <h3>Where each tool sits</h3>
+  <ul class="tight">
+    <li><b>Regularisation</b> (ridge, lasso, a smaller <code>C</code>) adds a little bias to remove a lot of variance.</li>
+    <li><b>Bagging and random forests</b> average many high-variance models. Variance falls, bias stays the same.</li>
+    <li><b>Boosting</b> adds models one after another to reduce bias, with shrinkage and shallow trees to hold variance down.</li>
+    <li><b>k-nearest neighbours:</b> small k is high variance, large k is high bias.</li>
+    <li><b>Cross-validation</b> estimates generalisation error so you can find the sweet spot. Very small folds increase the variance of the estimate, large k folds increase its cost.</li>
+    <li><b>Modern deep models</b> can interpolate the training data yet generalise (double descent), so "more parameters means overfit" is a rule of thumb, not a law. With tabular data of a few hundred rows, the rule holds.</li>
+  </ul>
+  <div class="panel say">
+    <span class="say-label">Apply it to the notebook</span>
+    <p>"With about 200 rows and 45 positives, the best I can afford is low variance. A penalised linear model has some bias, since real readmission risk is not linear, but it barely moves when the training set changes. The boosted trees fit interactions that are mostly noise at this size, and their cross-validated AUROC dropped from 0.65 to 0.56. I would expect the order to flip with a few thousand admissions, and I would test that with a learning curve before claiming it."</p>
+  </div>
+</div>
+</section>
+
+<!-- ======================= END TO END ======================= -->
+<section class="chap" id="e2e">
+<div class="col">
+  <h2>End to end</h2>
+  <p class="intro">The order of operations, with the question to ask at each step and the cell where this notebook does it.</p>
+
+  <div class="tw"><table>
+    <thead><tr><th>Step</th><th>Question to ask</th><th>Output</th><th>Cells</th></tr></thead>
+    <tbody>
+    <tr><td>1. Frame</td><td>Who acts on this prediction, when, and with what capacity? What does a wrong answer cost?</td><td>Decision, prediction time, capacity (20%), success metric</td><td>1, 9</td></tr>
+    <tr><td>2. Data and contract</td><td>Is the data fit to train on? Is it stable?</td><td>Schema checks that fail the run</td><td>5 to 8</td></tr>
+    <tr><td>3. Label and cohort</td><td>Exactly what is a positive? Who is excluded? What is censored?</td><td>One row per decision, label window defined</td><td>9, 10</td></tr>
+    <tr><td>4. Baseline</td><td>What does the current rule score? What is the prevalence?</td><td>The number to beat</td><td>13, 17</td></tr>
+    <tr><td>5. Features</td><td>Was each feature known at prediction time?</td><td>Structured, ICD, labs, text features, in a leak-free window</td><td>11, 12</td></tr>
+    <tr><td>6. Split</td><td>What splits mimic deployment (patients, time)?</td><td>Train, test, grouped folds</td><td>14, 15</td></tr>
+    <tr><td>7. Model and tune</td><td>Simple versus flexible, regularised, inside one pipeline</td><td>Candidate scores with spread</td><td>16 to 19</td></tr>
+    <tr><td>8. Evaluate</td><td>Discrimination, calibration, precision at capacity, interval, subgroups</td><td>Honest numbers with uncertainty</td><td>19 to 24</td></tr>
+    <tr><td>9. Gate</td><td>Do pre-agreed thresholds pass?</td><td>Deploy or reject</td><td>26 to 28</td></tr>
+    <tr><td>10. Register and serve</td><td>Can I reproduce and trace this model? Is the request contract explicit?</td><td>Versioned artifact, metadata, predict function</td><td>29 to 32</td></tr>
+    <tr><td>11. Monitor</td><td>Is the input changing? Are scores shifting? Is performance decaying once labels arrive?</td><td>Drift, alerts, monthly AUROC</td><td>33 to 36</td></tr>
+    <tr><td>12. Retrain and govern</td><td>What triggers retraining? Who signs off? Is the use still appropriate?</td><td>Gated pipeline, model card, audit trail</td><td>37 to 40</td></tr>
+    </tbody></table></div>
+
+  <h3>Where the notebook's choices land on the three big risks</h3>
+  <div class="twocol">
+    <div class="panel"><h4>Leakage</h4>
+      <ul class="tight"><li>Patient-grouped splits and CV.</li><li>Preprocessing fitted inside the pipeline per fold.</li><li>Prior admissions use earlier rows only.</li><li>Open item: ICD finalisation time. Threshold set on test.</li></ul></div>
+    <div class="panel"><h4>Small data</h4>
+      <ul class="tight"><li>Regularised linear model won.</li><li>Intervals reported, not just points.</li><li>Gate refuses to promote.</li><li>Open item: tuning is noise-bound, slices under 15 not gated.</li></ul></div>
+    <div class="panel"><h4>Operational drift</h4>
+      <ul class="tight"><li>PSI, Jensen-Shannon, null-rate checks.</li><li>Score distribution monitored.</li><li>Delayed-label AUROC planned.</li><li>Open item: no retraining trigger tested end to end.</li></ul></div>
+    <div class="panel"><h4>Safety and fairness</h4>
+      <ul class="tight"><li>Subgroup table and gap in the gate.</li><li>Intended-use statement in metadata.</li><li>Human decides who is called.</li><li>Open item: no causal evidence that calls help.</li></ul></div>
+  </div>
+
+  <h3>The three-minute story</h3>
+  <ol class="tight">
+    <li><b>Problem.</b> Call the riskiest 20% of discharges first. Success is precision at that cut-off, with a defined baseline.</li>
+    <li><b>Data.</b> Admissions, diagnoses, labs, drugs, ICU. Contract fails the run on schema breaks. Label is the next admission within 30 days, excluding deaths, defined at discharge.</li>
+    <li><b>Method.</b> Features in four families, including text through TF-IDF and SVD. A regularised logistic regression versus boosting versus the prior-admissions rule, with patient-grouped cross-validation.</li>
+    <li><b>Evidence.</b> CV AUROC 0.65 for logistic regression, held-out 0.59 with an interval of 0.34 to 0.82, precision 0.36 at capacity, calibration off. Gate said reject.</li>
+    <li><b>Production.</b> Same code as a Vertex AI pipeline: BigQuery features, gate, registry, endpoint with canary, drift monitoring, scheduled retraining.</li>
+    <li><b>Next.</b> Full MIMIC-IV or hospital data, out-of-time test, note embeddings, recalibration, a trial or quasi-experiment to measure whether calling helps.</li>
+  </ol>
+</div>
+</section>
+
+<!-- ======================= DRILL ======================= -->
+<section class="chap" id="drill">
+<div class="col">
+  <h2>Question bank</h2>
+  <p class="intro">Open each answer after you have said yours aloud.</p>
+  <div class="toolbar"><button id="faqOpen" type="button">Open all</button><button id="faqClose" type="button">Close all</button></div>
+
+  <h3>The project</h3>
+  <details class="faq"><summary>Your model was rejected by your own gate. Why is that a good result?</summary><div><p>It shows the gate works and that I understand the sample. The test set has 10 readmissions, so the AUROC interval runs from 0.34 to 0.82. Promoting on a lucky point estimate would be the real failure. The next step is the same pipeline on more data.</p></div></details>
+  <details class="faq"><summary>Is an AUROC of 0.7 good?</summary><div><p>It depends on the baseline and on the action. Published readmission scores such as LACE and HOSPITAL sit around 0.65 to 0.72. Then talk in precision and lift at the capacity the team has, and in calibration if probabilities are shown.</p></div></details>
+  <details class="faq"><summary>How do you handle class imbalance?</summary><div><p>Class weights in the loss or a decision threshold chosen for the operating point. Never resample the test set. Report PR-AUC and precision at capacity because accuracy and AUROC hide the problem. Oversampling such as SMOTE is rarely needed with a good threshold and often hurts calibration.</p></div></details>
+  <details class="faq"><summary>What is data leakage? Give three examples from this project.</summary><div><p>Information from outside the prediction moment sneaking into features or evaluation. Examples: the same patient in train and test, preprocessing fitted on all rows before splitting, and diagnosis codes finalised after discharge used as features. Others: choosing the threshold on the test set, and tuning on the same folds you report.</p></div></details>
+  <details class="faq"><summary>How would you prove the model helps patients?</summary><div><p>Prediction is not intervention. Randomise outreach among high-risk patients and compare readmission, which needs about 900 per arm to detect 20% down to 15%. If randomisation is not possible, a stepped rollout with difference-in-differences or propensity matching, with the confounding caveats stated.</p></div></details>
+  <details class="faq"><summary>When do you retrain?</summary><div><p>On a schedule such as monthly, and on a drift alert after triage. The trigger starts the same gated pipeline. A broken feed is fixed upstream, not retrained around.</p></div></details>
+  <details class="faq"><summary>What if the model is less accurate for Medicaid patients?</summary><div><p>Measure per slice with intervals, check whether the label itself reflects access to care, then consider features or thresholds per group only with clinical and compliance sign-off. State which fairness definition applies, since they conflict.</p></div></details>
+
+  <h3>Statistics and metrics</h3>
+  <details class="faq"><summary>What is a p-value?</summary><div><p>The probability of data at least as extreme as observed, assuming the null hypothesis is true. It is not the probability the null is true, and it says nothing about effect size.</p></div></details>
+  <details class="faq"><summary>Type I versus type II error, and power?</summary><div><p>Type I is a false alarm, with probability α. Type II is a miss, with probability β. Power is 1 − β, the chance of detecting a real effect. It rises with sample size, effect size and α, and falls with noise.</p></div></details>
+  <details class="faq"><summary>You test 20 subgroups and one is significant at 0.05. What now?</summary><div><p>Expect about one false positive in 20 by chance. Correct with Bonferroni or Benjamini-Hochberg, treat it as a hypothesis for a new sample, and do not report it as a finding.</p></div></details>
+  <details class="faq"><summary>PR-AUC versus ROC-AUC?</summary><div><p>ROC-AUC ignores prevalence, so it can look good when the flagged list is mostly wrong. PR-AUC reflects the list the team works from, but its baseline is the prevalence. Use PR-AUC for rare positives and report both.</p></div></details>
+  <details class="faq"><summary>What does a Brier score tell you that AUROC does not?</summary><div><p>Whether the probabilities are honest. Compare it to the no-skill value prevalence × (1 − prevalence). The notebook's 0.209 is worse than 0.149, so its probabilities are poor even though ranking is a bit better than chance.</p></div></details>
+
+  <h3>Modelling</h3>
+  <details class="faq"><summary>Explain bias and variance with an example.</summary><div><p>Bias is systematic error from a model too simple for the truth. Variance is sensitivity to the particular training sample. A straight line through a curve has bias. A degree-14 polynomial through 20 points has variance. Regularisation, more data, and ensembling move you along the trade-off.</p></div></details>
+  <details class="faq"><summary>Lasso versus ridge?</summary><div><p>Both shrink coefficients. Ridge keeps all features and handles correlated ones by sharing weight. Lasso zeroes some out, so it selects, but picks arbitrarily among correlated features. Elastic net combines them.</p></div></details>
+  <details class="faq"><summary>Why standardise features before logistic regression?</summary><div><p>The penalty treats all coefficients alike, so features on large scales would be penalised less. Scaling makes the penalty fair and speeds convergence. Trees do not need it.</p></div></details>
+  <details class="faq"><summary>Random forest versus gradient boosting?</summary><div><p>A forest averages many deep, independent trees (variance reduction, hard to overfit, little tuning). Boosting adds shallow trees sequentially to fix errors (bias reduction, usually more accurate, more tuning and overfit risk).</p></div></details>
+  <details class="faq"><summary>How do you choose hyperparameters without fooling yourself?</summary><div><p>Random or Bayesian search inside the training data with the same grouped cross-validation, then evaluate once on an untouched test set. Nested cross-validation for an unbiased estimate of the whole procedure. With few positives, keep the search small.</p></div></details>
+  <details class="faq"><summary>Which windows would you use for a sepsis early-warning model?</summary><div><p>Prediction time every hour. Lookback of 6 to 24 hours for rolling vitals and labs, plus time since last measurement. A gap window so the alert leaves time to act, and an outcome window such as sepsis onset within 6 hours. Time-split validation grouped by patient.</p></div></details>
+  <details class="faq"><summary>How is time-series cross-validation different?</summary><div><p>Folds must respect order: train on the past, test on the next block, then slide or expand. Shuffled folds would train on the future and overstate accuracy. Match the validation horizon to the production horizon.</p></div></details>
+
+  <h3>NLP</h3>
+  <details class="faq"><summary>Explain TF-IDF.</summary><div><p>Term frequency measures how often a word appears in a document. Inverse document frequency down-weights words that appear in many documents, so frequent but uninformative words count less. The product highlights words characteristic of a document.</p></div></details>
+  <details class="faq"><summary>Why SVD after TF-IDF?</summary><div><p>The matrix has thousands of sparse columns for a few hundred rows. SVD finds a few dense directions that capture most variation and group co-occurring words, which cuts variance and lets a tabular model use the text.</p></div></details>
+  <details class="faq"><summary>BERT versus GPT?</summary><div><p>BERT is an encoder trained to fill in masked words from both sides, so it excels at understanding tasks: classification, entities, embeddings. GPT-style decoders predict the next word, so they excel at generating text and following instructions.</p></div></details>
+  <details class="faq"><summary>A note is 3,000 tokens and BERT reads 512. What do you do?</summary><div><p>Split into overlapping chunks, score each, and pool with max or mean, or use a long-context model. Overlap prevents cutting entities in half. Alternatively, summarise or extract the relevant sections first.</p></div></details>
+  <details class="faq"><summary>When would you not use an LLM?</summary><div><p>When a TF-IDF baseline is accurate enough, when data cannot leave the boundary, when latency or cost is tight, or when outputs must be deterministic and auditable. Start with the cheap model and justify the upgrade with a held-out comparison.</p></div></details>
+</div>
+</section>
+
+<footer><div class="col">
+  <p>Built from <code>ehr_readmission_mlops_gcp.ipynb</code> and its aggregate metrics. Numbers come from the demo cohort: 260 admissions, 95 patients, 53 readmissions. All figures are for study, and none of them describe real patients.</p>
+</div></footer>
+
+</main>
+</div>
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+
+/* ---------- cell cards toolbar ---------- */
+const cells=[...document.querySelectorAll("details.cell")];
+$("expandAll").onclick=()=>cells.forEach(d=>d.open=true);
+$("collapseAll").onclick=()=>cells.forEach(d=>d.open=false);
+$("codeOnly").onclick=function(){
+  const on=this.getAttribute("aria-pressed")!=="true";
+  this.setAttribute("aria-pressed",on);
+  document.querySelectorAll("details.cell.md").forEach(d=>d.style.display=on?"none":"");
+};
+$("faqOpen").onclick=()=>document.querySelectorAll("details.faq").forEach(d=>d.open=true);
+$("faqClose").onclick=()=>document.querySelectorAll("details.faq").forEach(d=>d.open=false);
+
+/* ---------- scrollspy ---------- */
+const links=[...document.querySelectorAll("aside.toc a")];
+const map=new Map(links.map(a=>[a.getAttribute("href").slice(1),a]));
+const io=new IntersectionObserver(es=>{
+  es.forEach(e=>{ if(e.isIntersecting){ links.forEach(a=>a.removeAttribute("aria-current")); const a=map.get(e.target.id); if(a){a.setAttribute("aria-current","true"); if(a.scrollIntoView&&innerWidth<=980) a.scrollIntoView({inline:"center",block:"nearest"});} } });
+},{rootMargin:"-20% 0px -70% 0px"});
+map.forEach((a,id)=>{const el=$(id); if(el) io.observe(el);});
+
+/* ---------- metrics demo ---------- */
+function erf(x){const s=Math.sign(x);x=Math.abs(x);const t=1/(1+0.3275911*x);
+  const y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x);return s*y;}
+const Phi=x=>0.5*(1+erf(x/Math.SQRT2));
+function metrics(){
+  const d=+$("sD").value, pi=+$("sP").value, t=+$("sT").value;
+  const auc=Phi(d/Math.SQRT2);
+  $("vAuc").textContent=auc.toFixed(2); $("vPrev").textContent=(pi*100).toFixed(0)+"%"; $("vT").textContent=t.toFixed(2);
+  const tpr=1-Phi(t-d), fpr=1-Phi(t), N=1000, pos=N*pi, neg=N-pos;
+  const TP=pos*tpr, FN=pos-TP, FP=neg*fpr, TN=neg-FP;
+  const prec=(TP+FP)>0?TP/(TP+FP):NaN, rec=tpr, spec=1-fpr;
+  const f1=(prec+rec)>0&&!isNaN(prec)?2*prec*rec/(prec+rec):NaN;
+  const acc=(TP+TN)/N, flag=(TP+FP)/N, lift=isNaN(prec)?NaN:prec/pi;
+  const f=(v,p=2)=>isNaN(v)?"n/a":v.toFixed(p);
+  $("cm").innerHTML=
+   '<div class="h"></div><div class="h">Flagged</div><div class="h">Not flagged</div>'+
+   '<div class="h">Readmitted</div><div class="tp"><b>'+Math.round(TP)+'</b>caught (TP)</div><div class="fn"><b>'+Math.round(FN)+'</b>missed (FN)</div>'+
+   '<div class="h">Not readmitted</div><div class="fp"><b>'+Math.round(FP)+'</b>false alarm (FP)</div><div class="tn"><b>'+Math.round(TN)+'</b>correctly left (TN)</div>';
+  const S=(k,v)=>'<div class="stat"><span>'+k+'</span><b>'+v+'</b></div>';
+  $("mstats").innerHTML=S("Precision",f(prec))+S("Recall",f(rec))+S("Specificity",f(spec))+S("F1",f(f1))+S("Accuracy",f(acc))+S("Flag rate",f(flag))+S("Lift",f(lift,1))+S("AUROC",f(auc));
+  // ROC
+  let path="";
+  for(let x=-5;x<=d+5;x+=0.1){const X=1-Phi(x),Y=1-Phi(x-d);path+=(path?"L":"M")+(30+X*270).toFixed(1)+" "+(290-Y*270).toFixed(1);}
+  const ox=30+fpr*270, oy=290-tpr*270;
+  $("rocplot").innerHTML=
+   '<line x1="30" y1="290" x2="300" y2="290" stroke="#66777B"/><line x1="30" y1="290" x2="30" y2="20" stroke="#66777B"/>'+
+   '<line x1="30" y1="290" x2="300" y2="20" stroke="#B9A5A1" stroke-dasharray="4 4"/>'+
+   '<path d="'+path+'" fill="none" stroke="#0E6B66" stroke-width="2.6"/>'+
+   '<circle cx="'+ox+'" cy="'+oy+'" r="6" fill="#BE2A30" stroke="#fff" stroke-width="2"/>'+
+   '<text x="165" y="312" text-anchor="middle" font-size="12" font-family="Bricolage Grotesque, sans-serif" fill="#3F5055">false positive rate</text>'+
+   '<text x="12" y="155" text-anchor="middle" font-size="12" font-family="Bricolage Grotesque, sans-serif" fill="#3F5055" transform="rotate(-90 12 155)">true positive rate</text>'+
+   '<text x="'+Math.min(ox+10,230)+'" y="'+Math.min(oy+22,280)+'" font-size="12" font-family="IBM Plex Mono, monospace" fill="#BE2A30">your threshold</text>';
+}
+["sD","sP","sT"].forEach(id=>$(id).addEventListener("input",metrics)); metrics();
+
+/* ---------- TF-IDF demo ---------- */
+function tokens(s){return (s.toLowerCase().match(/\b\w\w+\b/g)||[]);}
+function tfidf(){
+  const docs=$("tfDocs").value.split("\n").map(s=>s.trim()).filter(Boolean);
+  const sel=$("tfPick"); const keep=Math.min(+sel.value||0,docs.length-1);
+  sel.innerHTML=docs.map((d,i)=>'<option value="'+i+'">'+(i+1)+": "+d.slice(0,34).replace(/&/g,"&amp;").replace(/</g,"&lt;")+(d.length>34?"…":"")+'</option>').join("");
+  sel.value=Math.max(0,keep);
+  if(!docs.length){$("tfBars").innerHTML="";return;}
+  const toks=docs.map(tokens), n=docs.length, df={};
+  toks.forEach(t=>new Set(t).forEach(w=>df[w]=(df[w]||0)+1));
+  const sub=$("tfSub").checked, i=+sel.value, tf={};
+  toks[i].forEach(w=>tf[w]=(tf[w]||0)+1);
+  const w={}; let norm=0;
+  for(const k in tf){const idf=Math.log((1+n)/(1+df[k]))+1; const t=sub?1+Math.log(tf[k]):tf[k]; w[k]=t*idf; norm+=w[k]*w[k];}
+  norm=Math.sqrt(norm)||1;
+  const rows=Object.entries(w).map(([k,v])=>[k,v/norm,tf[k],df[k]]).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  const mx=Math.max(...rows.map(r=>r[1]),0.0001);
+  $("tfBars").innerHTML=rows.map(r=>'<div class="bar"><span>'+r[0].replace(/&/g,"&amp;").replace(/</g,"&lt;")+'</span><i style="width:'+(r[1]/mx*100).toFixed(0)+'%"></i><span>'+r[1].toFixed(2)+'</span></div>').join("")+
+    '<p class="hint" style="margin:8px 0 0">Bars show weight. Counts in this document and in how many documents each word appears: '+rows.slice(0,4).map(r=>r[0]+" ("+r[2]+" in doc, "+r[3]+" of "+n+" docs)").join(", ")+'.</p>';
+}
+$("tfDocs").addEventListener("input",tfidf); $("tfPick").addEventListener("change",tfidf); $("tfSub").addEventListener("change",tfidf); tfidf();
+
+/* ---------- bias-variance demo ---------- */
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}}
+function gauss(r){let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+const truth=x=>Math.sin(2*Math.PI*x);
+function design(xs,deg){return xs.map(x=>{const z=2*x-1,row=[1];for(let k=1;k<=deg;k++)row.push(row[k-1]*z);return row;});}
+function solve(A,b){const n=b.length;for(let i=0;i<n;i++){let p=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[p][i]))p=r;
+  [A[i],A[p]]=[A[p],A[i]];[b[i],b[p]]=[b[p],b[i]];const d=A[i][i]||1e-12;
+  for(let r=i+1;r<n;r++){const f=A[r][i]/d;if(!f)continue;for(let c=i;c<n;c++)A[r][c]-=f*A[i][c];b[r]-=f*b[i];}}
+  const x=new Array(n).fill(0);for(let i=n-1;i>=0;i--){let s=b[i];for(let c=i+1;c<n;c++)s-=A[i][c]*x[c];x[i]=s/(A[i][i]||1e-12);}return x;}
+function fit(xs,ys,deg,lam){const X=design(xs,deg),m=deg+1;
+  const A=Array.from({length:m},(_,i)=>Array.from({length:m},(_,j)=>{let s=0;for(let r=0;r<X.length;r++)s+=X[r][i]*X[r][j];return s+(i===j&&i>0?lam:0)+(i===j?1e-9:0);}));
+  const b=Array.from({length:m},(_,i)=>{let s=0;for(let r=0;r<X.length;r++)s+=X[r][i]*ys[r];return s;});return solve(A,b);}
+function pred(w,x){const z=2*x-1;let s=0,p=1;for(let k=0;k<w.length;k++){s+=w[k]*p;p*=z;}return s;}
+let seed=7;
+function sample(n,sd,s){const r=rng(s),xs=[],ys=[];for(let i=0;i<n;i++){const x=r();xs.push(x);ys.push(truth(x)+sd*gauss(r));}return [xs,ys];}
+const mse=(w,xs,ys)=>xs.reduce((a,x,i)=>a+(pred(w,x)-ys[i])**2,0)/xs.length;
+const grid=Array.from({length:101},(_,i)=>i/100);
+function bv(){
+  const deg=+$("bvDeg").value, lam=Math.pow(10,+$("bvLam").value), n=+$("bvN").value, sd=+$("bvNoise").value;
+  $("vDeg").textContent=deg; $("vLam").textContent=(+$("bvLam").value<=-8?"none":$("bvLam").value); $("vN").textContent=n; $("vNoise").textContent=sd.toFixed(2);
+  const lamEff=+$("bvLam").value<=-8?0:lam;
+  const [xs,ys]=sample(n,sd,seed), [tx,ty]=sample(300,sd,99991);
+  const w=fit(xs,ys,deg,lamEff), trainE=mse(w,xs,ys), testE=mse(w,tx,ty);
+  // 25 refits for bias / variance
+  const fits=[];for(let k=0;k<25;k++){const [a,b]=sample(n,sd,seed*1000+k+1);fits.push(fit(a,b,deg,lamEff));}
+  let bias2=0,vari=0;
+  grid.forEach(x=>{const ps=fits.map(f=>pred(f,x)),m=ps.reduce((a,b)=>a+b,0)/ps.length;bias2+=(m-truth(x))**2;vari+=ps.reduce((a,p)=>a+(p-m)**2,0)/ps.length;});
+  bias2/=grid.length; vari/=grid.length;
+  // draw fit
+  const c=$("bvFit"),g=c.getContext("2d"),W=c.width,H=c.height,L=44,R=14,T=14,B=30;
+  const X=x=>L+x*(W-L-R), Y=y=>T+(1-(y+2)/4)*(H-T-B);
+  g.clearRect(0,0,W,H);g.font="13px 'IBM Plex Mono',monospace";g.fillStyle="#66777B";g.strokeStyle="#EBD8D4";g.lineWidth=1;
+  [-2,-1,0,1,2].forEach(v=>{g.beginPath();g.moveTo(L,Y(v));g.lineTo(W-R,Y(v));g.stroke();g.fillText(v,12,Y(v)+4);});
+  [0,0.5,1].forEach(v=>g.fillText(v,X(v)-6,H-9));
+  g.beginPath();grid.forEach((x,i)=>i?g.lineTo(X(x),Y(truth(x))):g.moveTo(X(x),Y(truth(x))));g.strokeStyle="#8C9A9D";g.lineWidth=3;g.stroke();
+  if($("bvOverlay").checked){
+    g.lineWidth=1.2;g.strokeStyle="rgba(190,42,48,.22)";
+    fits.forEach(f=>{g.beginPath();grid.forEach((x,i)=>{const y=Math.max(-2.2,Math.min(2.2,pred(f,x)));i?g.lineTo(X(x),Y(y)):g.moveTo(X(x),Y(y));});g.stroke();});
+    g.beginPath();grid.forEach((x,i)=>{const m=fits.reduce((a,f)=>a+pred(f,x),0)/fits.length,y=Math.max(-2.2,Math.min(2.2,m));i?g.lineTo(X(x),Y(y)):g.moveTo(X(x),Y(y));});
+    g.strokeStyle="#0E6B66";g.lineWidth=3;g.stroke();
+  }
+  g.beginPath();grid.forEach((x,i)=>{const y=Math.max(-2.2,Math.min(2.2,pred(w,x)));i?g.lineTo(X(x),Y(y)):g.moveTo(X(x),Y(y));});
+  g.strokeStyle="#BE2A30";g.lineWidth=3;g.stroke();
+  g.fillStyle="#1A2528";xs.forEach((x,i)=>{g.beginPath();g.arc(X(x),Y(ys[i]),3.6,0,7);g.fill();});
+  g.fillStyle="#3F5055";g.font="600 13px 'Bricolage Grotesque',sans-serif";
+  g.fillText("truth (grey)   fit (red)"+($("bvOverlay").checked?"   average of refits (teal)":""),L+8,T+14);
+  // error vs degree
+  const e=$("bvErr"),h=e.getContext("2d"),eW=e.width,eH=e.height;
+  const rows=[];for(let d=1;d<=14;d++){const f=fit(xs,ys,d,lamEff);rows.push([d,mse(f,xs,ys),mse(f,tx,ty)]);}
+  const lo=Math.log10(0.005),hi=Math.log10(20),EX=d=>L+(d-1)/13*(eW-L-R),EY=v=>T+(1-(Math.log10(Math.max(v,0.005))-lo)/(hi-lo))*(eH-T-B);
+  h.clearRect(0,0,eW,eH);h.font="13px 'IBM Plex Mono',monospace";h.strokeStyle="#EBD8D4";h.fillStyle="#66777B";h.lineWidth=1;
+  [0.01,0.1,1,10].forEach(v=>{h.beginPath();h.moveTo(L,EY(v));h.lineTo(eW-R,EY(v));h.stroke();h.fillText(v,6,EY(v)+4);});
+  [1,4,8,12,14].forEach(d=>h.fillText(d,EX(d)-4,eH-9));
+  const noiseY=EY(sd*sd);h.setLineDash([6,5]);h.strokeStyle="#8C9A9D";h.beginPath();h.moveTo(L,noiseY);h.lineTo(eW-R,noiseY);h.stroke();h.setLineDash([]);
+  const line=(idx,col)=>{h.beginPath();rows.forEach((r,i)=>i?h.lineTo(EX(r[0]),EY(r[idx])):h.moveTo(EX(r[0]),EY(r[idx])));h.strokeStyle=col;h.lineWidth=3;h.stroke();};
+  line(1,"#0E6B66");line(2,"#BE2A30");
+  h.beginPath();h.moveTo(EX(deg),T);h.lineTo(EX(deg),eH-B);h.strokeStyle="#1A2528";h.lineWidth=1.5;h.stroke();
+  h.fillStyle="#3F5055";h.font="600 13px 'Bricolage Grotesque',sans-serif";
+  h.fillText("error vs degree (log scale): training teal, test red, noise floor dashed",L+8,T+14);
+  const S=(k,v,c)=>'<div class="stat"><span>'+k+'</span><b'+(c?' style="color:'+c+'"':'')+'>'+v+'</b></div>';
+  $("bvStats").innerHTML=S("Training error",trainE.toFixed(3),"#0E6B66")+S("Test error",testE.toFixed(3),"#BE2A30")+S("Noise floor σ²",(sd*sd).toFixed(3))+S("Bias² (25 refits)",bias2.toFixed(3))+S("Variance (25 refits)",vari.toFixed(3));
+  const gap=testE/Math.max(trainE,1e-6);
+  $("bvRead").textContent=
+    deg<=2?"Underfitting: the line cannot bend with the data. Both errors are high and close together, and bias² dominates the decomposition."
+    :(gap>3&&vari>bias2)?"Overfitting: training error is far below test error and variance dominates. A new sample would give a very different curve."
+    :(vari>bias2*2)?"Variance is climbing. Try a higher ridge strength or more training points."
+    :"Near the sweet spot: low bias, modest variance, and test error close to the noise floor plus a small gap.";
+}
+["bvDeg","bvLam","bvN","bvNoise","bvOverlay"].forEach(id=>$(id).addEventListener("input",bv));
+$("bvNew").onclick=()=>{seed=(seed*7+13)%9973;bv();};
+bv();
+})();
+</script>
+</body>
+</html>
