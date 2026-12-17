@@ -1,0 +1,133 @@
+<div class="crumb">Part 10 of 12</div>
+<h1>Production engineering and performance</h1>
+<p class="lede">At scale the autograd graph is a budget item. It decides the batch size that fits, the time a step takes, and how
+distributed training overlaps communication with computation. This part connects the graph to each production lever, then measures ten
+mistakes that break the budget, each with the failing code, the reason, the fix and its cost.</p>
+
+<h2>The memory equation</h2>
+<p>For a model with \(\Psi\) parameters trained with Adam in mixed precision, peak accelerator memory is approximately</p>
+$$M_{\text{peak}} \approx \underbrace{\Psi\,(4 + 4 + 8)}_{\text{fp32 weights, grads, Adam } m, v} \;+\; \underbrace{\textstyle\sum_{\text{Nodes}} \text{saved bytes}}_{\text{the graph}} \;+\; \text{temporaries} \;+\; \text{allocator fragmentation}$$
+<p>(Plus 2 bytes per parameter if a bf16 copy of the weights is kept.) Only the second term depends on batch size and sequence length, and it is
+the one this course has been measuring. For a Transformer layer with width \(D\), heads \(h\), batch \(B\) and length \(L\), Korthikanti et
+al. (2022) estimate activations of about \(BLD(34 + 5hL/D)\) bytes per layer in 16-bit precision without recomputation. The \(5hL/D\) term is the
+\(P\) matrix and dropout mask from Part 8. Activation checkpointing removes most of the first term; FlashAttention removes the second.</p>
+
+<table>
+<thead><tr><th>Lever</th><th>Effect on the graph</th><th>Effect on memory and time</th></tr></thead>
+<tbody>
+<tr><td><strong>Batch size</strong></td><td>Same topology; every saved activation scales linearly</td><td>Activation memory \(\propto B\); throughput rises until compute-bound</td></tr>
+<tr><td><strong>Gradient accumulation</strong></td><td>One graph per micro-batch, freed after each backward; <code>.grad</code> accumulates across them</td><td>Activation memory of one micro-batch; scale each loss by \(1/k\) (mistake 9)</td></tr>
+<tr><td><strong>Mixed precision (autocast)</strong></td><td>Inserts <code>ToCopyBackward0</code> cast Nodes; saves activations in 16-bit; saves 16-bit weight copies used by matmuls</td><td>Activation memory about ½ to ¾ (measured below); tensor-core speed on GPU</td></tr>
+<tr><td><strong>fp16 loss scaling</strong></td><td><code>GradScaler</code> multiplies the loss, so every gradient in the graph is scaled to avoid underflow</td><td>Unscale (<code>scaler.unscale_(opt)</code>) <em>before</em> clipping; skip steps with inf. bf16 does not need it</td></tr>
+<tr><td><strong>Activation checkpointing</strong></td><td>Saved-tensor hooks replace internals with recomputation (Part 6)</td><td>\(O(N)\to O(\sqrt N)\) blocks of activations for about one extra forward</td></tr>
+<tr><td><strong>CPU offload of activations</strong></td><td><code>torch.autograd.graph.save_on_cpu(pin_memory=True)</code> packs saved tensors to host memory</td><td>Accelerator memory falls; PCIe traffic rises; CPU RAM must hold them</td></tr>
+<tr><td><strong>DDP</strong></td><td>Registers a hook that fires as each parameter's gradient is accumulated, and all-reduces gradients in buckets while backward continues</td><td>Communication overlaps the rest of backward. Parameters never reached by the graph (Part 3's untaken branch) stall the bucket unless <code>find_unused_parameters=True</code>, which walks the graph every step and costs time. Use <code>no_sync()</code> during accumulation micro-steps</td></tr>
+<tr><td><strong>FSDP / ZeRO</strong></td><td>Pre-forward and pre-backward hooks all-gather parameter shards; post-backward hooks reduce-scatter gradients</td><td>Weight, gradient and optimizer memory \(\div\) world size; the graph is unchanged in shape</td></tr>
+<tr><td><strong>torch.compile</strong></td><td>TorchDynamo captures an FX graph from Python bytecode; AOTAutograd traces the <em>joint</em> forward+backward graph ahead of time and partitions it, choosing by min-cut what to save and what to recompute; Inductor generates fused kernels. At run time the whole region is one <code>CompiledFunctionBackward</code> Node</td><td>Fewer dispatches and kernel launches, fused element-wise ops, often fewer saved bytes. Graph breaks (data-dependent Python, unsupported calls) split the region; shape changes trigger guards and recompiles</td></tr>
+</tbody></table>
+{{code:p10_compile_amp.py}}
+{{out:p10_compile_amp.py}}
+<p>Under autocast the activations are bf16, but the saving is 10 → 7 MiB, not 10 → 5. The two hidden-layer matmuls save the bf16 <em>cast
+copies</em> of their weights (2 MiB) because they need \(W\) for \(\bar X\). In fp32 they saved the parameter itself, which costs nothing extra.
+Under <code>torch.compile</code> the per-op Nodes disappear into one <code>CompiledFunctionBackward</code>. The hooks, graph walks and
+<code>_saved_*</code> attributes from Parts 2 to 9 no longer see inside it, which is why you diagnose in eager mode and profile compiled code.
+(This CPU run used the <code>aot_eager</code> backend, which applies AOTAutograd without generating kernels. With Inductor the partitioner's
+recomputation decisions would also change the saved bytes.)</p>
+
+<h2>Ten mistakes, measured</h2>
+<p>Each block below is a slice of <code>p10_mistakes.py</code>, with its real output, followed by the explanation.</p>
+
+<h3>1. Retaining graphs unnecessarily</h3>
+{{code:p10_mistakes.py|print("1. Retaining|print("2. Storing}}
+{{out:p10_mistakes.py|1. Retaining|2. Storing}}
+<p><strong>Why it fails:</strong> <code>keep_graph</code> stops every Node from releasing its saved tensors, so a full iteration's activations
+(5 MiB here) survive until <code>loss</code> is reassigned. Peak memory then overlaps two iterations. <strong>Correct:</strong> the default.
+Retain only when the same graph will be traversed again (Part 4 decision table). <strong>Cost:</strong> up to 2× activation memory; no speed gain.</p>
+
+<h3>2. Storing loss tensors instead of scalar values</h3>
+{{code:p10_mistakes.py|print("2. Storing|print("3. Forgetting}}
+{{out:p10_mistakes.py|2. Storing|3. Forgetting}}
+<p><strong>Why it fails:</strong> each tensor keeps its graph (4 graphs = 17 MiB here); in training, <code>running += loss</code> also chains the
+graphs together. <strong>Correct:</strong> <code>losses.append(loss.item())</code> or <code>loss.detach()</code>. <strong>Cost:</strong> memory
+grows linearly per step until out-of-memory. On GPU, <code>.item()</code> syncs, so detach on device and read once per logging interval.</p>
+
+<h3>3. Forgetting detach when logging</h3>
+{{code:p10_mistakes.py|print("3. Forgetting|print("4. Repeated}}
+{{out:p10_mistakes.py|3. Forgetting|4. Repeated}}
+<p><strong>Why it fails:</strong> the stored <code>out</code> keeps the subgraph that produced it (13 MiB of saved tensors over four evaluation
+passes, on top of the 4 MiB of stored outputs). <code>.detach()</code> drops the graph but still stores activations; a scalar statistic stores
+nothing. <strong>Correct:</strong> log statistics, not tensors; if tensors are required, <code>out.detach().cpu()</code>.</p>
+
+<h3>4. Repeated backward without retain_graph</h3>
+{{code:p10_mistakes.py|print("4. Repeated|print("5. Incorrect}}
+{{out:p10_mistakes.py|4. Repeated|5. Incorrect}}
+<p><strong>Why it fails:</strong> the first backward released the saved tensors. In training loops this error usually means the current loss is
+connected to the previous iteration's graph (a recurrent state or cached tensor not detached), not that a retain is missing.
+<strong>Correct:</strong> find the cross-iteration connection and <code>.detach()</code> it; retain only for deliberate double traversal.</p>
+
+<h3>5. Incorrect use of create_graph</h3>
+{{code:p10_mistakes.py|print("5. Incorrect|print("6. In-place}}
+{{out:p10_mistakes.py|5. Incorrect|6. In-place}}
+<p><strong>Why it fails:</strong> the backward pass is recorded, so each <code>.grad</code> has a <code>grad_fn</code> that references the
+graph, which references the parameters (a cycle, as PyTorch warns). 8 MiB stays alive until the gradients are set to <code>None</code>. Optimiser
+steps on graph-connected gradients also record more graph. <strong>Correct:</strong> <code>create_graph=True</code> only for higher-order terms,
+and preferably with <code>torch.autograd.grad(..., create_graph=True)</code>, which returns gradients instead of writing <code>.grad</code>.
+<strong>Cost:</strong> roughly 2× memory and backward time.</p>
+
+<h3>6. In-place operations</h3>
+{{code:p10_mistakes.py|print("6. In-place|print("7. Accidentally}}
+{{out:p10_mistakes.py|6. In-place|7. Accidentally}}
+<p><strong>Why it fails:</strong> an in-place op on a leaf that requires grad would erase the value the graph starts from; an in-place op on a
+saved tensor bumps its version counter, and backward refuses to use stale values (Part 2). <strong>Correct:</strong> out-of-place ops in the
+model; in-place updates of leaves only under <code>torch.no_grad()</code> (as optimisers do). In-place is still fine, and saves memory, when
+no Node saved the overwritten tensor (for example <code>nn.ReLU(inplace=True)</code> after a Linear).</p>
+
+<h3>7. Accidentally disabling gradients</h3>
+{{code:p10_mistakes.py|print("7. Accidentally|print("8. Keeping}}
+{{out:p10_mistakes.py|7. Accidentally|8. Keeping}}
+<p><strong>Why it fails:</strong> under a leftover <code>set_grad_enabled(False)</code>, <code>no_grad</code> decorator or
+<code>inference_mode</code>, nothing is recorded, so there is nothing to differentiate. Subtler versions do not raise at all: a module that
+calls <code>.detach()</code> or <code>.data</code> internally, or a parameter loaded with <code>requires_grad=False</code>, silently stops
+learning. <strong>Correct:</strong> assert <code>loss.grad_fn is not None</code> once per run, count frozen parameters at start-up, and check
+that every trainable parameter has a non-<code>None</code> <code>.grad</code> after the first backward.</p>
+
+<h3>8. Keeping references to computational graphs</h3>
+{{code:p10_mistakes.py|print("8. Keeping|print("9. Incorrect}}
+{{out:p10_mistakes.py|8. Keeping|9. Incorrect}}
+<p><strong>Why it fails:</strong> <code>self.last = ...</code> on a module, or attention maps cached for visualisation, outlive the step and
+pin its graph. <strong>Correct:</strong> cache <code>.detach()</code>ed tensors, or return them from <code>forward</code> and let the caller
+decide. <strong>Cost:</strong> one subgraph per module per step until the next forward overwrites it, which doubles that module's peak usage.</p>
+
+<h3>9. Incorrect gradient accumulation</h3>
+{{code:p10_mistakes.py|print("9. Incorrect|print("10. Unnecessary}}
+{{out:p10_mistakes.py|9. Incorrect|10. Unnecessary}}
+<p><strong>Why it fails:</strong> <code>AccumulateGrad</code> sums; with a mean-reduced loss per micro-batch, \(k\) micro-batches give
+\(k\times\) the full-batch gradient (measured: exactly 4.00). That is an effective learning-rate change, and it also breaks clipping thresholds.
+The other variants of this mistake are <code>zero_grad()</code> inside the micro-batch loop (only the last micro-batch survives) and forgetting
+<code>zero_grad()</code> entirely. <strong>Correct:</strong> <code>(loss / k).backward()</code>, <code>zero_grad(set_to_none=True)</code>
+after <code>step()</code>, and <code>model.no_sync()</code> under DDP for all but the last micro-batch. BatchNorm statistics still differ from a
+real large batch.</p>
+
+<h3>10. Unnecessary deep copies of tensors</h3>
+{{code:p10_mistakes.py|print("10. Unnecessary}}
+{{out:p10_mistakes.py|10. Unnecessary}}
+<p><strong>Why it fails:</strong> <code>copy.deepcopy</code> refuses non-leaf tensors. <code>clone()</code> allocates a full copy <em>and</em>
+stays in the graph (<code>CloneBackward0</code>). <code>torch.tensor(t)</code> copies and warns. <strong>Correct:</strong>
+<code>detach()</code> when you only read; <code>detach().clone()</code> when you will mutate; <code>deepcopy(model)</code> only for
+models (EMA, teacher snapshots), and do it outside the step. <strong>Cost:</strong> each needless clone is one activation's worth of memory and
+bandwidth.</p>
+
+<h2>Checklist for a production training step</h2>
+<pre><code class="language-python">for step, (x, y) in enumerate(loader):
+    with torch.autocast("cuda", dtype=torch.bfloat16):          # 16-bit activations in the graph
+        loss = criterion(model(x), y) / accum_steps               # scaled for accumulation
+    ctx = model.no_sync() if (step + 1) % accum_steps and is_ddp else contextlib.nullcontext()
+    with ctx:
+        loss.backward()                                           # graph freed node by node
+    if (step + 1) % accum_steps == 0:
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)  # after unscale_ if using GradScaler
+        optimizer.step()
+        optimizer.zero_grad(set_to_none=True)
+    running += loss.detach()                                      # no graph, no sync
+    if step % log_every == 0:
+        log(loss=running.item() / log_every); running.zero_()     # one sync per interval</code></pre>

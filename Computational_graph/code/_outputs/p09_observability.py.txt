@@ -1,0 +1,75 @@
+== 1. Three instrumented training steps -> JSONL ==
+24 records written; one record:
+{
+ "step": 0,
+ "module": "cross",
+ "type": "CrossAttentionBlock",
+ "saved_bytes": 408320,
+ "in_shape": [
+  [
+   8,
+   32,
+   64
+  ],
+  [
+   8,
+   6,
+   64
+  ]
+ ],
+ "fwd_ms": 1.1918000018340535,
+ "fwd_seq": 5,
+ "out_shape": [
+  8,
+  32,
+  64
+ ],
+ "requires_grad": true,
+ "grad_fn": "AddBackward0",
+ "act": {
+  "mean": 0.023198455572128296,
+  "std": 1.1036182641983032,
+  "min": -4.084383487701416,
+  "max": 4.692433834075928,
+  "frac_zero": 0.0,
+  "nonfinite": 0
+ },
+ "n_params": 16896,
+ "grad_out_norm": 0.030917200478378357,
+ "bwd_ms": 1.6003999990061857,
+ "grad_in_norm": 0.14939293174358678,
+ "grad_nonfinite": false,
+ "param_norm": 15.646670885013705,
+ "grad_norm": 0.9026059195999897,
+ "grad_to_param": 0.05768677095806372,
+ "loss": 3.0071816444396973,
+ "lr": 0.001
+}
+
+loss by step: [3.0072, 2.7016, 2.4398]
+
+module       | fwd_ms | bwd_ms | saved_bytes | grad_norm | grad_to_param
+------------------------------------------------------------------------
+embed        | 0.0705 | 0.0502 | 2048 | 0.0397 | 0.000157
+conv         | 0.693 | 1.2 | 258K | 0.321 | 0.0306
+blocks       | 2.45 | 3.22 | 2192K | 0.719 | 0.027
+ctx_encoder  | 0.213 | 0.047 | 27K | 0.518 | 0.0777
+cross        | 0.849 | 1.18 | 399K | 0.63 | 0.0402
+norm         | 0.115 | 0.127 | 66K | 0.182 | 0.0227
+head         | 0.114 | 0.164 | 2048 | 1.01 | 0.551
+aux_head     | 0.434 | 0.141 | 2048 | 0.218 | 0.118
+
+== 2. Localising a non-finite value: inject a fault inside blocks.1 ==
+depth=1: first module to emit a non-finite output -> 'blocks'   (then: ['cross', 'norm', 'head'])
+depth=3: first module to emit a non-finite output -> 'blocks.1.ffn'   (then: ['blocks.1', 'blocks', 'cross.ln_q', 'cross'])
+gradient side: modules whose grad_input became non-finite: ['conv', 'conv.norm', 'conv.dw', 'conv.pw', 'blocks'] ...
+
+== 3. torch.autograd.detect_anomaly: names the FORWARD op whose backward produced NaN ==
+RuntimeError: Function 'SqrtBackward0' returned nan values in its 0th output.
+
+== 4. Ablation: contribution of each component to the loss (same weights, same batch) ==
+  without conv     : loss 1.6393  (base 1.5702)
+  without blocks.0 : loss 1.7788  (base 1.5702)
+  without blocks.1 : loss 1.7760  (base 1.5702)
+  without cross    : loss 1.7294  (base 1.5702)
+  (on an untrained model these deltas are meaningless; run after training, over a held-out set, several seeds)

@@ -1,0 +1,72 @@
+
+######## Exercise 1: Scalar graph: f(x, y) = (x*y + sin x)^2 at (1, 2); gradients vs analytic.
+f=8.0740  df/dx=14.4364 (analytic 14.4364)  df/dy=5.6829 (analytic 5.6829)
+PowBackward0   saved: self=<freed>
+  ↳ AddBackward0
+    ↳ MulBackward0   saved: other=<freed>, self=<freed>
+      ↳ AccumulateGrad  -> leaf ()
+      ↳ AccumulateGrad  -> leaf ()
+    ↳ SinBackward0   saved: self=<freed>
+      ↳ AccumulateGrad  -> leaf ()   (shared, see above)
+
+######## Exercise 2: Linear regression with raw autograd (no nn, no optim).
+w = [1.999, -1.0, 0.5]  b = 0.3  loss = 1.14e-04
+
+######## Exercise 3: MLP: graph size and saved bytes vs depth.
+depth=2: nodes= 11  saved=   0.023 MiB
+depth=4: nodes= 21  saved=   0.039 MiB
+depth=8: nodes= 41  saved=   0.070 MiB
+
+######## Exercise 4: CNN: which ops save what? Conv saves input+weight; ReLU saves its output; MaxPool saves indices.
+SumBackward0
+  ↳ AddmmBackward0   saved: mat1=(2, 512), mat2=(512, 10)
+    ↳ AccumulateGrad  -> 4.bias (10,)
+    ↳ ViewBackward0
+      ↳ MaxPool2DWithIndicesBackward0   saved: result1=(2, 8, 8, 8), self=(2, 8, 16, 16)
+        ↳ ReluBackward0   saved: result=(2, 8, 16, 16)
+          ↳ ConvolutionBackward0   saved: input=(2, 3, 16, 16), weight=(8, 3, 3, 3)
+            ↳ AccumulateGrad  -> 0.weight (8, 3, 3, 3)
+            ↳ AccumulateGrad  -> 0.bias (8,)
+    ↳ TBackward0
+      ↳ AccumulateGrad  -> 4.weight (10, 512)
+
+######## Exercise 5: Attention: confirm the (L x L) probability tensor is saved, and its size.
+L= 64: total saved    0.055 MiB  of which P (B,h,L,L) =    0.031 MiB  SoftmaxBackward0 saved result is P: True
+L=128: total saved    0.172 MiB  of which P (B,h,L,L) =    0.125 MiB  SoftmaxBackward0 saved result is P: True
+L=256: total saved    0.594 MiB  of which P (B,h,L,L) =    0.500 MiB  SoftmaxBackward0 saved result is P: True
+
+######## Exercise 6: Transformer block instrumentation with GraphInspector (depth=2).
+module   | type | out_shape | saved_bytes | grad_out_norm | grad_norm
+---------------------------------------------------------------------
+ln1      | LayerNorm | [4, 16, 64] | 16K | 0.00532 | 0.0175
+ln2      | LayerNorm | [4, 16, 64] | 16K | 0.00684 | 0.0175
+attn     | MultiheadAttention | [[4, 16, 64]] | 129K | 0.0326 | 0.0938
+ffn      | FeedForward | [4, 16, 64] | 0 | 0.0319 | 0.264
+ffn.net  | Sequential | [4, 16, 64] | 144K | 0.0319 | 0.264
+
+######## Exercise 7: Two losses, shared encoder: gradient decomposition and cosine.
+cos(g1, g2) = +0.032;  enc.weight.grad == g1+g2: True
+
+######## Exercise 8: retain_graph vs create_graph: Hessian-vector product.
+HVP == A v: True | g.grad_fn: AddBackward0
+
+######## Exercise 9: Activation checkpointing across a stack: memory vs recompute time.
+checkpoint=False: activations held   48.188 MiB   median step   69.3 ms
+checkpoint=True : activations held    3.000 MiB   median step  111.3 ms
+
+######## Exercise 10: Detect retention: assert the graph is gone after each step.
+step 0: live saved =    0.250 MiB
+step 1: live saved =    0.500 MiB
+step 2: live saved =    0.750 MiB
+fix -> hist.append(loss.item()); a step-end assertion `assert meter.live_bytes == 0` catches it
+
+######## Exercise 11: Architecture comparison skeleton (single seed, quick).
+ArchA: params=6,580 nodes=15 activations=   1.314 MiB
+ArchB: params=8,724 nodes=58 activations=   2.907 MiB
+
+######## Exercise 12: Graph inspection utility: see graph_inspector.py; smoke test on a 2-layer MLP.
+module | type | in_shape | out_shape | grad_fn | grad_norm
+----------------------------------------------------------
+0  | Linear | [4, 8] | [4, 16] | AddmmBackward0 | 2.12
+1  | ReLU | [4, 16] | [4, 16] | ReluBackward0 | None
+2  | Linear | [4, 16] | [4, 1] | AddmmBackward0 | 6.28

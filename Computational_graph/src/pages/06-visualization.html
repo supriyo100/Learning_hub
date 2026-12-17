@@ -1,0 +1,105 @@
+<div class="crumb">Part 6 of 12</div>
+<h1>Practical computational graph visualisation</h1>
+<p class="lede">"The graph of my model" can mean five different objects. Each answers a different question and comes from a different
+tool, and mixing them up is a common source of wrong conclusions. This part builds all of them for one small network and states what each
+can and cannot tell you.</p>
+
+<h2>Five graphs, five questions</h2>
+<table>
+<thead><tr><th>Graph</th><th>Vertices and edges</th><th>Question it answers</th><th>Captured by</th></tr></thead>
+<tbody>
+<tr><td><strong>Module architecture graph</strong></td><td>Modules; edges mean "contains"</td><td>Who owns which parameters? How is the code organised?</td><td><code>print(model)</code>, <code>named_modules()</code>, torchinfo</td></tr>
+<tr><td><strong>Dataflow graph</strong></td><td>Forward ops; edges are tensors</td><td>What does <code>forward</code> compute, in what order, from what?</td><td><code>torch.fx.symbolic_trace</code>, <code>torch.export</code></td></tr>
+<tr><td><strong>Computational (autograd) graph</strong></td><td>Backward Nodes; edges carry gradients</td><td>What will backward execute <em>for this input</em>? What is saved? Which parameters are reachable?</td><td><code>grad_fn</code> walk, torchviz, <code>saved_tensors_hooks</code></td></tr>
+<tr><td><strong>Execution graph</strong></td><td>Executed operators with tensor IDs, threads, streams</td><td>What actually ran, in what order, on which device and stream (both passes)?</td><td><code>torch.profiler.ExecutionTraceObserver</code> (Chakra format)</td></tr>
+<tr><td><strong>Profiling trace</strong></td><td>Timed events on a timeline</td><td>Where did the time and memory go?</td><td><code>torch.profiler</code>, viewed in Perfetto or TensorBoard</td></tr>
+</tbody></table>
+{{fig:fig-four-graphs|Four of the five views of TinyNet side by side. The execution graph is a profiler-side artefact with the same structure as the trace plus tensor dependencies.}}
+<div class="note"><p><span class="tag">The distinction that matters most.</span> <code>torch.fx</code> captures the <em>module operations</em> that forward
+calls, at Python level, symbolically and once. Autograd records the <em>differentiable ATen operations</em> that actually executed, for one input.
+FX shows <code>call_module block.attn</code> as one node. Autograd shows the projections, views, transposes and a fused attention Node. FX cannot
+follow <code>if x.mean() &gt; 0</code>. Autograd shows the branch that was taken and nothing else.</p></div>
+
+<h2>The model</h2>
+{{code:p06_visualization.py|class TinyNet|net = TinyNet}}
+
+<h2>1. Module architecture graph</h2>
+{{code:p06_visualization.py|print("== 1.|print("\n== 2.}}
+{{out:p06_visualization.py|== 1.|== 2.}}
+<p>A tree of ownership. It shows that <code>block.attn</code> owns 3168 parameters directly (the packed <code>in_proj_weight</code>
+\(3D\times D\) and its bias) and that <code>out_proj</code> is a child. It shows nothing about data flow: the residual additions inside
+<code>block</code> are invisible, because they are not modules.</p>
+
+<h2>2. Dataflow graph with torch.fx</h2>
+{{code:p06_visualization.py|print("\n== 2.|print("\n== 3.}}
+{{out:p06_visualization.py|== 2.|== 3.}}
+<p>Now the residual <code>add</code> nodes are visible, along with the functional <code>relu</code> and the <code>mean</code> method call.
+Standard <code>torch.nn</code> modules such as <code>MultiheadAttention</code> are <em>leaves</em> of the trace by default, which is the right
+granularity for architecture surgery: FX is how you programmatically replace, fuse or instrument modules
+(<code>GraphModule.graph</code> is editable, and <code>recompile()</code> regenerates <code>forward</code>). For the complete ATen-level graph,
+with the attention internals expanded and dynamic shapes, use <code>torch.export.export(model, (x,))</code>, which is the tracing frontend
+behind <code>torch.compile</code>'s graphs.</p>
+
+<h2>3. Computational (autograd) graph</h2>
+{{code:p06_visualization.py|print("\n== 3.|print("\n== 4.}}
+{{out:p06_visualization.py|== 3.|== 4.}}
+<p>The full backward graph of one TinyNet step, generated from the live <code>grad_fn</code> chain by <code>graph_utils.to_mermaid</code>:</p>
+{{mmd:_out_p06_autograd.mmd}}
+<p>Things only this view shows: the 16 parameter leaves (<code>AccumulateGrad</code>), the many shape Nodes (<code>ViewBackward0</code>,
+<code>TransposeBackward0</code>) that move no data but cost a dispatch each, the fused <code>ScaledDotProductFlashAttentionForCpuBackward0</code>,
+and every place where a residual <code>AddBackward0</code> splits the gradient. Torchviz draws the same object with Graphviz:</p>
+<pre><code class="language-python">from torchviz import make_dot                 # pip install torchviz ; needs the graphviz binary
+make_dot(loss, params=dict(net.named_parameters()), show_attrs=True, show_saved=True).render("tinynet", format="svg")</code></pre>
+<p><code>show_saved=True</code> reads the same private <code>_saved_*</code> attributes discussed in Part 2. TensorBoard's
+<code>SummaryWriter.add_graph</code> is a different thing: it traces forward with TorchScript (now in maintenance mode) and shows a
+dataflow graph, not the autograd graph.</p>
+
+<h2>4. Profiling trace</h2>
+{{code:p06_visualization.py|print("\n== 4.|print("== 5.}}
+{{out:p06_visualization.py|== 4.|== 5.}}
+<p><code>record_function</code> labels create the <code>forward</code> and <code>backward</code> ranges. In the run captured here, backward took about 1.7 times as long as
+forward. Rows are ATen ops. <code>aten::mm</code> appears 12 times because each forward GEMM becomes two backward GEMMs
+(\(\bar X = \bar Y W^\top\), \(\bar W = X^\top \bar Y\)). Memory columns show allocations attributed to each op; with
+<code>profile_memory=True</code> on CUDA, use <code>torch.cuda.memory._record_memory_history()</code> and
+<code>_dump_snapshot()</code> for a full allocation timeline viewable at pytorch.org/memory_viz. For a timeline, call
+<code>prof.export_chrome_trace("trace.json")</code> and open it in <a href="https://ui.perfetto.dev">Perfetto</a>. Add
+<code>with_stack=True</code> to map kernels back to Python lines, and use <code>schedule=torch.profiler.schedule(wait=1, warmup=1, active=3)</code>
+to skip warm-up steps in training loops.</p>
+<p>The profiler links forward and backward through the sequence number from Part 2: each backward Node's events carry the
+<code>sequence_nr</code> of the forward op that created it, which is how the trace viewer draws forward-to-backward flow arrows.</p>
+
+<h2>5. Hooks and torch.autograd.graph</h2>
+<table>
+<thead><tr><th>API</th><th>Graph level</th><th>Use</th></tr></thead>
+<tbody>
+<tr><td><code>Module.register_forward_hook</code> / <code>_pre_hook</code></td><td>Module</td><td>Shapes, activation statistics, latency (Part 9)</td></tr>
+<tr><td><code>Module.register_full_backward_hook</code> / <code>_pre_hook</code></td><td>Module, backward</td><td>Gradient norms entering and leaving a module</td></tr>
+<tr><td><code>Tensor.register_hook</code></td><td>One tensor</td><td>Inspect or rewrite a specific gradient</td></tr>
+<tr><td><code>torch.autograd.graph.Node</code></td><td>Autograd Node</td><td><code>name()</code>, <code>next_functions</code>, <code>register_hook</code>, <code>register_prehook</code></td></tr>
+<tr><td><code>torch.autograd.graph.saved_tensors_hooks</code></td><td>Saved tensors</td><td>Measure (this course), offload to CPU (<code>save_on_cpu</code>), compress</td></tr>
+<tr><td><code>torch.autograd.graph.register_multi_grad_hook</code></td><td>Several tensors</td><td>Run once when the gradients of a set of tensors are all ready</td></tr>
+<tr><td><code>torch.autograd.graph.increment_version</code>, <code>get_gradient_edge</code></td><td>Advanced</td><td>Custom in-place ops; gradients w.r.t. an edge rather than a tensor</td></tr>
+</tbody></table>
+
+<h2>6. Activation checkpointing: editing the graph's memory</h2>
+<p><code>torch.utils.checkpoint.checkpoint(fn, x, use_reentrant=False)</code> runs <code>fn</code> in forward <em>without</em> keeping its
+internal saved tensors. It keeps only the inputs, and reruns <code>fn</code> during backward to regenerate them. The non-reentrant
+implementation (the recommended one) is itself built on <code>saved_tensors_hooks</code>: its pack hook stores a placeholder, and its unpack
+hook triggers the recomputation the first time any saved tensor is needed.</p>
+{{code:p06_visualization.py|print("== 5.}}
+{{out:p06_visualization.py|== 5.}}
+<p>32.1 MiB becomes 2.0 MiB, which is exactly the block's input (\(8\times256\times256\times4\) bytes), with bit-compatible gradients. The cost is
+one extra forward of the block during backward: lab exercise 9 measured 69 ms → 111 ms per step over six blocks in the captured run (about \(1.6\times\); between \(1.3\times\) and \(1.6\times\) across runs on this CPU). With
+\(N\) blocks and checkpoints every \(\sqrt N\) blocks, activation memory drops from \(O(N)\) to \(O(\sqrt N)\) for one extra forward pass
+(Chen et al., 2016). <code>torch.utils.checkpoint.checkpoint_sequential</code> and the selective activation checkpointing policies in 2.x
+(<code>create_selective_checkpoint_contexts</code>) let you keep cheap-to-store, expensive-to-recompute tensors, such as matmul outputs, and
+recompute the rest.</p>
+<pre class="mermaid">flowchart LR
+  subgraph F["forward"]
+    X["x (saved)"] --> B1["block internals<br/>NOT saved"] --> Y["y"]
+  end
+  subgraph Bk["backward reaches the block"]
+    U["unpack hook fires"] --> R["re-run block forward on saved x<br/>(records a local graph)"] --> G["backward through<br/>the local graph"]
+  end
+  Y -.-> U
+</pre>

@@ -1,0 +1,39 @@
+== 1. Leaves, grad_fn and the edge list ==
+W.is_leaf True | W.grad_fn None
+x.requires_grad False | x.grad_fn None
+h.grad_fn        MmBackward0 | isinstance Node: True
+z.grad_fn.next_functions         ((<ReluBackward0 object at 0x00000229B3BB5E40>, 0),)
+h.grad_fn.next_functions         ((None, 0), (<PermuteBackward0 object at 0x00000229B3BB5DB0>, 0))
+AccumulateGrad.variable is W ?    True
+
+== 2. Saved tensors ([private] _saved_* attributes, documented for debugging) ==
+MmBackward0 saved self  : (2, 4)  -> x (needed for dL/dW = g^T x)
+MmBackward0 saved mat2  : None  -> W.T NOT stored: x.requires_grad=False, so dL/dx is never needed
+attrs: ['_saved_mat2', '_saved_mat2_sym_sizes', '_saved_mat2_sym_strides', '_saved_self', '_saved_self_sym_sizes', '_saved_self_sym_strides']
+ExpBackward0 saves its RESULT: True  (d/dx e^x = e^x)
+
+== 3. Who holds the graph? The OUTPUT tensor (via grad_fn). ==
+live saved bytes while y is referenced : 3.81 MiB
+live saved bytes after `del y`         : 0.00 MiB  <- graph freed with its root
+
+== 4. Multiple paths to one leaf: gradients are SUMMED ==
+dout/dp = 5.010007   analytic 2p + cos p = 5.010007
+after a second backward without zero_grad: 15.010007858276367 (= previous + 10)
+
+== 5. Version counter: in-place on a saved tensor is detected ==
+b._version before: 0
+b._version after : 1
+RuntimeError: one of the variables needed for gradient computation has been modified by an inplace operation: [torch.FloatTensor [3]], which is output 0 of Sigmoid,
+out-of-place works, grad: torch.Size([3])
+
+== 6. Hooks: tensor hook, Node pre-hook and post-hook ==
+  tensor hook on r     grad = [6.0, 12.0]
+  Node prehook  MulBackward0 grad_outputs = [[6.0, 12.0]]
+  Node hook     MulBackward0 grad_inputs  = [[18.0, 36.0]]
+  q.grad = [18.0, 36.0] (= 2r * 3 = 18q)
+
+== 7. Non-differentiable ops and requires_grad=False ==
+round  grad_fn: RoundBackward0 -> gradient [0.0, 0.0, 0.0]
+argmax result requires_grad: False (integer output; graph is cut)
+relu'(0) chosen by PyTorch: 0.0 (a subgradient; the math is undefined there)
+frozen-weight graph: AddmmBackward0 -> ['AccumulateGrad', None, None]

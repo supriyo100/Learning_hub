@@ -1,0 +1,120 @@
+<div class="crumb">Part 4 of 12</div>
+<h1>Graph lifecycle and memory management</h1>
+<p class="lede">During training, most memory beyond the weights and optimizer state is held by the autograd graph: the tensors its Nodes
+saved for backward. This part follows one iteration through eight phases, measures each with <code>SavedTensorMeter</code>, and then
+covers every switch that changes the lifecycle (<code>retain_graph</code>, <code>create_graph</code>, <code>detach</code>,
+<code>no_grad</code>, <code>inference_mode</code>) and the three ways graphs leak.</p>
+
+<h2>How the measurement works</h2>
+<p><code>torch.autograd.graph.saved_tensors_hooks(pack, unpack)</code> is a public API. Every tensor an op saves for backward passes through
+<code>pack</code>, and whatever <code>pack</code> returns is stored in the Node instead. The meter's <code>pack</code> records the bytes and
+returns a small box holding a <em>detached</em> alias. A <code>weakref.finalize</code> on the box fires when autograd drops the saved slot,
+either because backward released it or because the graph was garbage-collected. "Live bytes" is therefore the activation memory the graph
+holds right now, measured on CPU and GPU alike, with parameter storages excluded and shared storages counted once.</p>
+{{code:graph_utils.py|class _Packed|def mb}}
+
+<h2>The eight phases of one iteration</h2>
+{{fig:fig-lifecycle|Measured with p04_lifecycle.py on an 8-block MLP (Linear 512 → 512, GELU), batch 256, float32.}}
+<table>
+<thead><tr><th>Phase</th><th>What happens in the graph</th><th>Memory effect</th></tr></thead>
+<tbody>
+<tr><td>1. Creation</td><td>The first op on a tensor that requires grad creates a Node; the output's <code>grad_fn</code> points to it.</td><td>A few hundred bytes per Node.</td></tr>
+<tr><td>2. Expansion</td><td>Each further op adds a Node, linking <code>next_edges</code> to its inputs' Nodes.</td><td>Proportional to op count (Part 3: \(O(T)\) for loops).</td></tr>
+<tr><td>3. Saved activations</td><td>Each Node saves what its derivative needs. Here each block saves the Linear input (for \(\bar W = X^\top\bar Y\)) and the GELU input.</td><td>The dominant term: 1 MiB per block here, \(O(\text{batch} \times \text{width} \times \text{depth})\).</td></tr>
+<tr><td>4. Loss</td><td>The scalar root; the graph is complete and owned by <code>loss</code>.</td><td>Peak activation memory: 8.5 MiB.</td></tr>
+<tr><td>5. Backward</td><td>The engine runs Nodes in dependency order (Part 2).</td><td>Temporary gradient buffers, one per edge in flight.</td></tr>
+<tr><td>6. Accumulation</td><td><code>AccumulateGrad</code> writes <code>.grad</code>.</td><td>First iteration allocates <code>.grad</code> (= parameter size); these buffers persist.</td></tr>
+<tr><td>7. Saved-tensor release</td><td>Each Node calls <code>release_variables()</code> right after it runs, unless <code>retain_graph=True</code>.</td><td>Falls to 0 progressively <em>during</em> backward.</td></tr>
+<tr><td>8. Reclamation</td><td>When the last Python reference to <code>loss</code> (and any other tensor reaching the graph) dies, the Node objects are freed by reference counting.</td><td>Node objects freed; no garbage collector pass needed unless a reference cycle exists.</td></tr>
+</tbody></table>
+{{code:p04_lifecycle.py||print("\n== retain_graph}}
+{{out:p04_lifecycle.py||== retain_graph}}
+<p>The measured 8.5 MiB matches the analytic \(8 \times 2 \times 256 \times 512 \times 4\) bytes \(= 8\) MiB, plus 0.5 MiB for the head and
+the squared output. After backward, 0 bytes are held, yet <code>loss.grad_fn</code> still exists. <strong>Backward destroys the saved tensors,
+not the graph structure.</strong> The Nodes stay alive as long as <code>loss</code> does. They are just unusable, which is why a second backward
+and a <code>_saved_self</code> access both raise the same error.</p>
+
+<h2>retain_graph=True</h2>
+{{code:p04_lifecycle.py|print("\n== retain_graph|print("\n== 8.}}
+{{out:p04_lifecycle.py|== retain_graph|== 8.}}
+<p><code>retain_graph=True</code> sets <code>keep_graph</code> on the GraphTask, so Nodes skip <code>release_variables()</code>. Use it only when
+you will backward through the <em>same</em> recorded graph again:</p>
+<ul>
+<li>Several <code>torch.autograd.grad</code> calls over a shared subgraph, as in the per-loss gradient analysis in Part 5 or the gradient-conflict methods for multi-task learning (PCGrad-style projections).</li>
+<li>Two backward passes whose losses share a trunk but which you cannot sum first (rare; summing and calling backward once is cheaper).</li>
+</ul>
+<p>Do <em>not</em> use it to silence the "backward through the graph a second time" error inside a training loop. That error almost always
+means a tensor from the previous iteration is still connected to this one: a hidden state carried across batches without
+<code>.detach()</code> (truncated BPTT), or a running statistic accumulated without <code>no_grad</code>. <code>retain_graph=True</code> there
+keeps every past iteration's activations alive.</p>
+
+<h2>Reclamation without backward</h2>
+{{code:p04_lifecycle.py|print("\n== 8.|print("\n== Leak: storing}}
+{{out:p04_lifecycle.py|== 8.|== Leak: storing}}
+<p>The graph is freed by ordinary reference counting the moment its last owner disappears. This is also how validation loops <em>without</em>
+<code>no_grad</code> survive: each iteration's graph dies when <code>out</code> is reassigned. They still pay for recording and saving, though,
+and they leak as soon as anything keeps an output.</p>
+
+<h2>What causes graph retention</h2>
+<p>A graph lives exactly as long as some live Python object reaches a tensor whose <code>grad_fn</code> leads into it. The three common
+culprits:</p>
+<h3>1. Containers of graph-connected tensors</h3>
+{{code:p04_lifecycle.py|print("\n== Leak: storing|print("\n== Leak via closure}}
+{{out:p04_lifecycle.py|== Leak: storing|== Leak via closure}}
+<p>Each stored loss pins a complete graph: 5 × 8.1 MiB (the input <code>x</code> is shared, so it is counted once). The classic version is
+<code>total_loss += loss</code> in a logging loop, which also chains every iteration's graph into one ever-growing graph. Correct:
+<code>total_loss += loss.item()</code>, or <code>loss.detach()</code> if you need a tensor (on GPU, <code>.item()</code> forces a host sync,
+so accumulate detached tensors on the device and call <code>.item()</code> once per logging interval).</p>
+<h3>2. Closures and callbacks</h3>
+{{code:p04_lifecycle.py|print("\n== Leak via closure|print("\n== detach}}
+{{out:p04_lifecycle.py|== Leak via closure|== detach}}
+<p>The caller received only a detached tensor, yet 4 MiB of graph stayed alive. The lambda's closure cell held the local
+<code>act</code>, and through it the subgraph. The same thing happens with hooks that capture tensors, <code>functools.partial</code> bound
+to activations, exception tracebacks (a stored <code>sys.exc_info()</code> keeps every frame's locals), and module attributes such as
+<code>self.last_attention = attn</code> (Part 10, mistake 8).</p>
+<div class="warn"><p><span class="tag">This page's own first draft leaked.</span> At module level, a lambda looks up global names at call
+time, so <code>del act</code> removed the only reference and the demo reported 0 MiB. A real closure needs a function scope. When you test for
+leaks, reproduce the structure of the real code, not a simplified version of it.</p></div>
+<h3>3. Reference cycles through hooks</h3>
+<p>Shown in Part 2: a saved-tensor or forward hook that stores the tensor itself can make output → <code>grad_fn</code> → hook object →
+output. Cycles that pass through C++ Nodes are not always visible to Python's cycle collector, so <code>gc.collect()</code> may not save you.
+The rule that prevents it: hooks store <code>.detach()</code>ed tensors or Python scalars, never graph-connected tensors.</p>
+
+<h2>detach, no_grad, inference_mode</h2>
+{{code:p04_lifecycle.py|print("\n== detach|print("\n== create_graph}}
+{{out:p04_lifecycle.py|== detach|== create_graph}}
+<table>
+<thead><tr><th></th><th><code>t.detach()</code></th><th><code>torch.no_grad()</code></th><th><code>torch.inference_mode()</code></th></tr></thead>
+<tbody>
+<tr><td>Scope</td><td>One tensor</td><td>A block of code</td><td>A block of code</td></tr>
+<tr><td>Effect</td><td>New tensor, same storage, no <code>grad_fn</code>, <code>requires_grad=False</code></td><td>Ops record nothing; outputs have <code>requires_grad=False</code></td><td>As no_grad, and outputs are <em>inference tensors</em>: no version counter, no view tracking</td></tr>
+<tr><td>Memory</td><td>No copy (shares storage); the graph behind the original is untouched</td><td>Nothing saved</td><td>Nothing saved, slightly less per-tensor overhead</td></tr>
+<tr><td>Later use in autograd</td><td>Yes (as a constant)</td><td>Yes (as constants)</td><td>No: "Inference tensors cannot be saved for backward". Clone outside the mode first.</td></tr>
+<tr><td>Typical use</td><td>Logging; stop-gradient (target networks, truncated BPTT, the teacher in distillation)</td><td>Evaluation inside training; optimizer-style updates of leaves; EMA weights</td><td>Pure inference serving, KV-cache decoding (Part 8)</td></tr>
+</tbody></table>
+<p><code>model.eval()</code> is unrelated. It switches dropout and batch-norm behaviour and records exactly as much graph as
+<code>train()</code> does. Evaluation code normally needs both <code>eval()</code> and one of the two context managers.</p>
+
+<h2>create_graph=True</h2>
+{{code:p04_lifecycle.py|print("\n== create_graph}}
+{{out:p04_lifecycle.py|== create_graph}}
+<p>With <code>create_graph=True</code>, the backward pass is itself executed with grad mode on, so every VJP records Nodes, and the
+resulting gradients have a <code>grad_fn</code>. That is required for higher-order derivatives: gradient penalties (WGAN-GP, R1),
+Hessian-vector products, MAML's meta-gradient, and physics-informed losses that differentiate the network output with respect to its input.
+It costs roughly a second graph's worth of memory and time. Part 10 shows the failure mode: using it in an ordinary step leaves graph-connected
+<code>.grad</code> tensors on the parameters, which PyTorch warns forms a reference cycle.</p>
+
+<h2>Decision table: retain or release?</h2>
+<table>
+<thead><tr><th>Situation</th><th>Do</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Normal training step</td><td><code>loss.backward()</code>, then drop references</td><td>Saved tensors freed during backward; the graph freed when <code>loss</code> is reassigned.</td></tr>
+<tr><td>Several losses, one optimiser step</td><td>Sum them and call backward once</td><td>One traversal, one release; identical gradients (Part 5).</td></tr>
+<tr><td>Per-loss gradients for analysis</td><td><code>autograd.grad(..., retain_graph=True)</code> for all but the last call</td><td>Shared subgraph must survive between calls.</td></tr>
+<tr><td>Gradient of a gradient</td><td><code>create_graph=True</code> on the inner call</td><td>The inner backward must itself be recorded.</td></tr>
+<tr><td>Recurrent state across batches</td><td><code>h = h.detach()</code> at the batch boundary</td><td>Cuts the graph; without it each batch's graph extends the previous one.</td></tr>
+<tr><td>Evaluation, logging, EMA, metrics</td><td><code>torch.no_grad()</code> / <code>.item()</code> / <code>.detach()</code></td><td>Never create a graph you will not use.</td></tr>
+<tr><td>Serving</td><td><code>torch.inference_mode()</code></td><td>Strictest and cheapest mode.</td></tr>
+</tbody></table>
+<p>Can a graph be reused? Only its <em>saved-tensor-retaining</em> form, via <code>retain_graph=True</code>, and only for the inputs it was
+recorded with. Eager PyTorch has no way to rerun a recorded graph on new data. That is what compiled and exported graphs are for (Part 10).</p>

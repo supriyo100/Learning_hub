@@ -1,0 +1,8 @@
+== eager fp32 vs autocast bf16 ==
+eager fp32                   saved=  10.000 MiB  nodes={'AccumulateGrad': 6, 'AddmmBackward0': 3, 'TBackward0': 3, 'GeluBackward0': 2, 'SumBackward0': 1}
+autocast bf16                saved=   7.002 MiB  nodes={'ToCopyBackward0': 7, 'AccumulateGrad': 6, 'AddmmBackward0': 3, 'TBackward0': 3, 'GeluBackward0': 2, 'SumBackward0': 1}
+output dtype under autocast: torch.bfloat16 | params stay torch.float32
+
+== torch.compile (aot_eager backend: AOTAutograd without codegen) ==
+compiled                     saved=  10.000 MiB  nodes={'AccumulateGrad': 6, 'SumBackward0': 1, 'CompiledFunctionBackward': 1}
+one opaque backward Node replaces the per-op graph; grads still land in .grad: True

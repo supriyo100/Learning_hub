@@ -1,0 +1,147 @@
+flowchart TB
+  R(["loss"]):::root
+  R -.grad=1.-> n0
+  n0["MeanBackward0"]:::op
+  n1["LogsumexpBackward0"]:::op
+  n2["AddmmBackward0"]:::op
+  n3["AccumulateGrad<br/>out.bias (3,)"]:::leaf
+  n4["MeanBackward1"]:::op
+  n5["TBackward0"]:::op
+  n6["AddBackward0"]:::op
+  n7["AccumulateGrad<br/>out.weight (3, 32)"]:::leaf
+  n8["AddBackward0"]:::op
+  n9["UnsafeViewBackward0"]:::op
+  n10["ReluBackward0"]:::op
+  n11["TransposeBackward0"]:::op
+  n12["AddmmBackward0"]:::op
+  n13["UnsafeViewBackward0"]:::op
+  n14["ViewBackward0"]:::op
+  n15["AccumulateGrad<br/>block.ffn.net.2.bias (32,)"]:::leaf
+  n16["ViewBackward0"]:::op
+  n17["TBackward0"]:::op
+  n18["AddmmBackward0"]:::op
+  n19["AddmmBackward0"]:::op
+  n20["GeluBackward0"]:::op
+  n21["AccumulateGrad<br/>block.ffn.net.2.weight (32, 128)"]:::leaf
+  n22["AccumulateGrad<br/>proj.bias (32,)"]:::leaf
+  n23["TBackward0"]:::op
+  n24["AccumulateGrad<br/>block.attn.out_proj.bias (32,)"]:::leaf
+  n25["ViewBackward0"]:::op
+  n26["TBackward0"]:::op
+  n27["UnsafeViewBackward0"]:::op
+  n28["AccumulateGrad<br/>proj.weight (32, 16)"]:::leaf
+  n29["PermuteBackward0"]:::op
+  n30["AccumulateGrad<br/>block.attn.out_proj.weight (32, 32)"]:::leaf
+  n31["AddmmBackward0"]:::op
+  n32["ScaledDotProductFlashAttentionForCpuBackward0"]:::op
+  n33["AccumulateGrad<br/>block.ffn.net.0.bias (128,)"]:::leaf
+  n34["ViewBackward0"]:::op
+  n35["TBackward0"]:::op
+  n36["ViewBackward0"]:::op
+  n37["ViewBackward0"]:::op
+  n38["ViewBackward0"]:::op
+  n39["NativeLayerNormBackward0"]:::op
+  n40["AccumulateGrad<br/>block.ffn.net.0.weight (128, 32)"]:::leaf
+  n41["TransposeBackward0"]:::op
+  n42["TransposeBackward0"]:::op
+  n43["TransposeBackward0"]:::op
+  n44["AccumulateGrad<br/>block.ln2.weight (32,)"]:::leaf
+  n45["AccumulateGrad<br/>block.ln2.bias (32,)"]:::leaf
+  n46["ViewBackward0"]:::op
+  n47["ViewBackward0"]:::op
+  n48["ViewBackward0"]:::op
+  n49["SelectBackward0"]:::op
+  n50["SelectBackward0"]:::op
+  n51["SelectBackward0"]:::op
+  n52["CloneBackward0"]:::op
+  n53["SqueezeBackward1"]:::op
+  n54["TransposeBackward0"]:::op
+  n55["UnsqueezeBackward0"]:::op
+  n56["ViewBackward0"]:::op
+  n57["AddBackward0"]:::op
+  n58["UnsafeViewBackward0"]:::op
+  n59["AccumulateGrad<br/>block.attn.in_proj_bias (96,)"]:::leaf
+  n60["MmBackward0"]:::op
+  n61["UnsafeViewBackward0"]:::op
+  n62["TBackward0"]:::op
+  n63["CloneBackward0"]:::op
+  n64["AccumulateGrad<br/>block.attn.in_proj_weight (96, 32)"]:::leaf
+  n65["TransposeBackward0"]:::op
+  n66["NativeLayerNormBackward0"]:::op
+  n67["AccumulateGrad<br/>block.ln1.weight (32,)"]:::leaf
+  n68["AccumulateGrad<br/>block.ln1.bias (32,)"]:::leaf
+  n0 --> n1
+  n1 --> n2
+  n2 --> n3
+  n2 --> n4
+  n2 --> n5
+  n4 --> n6
+  n5 --> n7
+  n6 --> n8
+  n6 --> n9
+  n8 --> n10
+  n8 --> n11
+  n9 --> n12
+  n10 --> n13
+  n11 --> n14
+  n12 --> n15
+  n12 --> n16
+  n12 --> n17
+  n13 --> n18
+  n14 --> n19
+  n16 --> n20
+  n17 --> n21
+  n18 --> n22
+  n18 --> n23
+  n19 --> n24
+  n19 --> n25
+  n19 --> n26
+  n20 --> n27
+  n23 --> n28
+  n25 --> n29
+  n26 --> n30
+  n27 --> n31
+  n29 --> n32
+  n31 --> n33
+  n31 --> n34
+  n31 --> n35
+  n32 --> n36
+  n32 --> n37
+  n32 --> n38
+  n34 --> n39
+  n35 --> n40
+  n36 --> n41
+  n37 --> n42
+  n38 --> n43
+  n39 --> n8
+  n39 --> n44
+  n39 --> n45
+  n41 --> n46
+  n42 --> n47
+  n43 --> n48
+  n46 --> n49
+  n47 --> n50
+  n48 --> n51
+  n49 --> n52
+  n50 --> n52
+  n51 --> n52
+  n52 --> n53
+  n53 --> n54
+  n54 --> n55
+  n55 --> n56
+  n56 --> n57
+  n57 --> n58
+  n57 --> n59
+  n58 --> n60
+  n60 --> n61
+  n60 --> n62
+  n61 --> n63
+  n62 --> n64
+  n63 --> n65
+  n65 --> n66
+  n66 --> n10
+  n66 --> n67
+  n66 --> n68
+  classDef root fill:#fff,stroke:#DE3412,stroke-width:2px;
+  classDef op fill:#fff5f2,stroke:#DE3412,color:#222832;
+  classDef leaf fill:#eef2f7,stroke:#48566B,color:#222832;

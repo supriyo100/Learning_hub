@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dynamic graph construction | Autograd, inside out</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+</head><body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><a class="brand" href="index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="3" fill="#48566B"/><circle cx="19" cy="5" r="3" fill="#222832"/><circle cx="19" cy="19" r="3" fill="#DE3412"/><path d="M7.5 10.5 16.5 6M7.5 13.5 16.5 18" stroke="#222832" stroke-width="1.6"/></svg>Autograd, inside out</a>
+<span class="version">PyTorch 2.15</span>
+<nav aria-label="Site"><a href="index.html">Course map</a><a href="11-lab.html">Laboratory</a><a href="code/">Code</a>
+<a href="https://docs.pytorch.org/docs/2.15/notes/autograd.html">Autograd notes</a></nav></header>
+<div class="shell">
+<aside class="sidebar" aria-label="Parts"><h2>Parts</h2><ol><li><a href="01-fundamentals.html">1. Graph fundamentals</a></li><li><a href="02-pytorch-internals.html">2. PyTorch internals</a></li><li><a href="03-dynamic-graphs.html" aria-current="page">3. Dynamic graphs</a></li><li><a href="04-lifecycle-memory.html">4. Lifecycle and memory</a></li><li><a href="05-architecture-analysis.html">5. Analysing an architecture</a></li><li><a href="06-visualization.html">6. Visualising graphs</a></li><li><a href="07-experiments.html">7. Graphs in experiments</a></li><li><a href="08-transformers.html">8. Transformers</a></li><li><a href="09-observability.html">9. Observability</a></li><li><a href="10-production.html">10. Production performance</a></li><li><a href="11-lab.html">11. Laboratory</a></li><li><a href="12-synthesis.html">12. Synthesis</a></li></ol></aside>
+<main id="content"><article class="prose">
+<div class="crumb">Part 3 of 12</div>
+<h1>Dynamic graph construction</h1>
+<p class="lede">In eager PyTorch the graph is a by-product of running Python. Whatever executed is recorded, and only that. A branch
+that was not taken leaves no trace, and a loop that ran six times leaves six copies of its body. This is the define-by-run model, and it
+decides what your gradients mean when control flow depends on data.</p>
+
+<h2 id="the-mechanism">The mechanism</h2>
+<p>Every differentiable ATen operator is dispatched through the <code>Autograd</code> dispatch key. Its generated kernel (in
+<code>torch/csrc/autograd/generated/VariableType_*.cpp</code>) does three things when any input requires grad and grad mode is on: it
+creates the backward Node, saves what the derivative formula needs, and sets the output's <code>grad_fn</code> before calling the actual
+computation. Python's <code>if</code>, <code>for</code> and <code>while</code> are never seen by autograd. Only the tensor ops they cause
+to run are recorded. The autograd notes put it directly: "the graph is recreated from scratch at every iteration, and this is exactly what
+allows for using arbitrary Python control flow statements".</p>
+
+<h2 id="a-data-dependent-branch">A data-dependent branch</h2>
+<pre><code class="language-python">def forward(self, x):
+    if x.mean() > 0:            # a Python bool: tensor.__bool__ synchronises and leaves the graph
+        x = self.layer1(x)
+    else:
+        x = self.layer2(x)
+    x = self.activation(x)
+    return self.output(x)</code></pre>
+<p>The condition <code>x.mean() &gt; 0</code> is a comparison producing a boolean tensor, which cannot require grad. Converting it with
+<code>bool()</code> ends its involvement with autograd. The condition therefore contributes no gradient: \(\partial L/\partial x\) is computed
+<em>as if the chosen branch were the only code</em>. The function is piecewise-defined, and autograd differentiates the active piece. At the
+boundary <code>mean(x) = 0</code> the true function is discontinuous, and no gradient reports that.</p>
+<div class="codehead"><span>p03_dynamic.py</span><a href="code/p03_dynamic.py">view file</a></div><pre><code class="language-python">&quot;&quot;&quot;Part 3 - define-by-run: the graph is whatever Python actually executed.&quot;&quot;&quot;
+import torch
+import torch.nn as nn
+from graph_utils import count_nodes, print_tree, to_mermaid
+
+torch.manual_seed(0)
+
+
+class Network(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.layer1 = nn.Linear(8, 8)
+        self.layer2 = nn.Sequential(nn.Linear(8, 16), nn.Tanh(), nn.Linear(16, 8))
+        self.activation = nn.GELU()
+        self.output = nn.Linear(8, 1)
+
+    def forward(self, x):
+        if x.mean() &gt; 0:            # Python bool -&gt; data-dependent control flow
+            x = self.layer1(x)
+        else:
+            x = self.layer2(x)
+        x = self.activation(x)
+        return self.output(x)
+
+
+net = Network()
+x_pos = torch.randn(4, 8).abs()      # mean &gt; 0
+x_neg = -torch.randn(4, 8).abs()     # mean &lt; 0
+for tag, xin in [(&quot;POSITIVE input&quot;, x_pos), (&quot;NEGATIVE input&quot;, x_neg)]:
+    out = net(xin).sum()
+    print(f&quot;== {tag}: node counts {count_nodes(out)}&quot;)
+    print_tree(out, net, show_saved=False)
+    net.zero_grad()
+    out.backward()
+    touched = [n for n, p in net.named_parameters() if p.grad is not None]
+    print(&quot;   params that received .grad:&quot;, touched, &quot;\n&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p03_dynamic.py, PyTorch 2.15.0 (CPU)</summary><pre>== POSITIVE input: node counts {&#x27;AccumulateGrad&#x27;: 4, &#x27;AddmmBackward0&#x27;: 2, &#x27;TBackward0&#x27;: 2, &#x27;SumBackward0&#x27;: 1, &#x27;GeluBackward0&#x27;: 1}
+SumBackward0
+  ↳ AddmmBackward0
+    ↳ AccumulateGrad  -&gt; output.bias (1,)
+    ↳ GeluBackward0
+      ↳ AddmmBackward0
+        ↳ AccumulateGrad  -&gt; layer1.bias (8,)
+        ↳ TBackward0
+          ↳ AccumulateGrad  -&gt; layer1.weight (8, 8)
+    ↳ TBackward0
+      ↳ AccumulateGrad  -&gt; output.weight (1, 8)
+   params that received .grad: [&#x27;layer1.weight&#x27;, &#x27;layer1.bias&#x27;, &#x27;output.weight&#x27;, &#x27;output.bias&#x27;] 
+
+== NEGATIVE input: node counts {&#x27;AccumulateGrad&#x27;: 6, &#x27;AddmmBackward0&#x27;: 3, &#x27;TBackward0&#x27;: 3, &#x27;SumBackward0&#x27;: 1, &#x27;GeluBackward0&#x27;: 1, &#x27;TanhBackward0&#x27;: 1}
+SumBackward0
+  ↳ AddmmBackward0
+    ↳ AccumulateGrad  -&gt; output.bias (1,)
+    ↳ GeluBackward0
+      ↳ AddmmBackward0
+        ↳ AccumulateGrad  -&gt; layer2.2.bias (8,)
+        ↳ TanhBackward0
+          ↳ AddmmBackward0
+            ↳ AccumulateGrad  -&gt; layer2.0.bias (16,)
+            ↳ TBackward0
+              ↳ AccumulateGrad  -&gt; layer2.0.weight (16, 8)
+        ↳ TBackward0
+          ↳ AccumulateGrad  -&gt; layer2.2.weight (8, 16)
+    ↳ TBackward0
+      ↳ AccumulateGrad  -&gt; output.weight (1, 8)
+   params that received .grad: [&#x27;layer2.0.weight&#x27;, &#x27;layer2.0.bias&#x27;, &#x27;layer2.2.weight&#x27;, &#x27;layer2.2.bias&#x27;, &#x27;output.weight&#x27;, &#x27;output.bias&#x27;]</pre></details>
+<p>The two recorded graphs, generated by <code>graph_utils.to_mermaid</code> from the live <code>grad_fn</code> chains:</p>
+<h3 id="positive-input-layer1-branch">Positive input: layer1 branch</h3>
+<pre class="mermaid">flowchart TB
+  R([&quot;out.sum()&quot;]):::root
+  R -.grad=1.-&gt; n0
+  n0[&quot;SumBackward0&quot;]:::op
+  n1[&quot;AddmmBackward0&quot;]:::op
+  n2[&quot;AccumulateGrad&lt;br/&gt;output.bias (1,)&quot;]:::leaf
+  n3[&quot;GeluBackward0&quot;]:::op
+  n4[&quot;TBackward0&quot;]:::op
+  n5[&quot;AddmmBackward0&quot;]:::op
+  n6[&quot;AccumulateGrad&lt;br/&gt;output.weight (1, 8)&quot;]:::leaf
+  n7[&quot;AccumulateGrad&lt;br/&gt;layer1.bias (8,)&quot;]:::leaf
+  n8[&quot;TBackward0&quot;]:::op
+  n9[&quot;AccumulateGrad&lt;br/&gt;layer1.weight (8, 8)&quot;]:::leaf
+  n0 --&gt; n1
+  n1 --&gt; n2
+  n1 --&gt; n3
+  n1 --&gt; n4
+  n3 --&gt; n5
+  n4 --&gt; n6
+  n5 --&gt; n7
+  n5 --&gt; n8
+  n8 --&gt; n9
+  classDef root fill:#fff,stroke:#DE3412,stroke-width:2px;
+  classDef op fill:#fff5f2,stroke:#DE3412,color:#222832;
+  classDef leaf fill:#eef2f7,stroke:#48566B,color:#222832;</pre>
+<h3 id="negative-input-layer2-branch">Negative input: layer2 branch</h3>
+<pre class="mermaid">flowchart TB
+  R([&quot;out.sum()&quot;]):::root
+  R -.grad=1.-&gt; n0
+  n0[&quot;SumBackward0&quot;]:::op
+  n1[&quot;AddmmBackward0&quot;]:::op
+  n2[&quot;AccumulateGrad&lt;br/&gt;output.bias (1,)&quot;]:::leaf
+  n3[&quot;GeluBackward0&quot;]:::op
+  n4[&quot;TBackward0&quot;]:::op
+  n5[&quot;AddmmBackward0&quot;]:::op
+  n6[&quot;AccumulateGrad&lt;br/&gt;output.weight (1, 8)&quot;]:::leaf
+  n7[&quot;AccumulateGrad&lt;br/&gt;layer2.2.bias (8,)&quot;]:::leaf
+  n8[&quot;TanhBackward0&quot;]:::op
+  n9[&quot;TBackward0&quot;]:::op
+  n10[&quot;AddmmBackward0&quot;]:::op
+  n11[&quot;AccumulateGrad&lt;br/&gt;layer2.2.weight (8, 16)&quot;]:::leaf
+  n12[&quot;AccumulateGrad&lt;br/&gt;layer2.0.bias (16,)&quot;]:::leaf
+  n13[&quot;TBackward0&quot;]:::op
+  n14[&quot;AccumulateGrad&lt;br/&gt;layer2.0.weight (16, 8)&quot;]:::leaf
+  n0 --&gt; n1
+  n1 --&gt; n2
+  n1 --&gt; n3
+  n1 --&gt; n4
+  n3 --&gt; n5
+  n4 --&gt; n6
+  n5 --&gt; n7
+  n5 --&gt; n8
+  n5 --&gt; n9
+  n8 --&gt; n10
+  n9 --&gt; n11
+  n10 --&gt; n12
+  n10 --&gt; n13
+  n13 --&gt; n14
+  classDef root fill:#fff,stroke:#DE3412,stroke-width:2px;
+  classDef op fill:#fff5f2,stroke:#DE3412,color:#222832;
+  classDef leaf fill:#eef2f7,stroke:#48566B,color:#222832;</pre>
+<p>Answers to the four questions this experiment poses:</p>
+<ol>
+<li><strong>How does the graph change?</strong> Its topology is different: 10 Nodes with one <code>AddmmBackward0</code> in the hidden
+part, against 15 Nodes with three <code>AddmmBackward0</code> (two in layer2, plus the output) and a <code>TanhBackward0</code>.</li>
+<li><strong>Are both branches recorded?</strong> No. Parameters of the untaken branch get no edge, and their <code>.grad</code> stays
+<code>None</code>, not zero. An optimizer skips parameters whose <code>.grad is None</code>, but weight decay in some implementations and
+DDP's gradient bucketing both care (Part 10: <code>find_unused_parameters</code>).</li>
+<li><strong>How does Python control flow affect construction?</strong> It selects which ops run. The graph is a trace of that run, so the
+gradient is valid only locally, for inputs that would take the same path.</li>
+<li><strong>Is that a problem?</strong> For training, no, because the trace is exactly what was computed. For export and compilation, yes.
+<code>torch.fx.symbolic_trace</code> raises on <code>if x.mean() &gt; 0</code> (it cannot know the value), and <code>torch.compile</code>
+records a guard and a graph break there (Part 10).</li>
+</ol>
+
+<h2 id="loops-and-variable-length-sequences">Loops and variable-length sequences</h2>
+<p>A loop body that runs \(T\) times records \(T\) copies of its Nodes, all pointing at the <em>same</em> <code>AccumulateGrad</code> for the
+shared weights. This is backpropagation through time: the parameter gradient is the sum over time steps, collected by the accumulation rule
+from Part 2.</p>
+$$\frac{\partial L}{\partial W} = \sum_{t=1}^{T} \frac{\partial L}{\partial h_t}\,\frac{\partial^{+} h_t}{\partial W}$$
+<p>Here \(\partial^{+}\) is the immediate partial at step \(t\). Graph size, saved activations and backward time are all \(O(T)\).</p>
+<div class="codehead"><span>p03_dynamic.py</span><a href="code/p03_dynamic.py">view file</a></div><pre><code class="language-python">print(&quot;== Loops unroll into the graph: a tiny RNN over variable-length sequences ==&quot;)
+cell = nn.RNNCell(4, 4)
+for T in (1, 3, 6):
+    h = torch.zeros(1, 4)
+    for t in range(T):               # each iteration appends new nodes
+        h = cell(torch.randn(1, 4), h)
+    loss = h.sum()
+    print(f&quot;T={T}: {sum(count_nodes(loss).values()):3d} backward nodes  {count_nodes(loss)}&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p03_dynamic.py, PyTorch 2.15.0 (CPU)</summary><pre>== Loops unroll into the graph: a tiny RNN over variable-length sequences ==
+T=1:  11 backward nodes  {&#x27;AccumulateGrad&#x27;: 4, &#x27;AddmmBackward0&#x27;: 2, &#x27;TBackward0&#x27;: 2, &#x27;SumBackward0&#x27;: 1, &#x27;TanhBackward0&#x27;: 1, &#x27;AddBackward0&#x27;: 1}
+T=3:  23 backward nodes  {&#x27;AddmmBackward0&#x27;: 6, &#x27;TBackward0&#x27;: 6, &#x27;AccumulateGrad&#x27;: 4, &#x27;TanhBackward0&#x27;: 3, &#x27;AddBackward0&#x27;: 3, &#x27;SumBackward0&#x27;: 1}
+T=6:  41 backward nodes  {&#x27;AddmmBackward0&#x27;: 12, &#x27;TBackward0&#x27;: 12, &#x27;TanhBackward0&#x27;: 6, &#x27;AddBackward0&#x27;: 6, &#x27;AccumulateGrad&#x27;: 4, &#x27;SumBackward0&#x27;: 1}</pre></details>
+<p>Node count grows as \(5 + 6T\): six Nodes per step (two <code>AddmmBackward0</code>, two <code>TBackward0</code>, one add, one tanh) plus
+a fixed four AccumulateGrad and one sum. With variable-length batches, each forward call builds a differently sized graph. That costs
+nothing extra in eager mode, but each distinct length is a new shape for <code>torch.compile</code>, so pad or bucket lengths and mark the
+dimension dynamic (<code>torch._dynamo.mark_dynamic</code>) to avoid recompiling (Part 10).</p>
+<pre class="mermaid">flowchart LR
+  h0["h0"] --> c1["cell(x1, h0)"] --> c2["cell(x2, h1)"] --> c3["… cell(xT, hT-1)"] --> L["loss(hT)"]
+  W[("W_ih, W_hh<br/>one AccumulateGrad each")] -.-> c1
+  W -.-> c2
+  W -.-> c3
+</pre>
+
+<h2 id="custom-functions-in-autograd">Custom functions in autograd</h2>
+<p><code>torch.autograd.Function</code> lets you define one graph Node by hand: a forward that runs with grad recording disabled, and a
+backward that receives \(\bar y\) and returns one gradient per forward input (<code>None</code> for non-tensor or non-differentiable inputs).
+Use it when the derivative formula is cheaper or more stable than what autograd would record (for example a fused op or a log-sum-exp
+trick), when you want a deliberately different gradient (straight-through estimators, gradient reversal), or when wrapping a non-PyTorch
+kernel. <code>ctx.save_for_backward</code> creates <code>SavedVariable</code>s with the same version checks as built-ins. Always validate the
+backward with <code>torch.autograd.gradcheck</code> in float64, which compares it with finite differences.</p>
+$$f(x) = \tfrac12\big(x + \sqrt{x^2 + b}\big), \qquad f'(x) = \tfrac12\Big(1 + \frac{x}{\sqrt{x^2+b}}\Big)$$
+<div class="codehead"><span>p03_dynamic.py</span><a href="code/p03_dynamic.py">view file</a></div><pre><code class="language-python">print(&quot;\n== Custom autograd.Function participates like a built-in op ==&quot;)
+class SquarePlus(torch.autograd.Function):
+    &quot;&quot;&quot;f(x) = (x + sqrt(x^2 + b)) / 2, a smooth ReLU. Backward written by hand.&quot;&quot;&quot;
+
+    @staticmethod
+    def forward(ctx, x, b=4.0):
+        r = torch.sqrt(x * x + b)
+        ctx.save_for_backward(x, r)        # becomes the node&#x27;s saved tensors
+        return (x + r) / 2
+
+    @staticmethod
+    def backward(ctx, g):
+        x, r = ctx.saved_tensors
+        return g * 0.5 * (1 + x / r), None  # one grad per forward input (None for b)
+
+
+xs = torch.randn(5, dtype=torch.float64, requires_grad=True)
+ys = SquarePlus.apply(xs)
+print(&quot;grad_fn:&quot;, type(ys.grad_fn).__name__, &quot;| next:&quot;, [type(n).__name__ for n, _ in ys.grad_fn.next_functions if n])
+print(&quot;gradcheck (finite differences vs our backward):&quot;, torch.autograd.gradcheck(SquarePlus.apply, (xs,)))</code></pre>
+<details class="output" open><summary>Captured output of p03_dynamic.py, PyTorch 2.15.0 (CPU)</summary><pre>== Custom autograd.Function participates like a built-in op ==
+grad_fn: SquarePlusBackward | next: [&#x27;AccumulateGrad&#x27;]
+gradcheck (finite differences vs our backward): True</pre></details>
+<div class="note"><p><span class="tag">2.x note.</span> For <code>torch.compile</code> and <code>torch.func</code> transforms, define
+<code>setup_context</code> separately from <code>forward</code> (the "functorch-compatible" signature), or register the op with
+<code>torch.library.custom_op</code> plus <code>register_autograd</code>. The <a href="https://docs.pytorch.org/docs/2.15/notes/extending.html">Extending PyTorch</a>
+notes cover both.</p></div>
+<nav class="pager" aria-label="Pager"><a href="02-pytorch-internals.html"><small>Previous</small>2. PyTorch internals</a><a href="04-lifecycle-memory.html"><small>Next</small>4. Lifecycle and memory</a></nav>
+<footer class="site">Built from verified scripts in <a href="code/">code/</a> (PyTorch 2.15.0 (CPU)). Visual style follows the PyTorch
+documentation theme for familiarity; this is a personal study guide, not an official PyTorch page.</footer>
+</article></main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#the-mechanism">The mechanism</a></li><li><a href="#a-data-dependent-branch">A data-dependent branch</a></li><li><a href="#loops-and-variable-length-sequences">Loops and variable-length sequences</a></li><li><a href="#custom-functions-in-autograd">Custom functions in autograd</a></li></ul></nav>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/languages/python.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],ignoredTags:['pre','code','script']})"></script>
+<script>hljs.highlightAll();</script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({startOnLoad: true, securityLevel: "strict", theme: "base",
+  themeVariables: {fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif", fontSize: "14px",
+  primaryColor: "#FFF5F2", primaryBorderColor: "#DE3412", primaryTextColor: "#222832", lineColor: "#222832",
+  secondaryColor: "#EEF2F7", tertiaryColor: "#FFFFFF"}});
+</script>
+<script>
+const links=[...document.querySelectorAll('.toc a')];const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.classList.toggle('active',l.getAttribute('href')==='#'+e.target.id));}});},{rootMargin:'-80px 0px -70% 0px'});
+document.querySelectorAll('h2[id]').forEach(h=>io.observe(h));
+</script>
+</body></html>

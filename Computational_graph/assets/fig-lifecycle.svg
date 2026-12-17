@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">Saved-activation memory over one training iteration and across leaking iterations</title>
+  <desc id="d">Left: in one iteration of an 8-block MLP, saved activations grow about 1 MiB per block to 8.5 MiB during forward, then fall to zero during backward while parameter gradients appear. With retain_graph=True they stay at 8.5 MiB. Right: storing five loss tensors without backward holds 40.5 MiB. Values measured by p04_lifecycle.py.</desc>
+  <rect width="900" height="470" fill="#fff"/>
+  <g font-size="13" fill="#222832">
+    <text x="24" y="30" font-weight="700" font-size="15">(a) One iteration: live saved activations (measured, MiB)</text>
+    <text x="500" y="30" font-weight="700" font-size="15">(b) Leak: loss tensors kept in a list</text>
+  </g>
+  <!-- axes a -->
+  <g stroke="#D1D5DA" stroke-width="1">
+    <line x1="60" y1="70" x2="460" y2="70"/><line x1="60" y1="150" x2="460" y2="150"/><line x1="60" y1="230" x2="460" y2="230"/>
+  </g>
+  <line x1="60" y1="310" x2="460" y2="310" stroke="#222832"/>
+  <line x1="60" y1="60" x2="60" y2="310" stroke="#222832"/>
+  <g font-size="11" fill="#48566B" text-anchor="end">
+    <text x="54" y="314">0</text><text x="54" y="234">3</text><text x="54" y="154">6</text><text x="54" y="74">9</text>
+  </g>
+  <!-- phases -->
+  <rect x="60" y="60" width="180" height="250" fill="#f5f7fa"/>
+  <rect x="270" y="60" width="150" height="250" fill="#fff5f2"/>
+  <g font-size="12" fill="#48566B" text-anchor="middle">
+    <text x="150" y="330">forward (8 blocks)</text><text x="255" y="330">loss</text><text x="345" y="330">backward</text><text x="440" y="330">step</text>
+  </g>
+  <!-- normal curve: 0 ->8.5 stepwise in forward, flat, down in backward -->
+  <path d="M60 310 L82 283 L105 257 L127 230 L150 203 L172 177 L195 150 L217 123 L240 97 L270 83 L270 83 L289 110 L308 137 L327 163 L345 190 L364 217 L383 243 L402 270 L420 310 L460 310" fill="none" stroke="#222832" stroke-width="2.4"/>
+  <!-- retain graph -->
+  <path d="M270 83 L460 83" fill="none" stroke="#DE3412" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="300" y="76" font-size="12" fill="#DE3412" font-weight="700">retain_graph=True: stays at 8.5</text>
+  <text x="76" y="104" font-size="12" fill="#222832">+1 MiB per block:</text>
+  <text x="76" y="120" font-size="12" fill="#222832">Linear input + GELU input</text>
+  <text x="76" y="136" font-size="12" fill="#222832">(256 × 512 × 4 B each)</text>
+  <text x="250" y="66" font-size="12" fill="#222832" font-weight="700">8.5</text>
+
+  <!-- panel b axes -->
+  <g stroke="#D1D5DA"><line x1="540" y1="110" x2="876" y2="110"/><line x1="540" y1="210" x2="876" y2="210"/></g>
+  <line x1="540" y1="310" x2="876" y2="310" stroke="#222832"/>
+  <line x1="540" y1="60" x2="540" y2="310" stroke="#222832"/>
+  <g font-size="11" fill="#48566B" text-anchor="end"><text x="534" y="314">0</text><text x="534" y="214">20</text><text x="534" y="114">40</text></g>
+  <path d="M540 310 L560 310 L560 268 L620 268 L620 227 L680 227 L680 187 L740 187 L740 146 L800 146 L800 108 L860 108" fill="none" stroke="#DE3412" stroke-width="2.4"/>
+  <path d="M560 268 L860 268" fill="none" stroke="#222832" stroke-width="2"/>
+  <g font-size="12" fill="#48566B" text-anchor="middle">
+    <text x="590" y="330">iter 1</text><text x="650" y="330">2</text><text x="710" y="330">3</text><text x="770" y="330">4</text><text x="830" y="330">5</text>
+  </g>
+  <text x="560" y="96" font-size="12" fill="#DE3412" font-weight="700">history.append(loss): 40.5 MiB</text>
+  <text x="640" y="290" font-size="12" fill="#222832" font-weight="700">history.append(loss.item()): 8.5 MiB</text>
+
+  <g font-size="12" fill="#48566B">
+    <text x="24" y="380">Backward frees each node's saved tensors as soon as that node has run, so memory falls while gradients are produced.</text>
+    <text x="24" y="398">The Node objects themselves survive while `loss` is referenced; only their SavedVariables are released.</text>
+    <text x="24" y="416">With no backward at all, the graph is freed by reference counting when the last tensor that reaches it (here `loss`) dies.</text>
+    <text x="24" y="434">A list of loss tensors keeps one whole graph alive per entry: memory grows linearly with iterations until OOM.</text>
+    <text x="24" y="452">Not plotted: the .grad buffers (32 MiB here, equal to the parameters) appear during the first backward and persist across iterations.</text>
+  </g>
+</svg>

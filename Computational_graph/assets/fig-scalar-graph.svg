@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">Computational graph of y = 3x^2 + 2x + 5 at x = 2</title>
+  <desc id="d">Top: forward graph with intermediate values. Bottom: the backward graph PyTorch builds, with the gradient carried on every edge. Two paths reach x and AccumulateGrad sums 12 + 2 = 14.</desc>
+  <defs>
+    <marker id="af" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#222832"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#DE3412"/></marker>
+  </defs>
+  <rect width="900" height="600" fill="#fff"/>
+
+  <!-- ===== Forward panel ===== -->
+  <text x="24" y="32" font-size="15" font-weight="700" fill="#222832">Forward: values flow left to right, every op is recorded</text>
+  <g stroke="#222832" stroke-width="1.6" fill="none" marker-end="url(#af)">
+    <path d="M96 140 L170 92"/>
+    <path d="M96 160 L255 222"/>
+    <path d="M290 80 L340 80"/>
+    <path d="M460 88 L500 140"/>
+    <path d="M375 222 L500 162"/>
+    <path d="M620 150 L640 150"/>
+    <path d="M760 150 L794 150"/>
+  </g>
+  <g font-size="14" fill="#222832" text-anchor="middle">
+    <circle cx="70" cy="150" r="26" fill="#eef2f7" stroke="#48566B" stroke-width="1.6"/>
+    <text x="70" y="146" font-weight="700">x</text><text x="70" y="163" font-size="12">2</text>
+
+    <rect x="170" y="53" width="120" height="54" rx="4" fill="#fff" stroke="#222832" stroke-width="1.4"/>
+    <text x="230" y="76" font-weight="600">a = x²</text><text x="230" y="95" font-size="12">4</text>
+    <rect x="340" y="53" width="120" height="54" rx="4" fill="#fff" stroke="#222832" stroke-width="1.4"/>
+    <text x="400" y="76" font-weight="600">b = 3a</text><text x="400" y="95" font-size="12">12</text>
+    <rect x="255" y="195" width="120" height="54" rx="4" fill="#fff" stroke="#222832" stroke-width="1.4"/>
+    <text x="315" y="218" font-weight="600">c = 2x</text><text x="315" y="237" font-size="12">4</text>
+    <rect x="500" y="123" width="120" height="54" rx="4" fill="#fff" stroke="#222832" stroke-width="1.4"/>
+    <text x="560" y="146" font-weight="600">d = b + c</text><text x="560" y="165" font-size="12">16</text>
+    <rect x="640" y="123" width="120" height="54" rx="4" fill="#fff" stroke="#222832" stroke-width="1.4"/>
+    <text x="700" y="146" font-weight="600">y = d + 5</text><text x="700" y="165" font-size="12">21</text>
+    <circle cx="820" cy="150" r="26" fill="#fff" stroke="#222832" stroke-width="2"/>
+    <text x="820" y="146" font-weight="700">y</text><text x="820" y="163" font-size="12">21</text>
+  </g>
+
+  <line x1="24" y1="292" x2="876" y2="292" stroke="#D1D5DA"/>
+
+  <!-- ===== Backward panel ===== -->
+  <text x="24" y="326" font-size="15" font-weight="700" fill="#DE3412">Backward: y.grad_fn → … → AccumulateGrad, gradients flow right to left</text>
+  <g stroke="#DE3412" stroke-width="1.8" fill="none" marker-end="url(#ab)">
+    <path d="M794 450 L765 450"/>
+    <path d="M635 450 L612 450"/>
+    <path d="M520 423 L472 398"/>
+    <path d="M490 470 L382 518"/>
+    <path d="M340 380 L295 380"/>
+    <path d="M165 386 L102 436"/>
+    <path d="M250 524 L102 462"/>
+  </g>
+  <g font-size="13" fill="#DE3412" font-weight="700" text-anchor="middle">
+    <text x="780" y="440">1</text><text x="624" y="440">1</text>
+    <text x="508" y="400">1</text>
+    <text x="446" y="508">1</text>
+    <text x="318" y="372">3</text>
+    <text x="124" y="398">3·2x = 12</text>
+    <text x="164" y="512">2</text>
+  </g>
+  <g font-size="13" fill="#222832" text-anchor="middle">
+    <circle cx="820" cy="450" r="26" fill="#fff" stroke="#DE3412" stroke-width="2"/>
+    <text x="820" y="446" font-weight="700">∂y/∂y</text><text x="820" y="463" font-size="12">= 1</text>
+
+    <rect x="635" y="423" width="130" height="54" rx="4" fill="#fff5f2" stroke="#DE3412" stroke-width="1.4"/>
+    <text x="700" y="446" font-weight="600">AddBackward0</text><text x="700" y="465" font-size="11" fill="#48566B">∂/∂d = 1</text>
+    <rect x="480" y="423" width="130" height="54" rx="4" fill="#fff5f2" stroke="#DE3412" stroke-width="1.4"/>
+    <text x="545" y="446" font-weight="600">AddBackward0</text><text x="545" y="465" font-size="11" fill="#48566B">∂/∂b = ∂/∂c = 1</text>
+    <rect x="340" y="353" width="130" height="54" rx="4" fill="#fff5f2" stroke="#DE3412" stroke-width="1.4"/>
+    <text x="405" y="376" font-weight="600">MulBackward0</text><text x="405" y="395" font-size="11" fill="#48566B">∂(3a)/∂a = 3</text>
+    <rect x="165" y="353" width="130" height="54" rx="4" fill="#fff5f2" stroke="#DE3412" stroke-width="1.4"/>
+    <text x="230" y="376" font-weight="600">PowBackward0</text><text x="230" y="395" font-size="11" fill="#48566B">∂(x²)/∂x = 2x</text>
+    <rect x="250" y="497" width="130" height="54" rx="4" fill="#fff5f2" stroke="#DE3412" stroke-width="1.4"/>
+    <text x="315" y="520" font-weight="600">MulBackward0</text><text x="315" y="539" font-size="11" fill="#48566B">∂(2x)/∂x = 2</text>
+
+    <rect x="24" y="423" width="78" height="54" rx="4" fill="#eef2f7" stroke="#48566B" stroke-width="1.6"/>
+    <text x="63" y="443" font-size="11" font-weight="700">Accumulate</text><text x="63" y="457" font-size="11" font-weight="700">Grad</text>
+    <text x="63" y="471" font-size="11">x.grad = 14</text>
+  </g>
+  <!-- saved tensors -->
+  <g font-size="11" fill="#48566B" text-anchor="middle">
+    <rect x="182" y="413" width="96" height="20" rx="3" fill="none" stroke="#48566B" stroke-dasharray="3 3"/>
+    <text x="230" y="427">saved: self = x = 2</text>
+    <rect x="352" y="413" width="106" height="20" rx="3" fill="none" stroke="#48566B" stroke-dasharray="3 3"/>
+    <text x="405" y="427">saved: other = 3</text>
+  </g>
+  <text x="24" y="574" font-size="12" fill="#48566B">Two edges enter AccumulateGrad(x): 12 from the x² path and 2 from the 2x path. The engine sums them: dy/dx = 6x + 2 = 14.</text>
+  <text x="24" y="592" font-size="12" fill="#48566B">Dashed boxes are the tensors each node saved during forward. The edge numbers are the gradients passed along them.</text>
+</svg>

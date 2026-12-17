@@ -25,8 +25,11 @@ dev = [
   "pre-commit>=3.7.0",
   "ipykernel>=6.29.0",
   "jupysql",
+  "mlflow>=2.9.0",
   "duckdb-engine",
   "psycopg2-binary",
+  "rich>=13.0.0",
+  "graphviz>=0.20",
 ]
 docs = [
   "mkdocs>=1.5.0",
@@ -39,6 +42,7 @@ learning = [
     "nbformat>=5.11.1",
     "pandas>=3.1.2",
     "scikit-learn>=1.9.1",
+    "torch",
 ]
 
 [tool.uv]
@@ -48,9 +52,17 @@ default-groups = ["dev", "learning"]
 [tool.uv.workspace]
 members = ["shared/python/common", "pipelines/p1-ingest-download"]
 
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.uv.sources]
 llmops-common = { workspace = true }
 p1-ingest-download = { workspace = true }
+torch = [{ index = "pytorch-cpu" }]
+torchvision = [{ index = "pytorch-cpu" }]
+torchaudio = [{ index = "pytorch-cpu" }]
 
 [tool.pytest.ini_options]
 testpaths = ["shared/python/common/tests", "pipelines/p1-ingest-download/tests"]

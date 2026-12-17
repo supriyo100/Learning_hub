@@ -1,0 +1,186 @@
+<div class="crumb">Part 2 of 12</div>
+<h1>PyTorch internals: where the graph lives</h1>
+<p class="lede">The graph is not a separate object. It is a web of C++ <code>Node</code> objects, owned by the output tensor
+through its <code>grad_fn</code>, and it ends at <code>AccumulateGrad</code> nodes that write into leaf tensors. This part names every
+object involved, shows how to inspect each one from Python, and separates the public API from private debugging hooks.</p>
+
+{{fig:fig-tensor-internals|Ownership in the autograd graph. Red arrows are owning references along which gradients later flow. Source files are given so you can read the real definitions.}}
+
+<h2>Tensor internals</h2>
+<p>A Python <code>torch.Tensor</code> wraps a C++ <code>at::Tensor</code>, which points to a <code>TensorImpl</code>
+(<a href="https://github.com/pytorch/pytorch/blob/main/c10/core/TensorImpl.h">c10/core/TensorImpl.h</a>). The <code>TensorImpl</code> holds:</p>
+<ul>
+<li><strong>storage</strong>: the reference-counted buffer. Views (<code>x.T</code>, slices, <code>view</code>) share it.</li>
+<li><strong>sizes, strides, offset, dtype, device</strong>: how to read the storage.</li>
+<li><strong>version counter</strong>: incremented by every in-place op, shared between a tensor and its views. Python exposes it as <code>t._version</code>.</li>
+<li><strong>autograd_meta_</strong>: null for tensors that never took part in autograd. Otherwise an <code>AutogradMeta</code>
+(<a href="https://github.com/pytorch/pytorch/blob/main/torch/csrc/autograd/variable.h">torch/csrc/autograd/variable.h</a>) holding
+<code>grad_fn_</code>, <code>grad_</code>, <code>requires_grad_</code>, <code>grad_accumulator_</code> (a weak pointer, for leaves),
+<code>hooks_</code>, <code>output_nr_</code> (which output of its <code>grad_fn</code> this tensor is) and view metadata.</li>
+</ul>
+
+<h2>requires_grad, grad_fn and is_leaf</h2>
+<table>
+<thead><tr><th>Attribute</th><th>Meaning</th><th>Rule</th></tr></thead>
+<tbody>
+<tr><td><code>requires_grad</code></td><td>Should autograd record ops on this tensor?</td><td>Set by the user on leaves. For op outputs it is computed: True if grad mode is on and <em>any</em> differentiable input requires grad.</td></tr>
+<tr><td><code>grad_fn</code></td><td>The Node that will compute this tensor's input gradients</td><td><code>None</code> for leaves; set when an op records itself.</td></tr>
+<tr><td><code>is_leaf</code></td><td>Created by the user rather than by a recorded op</td><td>True when <code>grad_fn is None</code>. By convention every tensor with <code>requires_grad=False</code> is a leaf.</td></tr>
+<tr><td><code>.grad</code></td><td>Accumulated \(\partial L/\partial t\)</td><td>Populated only for leaves with <code>requires_grad=True</code>, or for non-leaves after <code>t.retain_grad()</code>.</td></tr>
+</tbody></table>
+{{code:p02_internals.py|== 1.|== 2.}}
+{{out:p02_internals.py|== 1.|== 2.}}
+<p>Two details in this output reward attention. First, <code>W.T</code> recorded a <code>PermuteBackward0</code>: the transpose is a
+view with its own backward Node, and only that Node connects to <code>AccumulateGrad</code>. Second, the first edge of
+<code>MmBackward0</code> is <code>(None, 0)</code>, because <code>x</code> does not require grad. PyTorch does not create an edge it
+would never use.</p>
+
+<h2>Node, Function and next_functions</h2>
+<p><code>grad_fn</code> is an instance of a generated C++ class derived from <code>Node</code>. In 2.15, <code>Node</code> is declared in
+<a href="https://github.com/pytorch/pytorch/blob/main/torch/csrc/autograd/node.h">torch/csrc/autograd/node.h</a> (older releases and most
+blog posts point to <code>function.h</code>, which now just includes it) and is reference counted with <code>c10::intrusive_ptr</code>. In
+PyTorch 2.x the Python type <code>torch.autograd.graph.Node</code> is the public interface. It provides
+<code>name()</code>, <code>next_functions</code>, <code>metadata</code>, <code>register_hook()</code> and <code>register_prehook()</code>.
+The C++ object holds:</p>
+<ul>
+<li><code>next_edges_</code>: one <code>Edge{function, input_nr}</code> per differentiable input of the forward op. Python sees them as
+<code>next_functions</code>, a tuple of <code>(Node | None, int)</code>. <code>input_nr</code> says which input slot of the next Node the
+gradient goes to, because a Node with several outputs (such as <code>split</code>) receives several gradients.</li>
+<li><code>sequence_nr_</code>: a thread-local counter value taken when the Node was created, so later ops have larger numbers. The header says what it is for: "nodes with higher priority numbers are executed first. Thus, nodes corresponding to ops executed later are the first to be executed in the backward pass. One caveat is that we prioritize AccumulateGrad nodes by explicitly setting its sequence_nr to be UINT64_MAX." It is also what the profiler uses to pair a backward Node with its forward op.</li>
+<li>Pre-hooks and post-hooks, and the op's <code>SavedVariable</code> members.</li>
+<li><code>apply()</code>: the vector-Jacobian product. For built-in ops it is generated from
+<a href="https://github.com/pytorch/pytorch/blob/main/tools/autograd/derivatives.yaml">derivatives.yaml</a>.</li>
+</ul>
+<p>A Python <code>torch.autograd.Function</code> subclass gets a Node class named <code>&lt;Name&gt;Backward</code> (you will see
+<code>SquarePlusBackward</code> in Part 3) whose <code>apply</code> calls your <code>backward</code> staticmethod.</p>
+
+<h2>AccumulateGrad</h2>
+<p>Every leaf that requires grad gets exactly one <code>AccumulateGrad</code> Node
+(<a href="https://github.com/pytorch/pytorch/blob/main/torch/csrc/autograd/functions/accumulate_grad.h">functions/accumulate_grad.h</a>),
+created lazily and cached through the leaf's weak <code>grad_accumulator_</code> pointer. It is a sink: it has no next edges. When it runs,
+it stores the incoming gradient into <code>leaf.grad</code> (stealing the buffer when it can, to avoid a copy) or adds into the existing
+<code>.grad</code>. Its <code>variable</code> attribute is the leaf itself, which is how <code>graph_utils.walk</code> labels parameters by
+name. AccumulateGrad nodes are created with sequence number <code>UINT64_MAX</code> (comment in node.h), so the engine runs them as soon as they are ready, and the
+post-accumulate-grad hooks (<code>Tensor.register_post_accumulate_grad_hook</code>) fire right after. Optimizer-in-backward tricks rely on that.</p>
+
+<h2>Saved tensors</h2>
+<p>When an op records itself it stores, as <code>SavedVariable</code> members of its Node
+(<a href="https://github.com/pytorch/pytorch/blob/main/torch/csrc/autograd/saved_variable.h">saved_variable.h</a>), exactly the values its
+derivative formula needs, and nothing more:</p>
+<table>
+<thead><tr><th>Op</th><th>Derivative</th><th>Saves</th></tr></thead>
+<tbody>
+<tr><td>\(y = x^2\)</td><td>\(2x\,\bar y\)</td><td>input <code>self</code></td></tr>
+<tr><td>\(y = e^x\)</td><td>\(y\,\bar y\)</td><td>output <code>result</code> (cheaper than recomputing \(e^x\))</td></tr>
+<tr><td>\(y = \sigma(x)\)</td><td>\(y(1-y)\,\bar y\)</td><td>output <code>result</code></td></tr>
+<tr><td>\(Y = XW\)</td><td>\(\bar X = \bar Y W^\top,\ \bar W = X^\top \bar Y\)</td><td><code>X</code> only if \(W\) needs grad, <code>W</code> only if \(X\) needs grad</td></tr>
+<tr><td>\(y = a + b\)</td><td>\(\bar a = \bar b = \bar y\)</td><td>nothing</td></tr>
+<tr><td>\(y = \mathrm{relu}(x)\)</td><td>\(\mathbb 1[y&gt;0]\,\bar y\)</td><td>output <code>result</code></td></tr>
+</tbody></table>
+{{code:p02_internals.py|== 2.|== 3.}}
+{{out:p02_internals.py|== 2.|== 3.}}
+<div class="impl"><p><span class="tag">Public versus private.</span> The <code>_saved_*</code> and <code>_raw_saved_*</code> attributes are
+private. The autograd notes present them as a way to "explore (for educational or debugging purposes) which tensors are saved". Their names
+follow the argument names in derivatives.yaml and can change between releases. The supported way to observe or transform saved tensors is
+<code>torch.autograd.graph.saved_tensors_hooks(pack, unpack)</code>, which <code>graph_utils.SavedTensorMeter</code> uses. When a Node saves
+its own <em>output</em>, PyTorch stores it in packed form without the <code>grad_fn</code> link, which would otherwise make a reference cycle
+(output → grad_fn → saved output). <code>y.grad_fn._saved_result</code> therefore equals <code>y</code> but is not the same Python object.</p></div>
+
+<h2>Who holds the graph</h2>
+<p>The graph is held by ordinary reference counting, in one direction only: the output tensor's <code>AutogradMeta</code> owns its
+<code>grad_fn</code>, each Node owns its <code>next_edges_</code>, and the chain ends at <code>AccumulateGrad</code>, which owns the leaf. A leaf
+points back only weakly. So the answer to "which object maintains the reference to the graph?" is <em>whichever tensors reachable from your
+Python variables still have a <code>grad_fn</code></em>, usually just <code>loss</code>. The measurement:</p>
+{{code:p02_internals.py|== 3.|== 4.}}
+{{out:p02_internals.py|== 3.|== 4.}}
+<div class="warn"><p><span class="tag">A trap found while building this page.</span> The first version of <code>SavedTensorMeter</code> stored the
+tensor <code>t</code> itself in its pack hook. For saved <em>outputs</em> that rebuilds the reference cycle PyTorch avoids
+(output → grad_fn → saved slot → hook object → output), and the graph was never freed: the meter reported 3.81 MiB alive after
+<code>del y</code>. Storing <code>t.detach()</code> (same storage, no <code>grad_fn</code>) fixed it. Any hook you write that keeps tensors can
+retain a graph this way. Part 9 builds its inspector so that it keeps only Python floats.</p></div>
+
+<h2>The autograd engine</h2>
+<p><code>loss.backward()</code> calls <code>torch.autograd.backward</code>, which calls into
+<code>Engine::execute</code> (<a href="https://github.com/pytorch/pytorch/blob/main/torch/csrc/autograd/engine.cpp">engine.cpp</a>):</p>
+<ol>
+<li><strong>GraphTask.</strong> A <code>GraphTask</code> (<a href="https://github.com/pytorch/pytorch/blob/main/torch/csrc/autograd/graph_task.h">graph_task.h</a>) is created for this call, holding <code>keep_graph</code> (= <code>retain_graph</code>), the set of Nodes to execute, and a per-Node dependency count.</li>
+<li><strong>Dependencies.</strong> <code>compute_dependencies</code> traverses from the root and counts, for each Node, how many edges point into it. For <code>torch.autograd.grad(outputs, inputs)</code>, the engine also prunes Nodes that cannot reach the requested inputs.</li>
+<li><strong>Ready queue.</strong> The root's gradient (1 for a scalar loss) is put in the root Node's <code>InputBuffer</code>, and the root is queued. A worker repeatedly pops a Node, calls <code>apply</code> with the summed buffer, and for each output gradient adds it to the <code>InputBuffer</code> of the target Node and decrements that Node's dependency count. A Node is queued only when its count reaches 0, so it never runs before all its consumers have contributed. That is the adjoint recursion from Part 1. Among ready Nodes, <code>ReadyQueue</code> orders by reentrant depth, then by higher <code>sequence_nr</code> (the <code>CompareNodeTaskTime</code> comparator in <a href="https://github.com/pytorch/pytorch/blob/main/torch/csrc/autograd/engine.h">engine.h</a>), so traversal follows reverse creation order whenever dependencies allow.</li>
+<li><strong>Release.</strong> When <code>keep_graph</code> is false, each Node calls <code>release_variables()</code> after it runs, freeing its saved tensors immediately. Memory falls during backward, not at the end (Part 4).</li>
+<li><strong>Devices and threads.</strong> CPU work runs on the calling thread. Each accelerator device has its own worker thread and ready queue, so independent CUDA branches can overlap.</li>
+</ol>
+<pre class="mermaid">flowchart TB
+  A["loss.backward()"] --> B["Engine::execute<br/>build GraphTask, keep_graph = retain_graph"]
+  B --> C["compute_dependencies<br/>count incoming edges per Node"]
+  C --> D["push root with grad = 1"]
+  D --> E{"pop ready Node"}
+  E --> F["apply(InputBuffer sum)<br/>= vector-Jacobian product"]
+  F --> G["for each next edge:<br/>add grad into target's InputBuffer,<br/>dependencies[target] -= 1"]
+  G --> H{"dependencies == 0?"}
+  H -- yes --> E
+  H -- no --> I["wait for remaining<br/>incoming gradients"]
+  F --> J["release_variables()<br/>unless keep_graph"]
+  E -- AccumulateGrad --> K["leaf.grad += grad<br/>post-accumulate hooks"]
+</pre>
+
+<h2>Branches and gradient accumulation</h2>
+<p>Two kinds of accumulation happen, and they are easy to confuse:</p>
+<ul>
+<li><strong>Within one backward</strong>, when several paths reach the same Node, their gradients are summed in that Node's
+<code>InputBuffer</code> <em>before</em> it runs (the \(\sum_i\) in the adjoint recursion). For a leaf, the sum lands in <code>.grad</code>.</li>
+<li><strong>Across backward calls</strong>, <code>AccumulateGrad</code> adds into the existing <code>.grad</code>. This is why training loops call
+<code>optimizer.zero_grad()</code>, and also what makes gradient accumulation over micro-batches work (Part 10).</li>
+</ul>
+{{code:p02_internals.py|== 4.|== 5.}}
+{{out:p02_internals.py|== 4.|== 5.}}
+
+<h2>Version counters and in-place operations</h2>
+<p>A <code>SavedVariable</code> records the version of the tensor it saved. When backward unpacks it and the current version differs, the saved
+value has been overwritten and the derivative would silently be wrong, so PyTorch raises instead. In-place ops are allowed whenever no Node
+saved the overwritten value. For example, <code>relu_</code> after a <code>Linear</code> is fine because addmm's backward does not need its
+output.</p>
+{{code:p02_internals.py|== 5.|== 6.}}
+{{out:p02_internals.py|== 5.|== 6.}}
+
+<h2>Backward hooks</h2>
+<table>
+<thead><tr><th>Hook</th><th>Fires</th><th>Receives / may return</th></tr></thead>
+<tbody>
+<tr><td><code>tensor.register_hook(fn)</code></td><td>When the gradient w.r.t. that tensor is computed</td><td><code>grad</code>; may return a replacement</td></tr>
+<tr><td><code>tensor.register_post_accumulate_grad_hook(fn)</code></td><td>After a leaf's <code>.grad</code> is updated</td><td>the leaf; returns nothing</td></tr>
+<tr><td><code>node.register_prehook(fn)</code></td><td>Before a Node runs</td><td><code>grad_outputs</code>; may return replacements</td></tr>
+<tr><td><code>node.register_hook(fn)</code></td><td>After a Node runs</td><td><code>(grad_inputs, grad_outputs)</code>; may return new <code>grad_inputs</code></td></tr>
+<tr><td><code>module.register_full_backward_pre_hook</code> / <code>register_full_backward_hook</code></td><td>Around the backward of a module's whole forward</td><td>gradients w.r.t. module outputs / inputs (Part 9)</td></tr>
+<tr><td><code>saved_tensors_hooks(pack, unpack)</code></td><td>When a tensor is saved / used in backward</td><td>transform or offload saved tensors (Parts 4, 6)</td></tr>
+</tbody></table>
+{{code:p02_internals.py|== 6.|== 7.}}
+{{out:p02_internals.py|== 6.|== 7.}}
+<p>Note the order: the tensor hook on <code>r</code> and the Node pre-hook both see \(\partial L/\partial r = 2r = [6, 12]\) before
+<code>MulBackward0</code> runs; the post-hook then sees its result \([18, 36] = 3 \cdot [6,12]\). The autograd notes section
+<a href="https://docs.pytorch.org/docs/2.15/notes/autograd.html#backward-hooks-execution">Backward hooks execution</a> defines when each hook
+fires and in which order.</p>
+
+<h2>Non-differentiable operations and requires_grad=False</h2>
+{{code:p02_internals.py|== 7.}}
+{{out:p02_internals.py|== 7.}}
+<ul>
+<li><strong>Piecewise-constant ops</strong> (<code>round</code>, <code>floor</code>, <code>sign</code>) are recorded but return a zero gradient. No error is raised, so a model that rounds inside its forward stops learning upstream of that point without any warning. Straight-through estimators replace that zero with an identity in a custom Function.</li>
+<li><strong>Integer and boolean outputs</strong> (<code>argmax</code>, comparisons) cannot require grad, so the graph is simply cut there.</li>
+<li><strong>Points of non-differentiability</strong> (relu at 0, abs at 0, norm at 0) use a fixed subgradient; the autograd notes list the rules PyTorch follows.</li>
+<li><strong>requires_grad=False</strong> on a parameter removes its <code>AccumulateGrad</code> edge entirely: the <code>(None, 0)</code> entries above. Backward does not compute \(\bar W\) at all, so frozen layers save both compute and the activations that \(\bar W\) would need.</li>
+</ul>
+
+<h2>Answers, compressed</h2>
+<table>
+<thead><tr><th>Question</th><th>Answer</th></tr></thead>
+<tbody>
+<tr><td>Which object maintains the reference to the graph?</td><td>The output tensor's <code>AutogradMeta.grad_fn_</code> (an <code>intrusive_ptr&lt;Node&gt;</code>); Nodes hold each other through <code>next_edges_</code>.</td></tr>
+<tr><td>Where are backward operations represented?</td><td>As <code>Node</code> subclasses (<code>MulBackward0</code>…), one per recorded forward op.</td></tr>
+<tr><td>How are intermediates stored?</td><td>As <code>SavedVariable</code>s inside the Node that needs them, with a version snapshot.</td></tr>
+<tr><td>What is saved?</td><td>Exactly the operands the op's derivative formula reads (inputs, outputs, or neither), and only for inputs that need gradients.</td></tr>
+<tr><td>How is the order decided?</td><td>Dependency counting: a Node runs when all of its incoming gradients have arrived; ties go to higher <code>sequence_nr</code>.</td></tr>
+<tr><td>Multiple branches?</td><td>Their gradients are summed in the target Node's <code>InputBuffer</code> before it runs.</td></tr>
+<tr><td>Same parameter on several paths?</td><td>One <code>AccumulateGrad</code> with several incoming edges; the contributions are summed into <code>.grad</code>.</td></tr>
+<tr><td>Non-differentiable op?</td><td>Zero gradient (piecewise constant), a subgradient (kinks), or no edge at all (integer outputs).</td></tr>
+<tr><td>requires_grad=False?</td><td>No Node is recorded for ops on that input alone; edges to it are <code>None</code>; nothing is saved on its behalf.</td></tr>
+</tbody></table>

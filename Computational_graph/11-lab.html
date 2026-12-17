@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hands-on laboratory | Autograd, inside out</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+</head><body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><a class="brand" href="index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="3" fill="#48566B"/><circle cx="19" cy="5" r="3" fill="#222832"/><circle cx="19" cy="19" r="3" fill="#DE3412"/><path d="M7.5 10.5 16.5 6M7.5 13.5 16.5 18" stroke="#222832" stroke-width="1.6"/></svg>Autograd, inside out</a>
+<span class="version">PyTorch 2.15</span>
+<nav aria-label="Site"><a href="index.html">Course map</a><a href="11-lab.html">Laboratory</a><a href="code/">Code</a>
+<a href="https://docs.pytorch.org/docs/2.15/notes/autograd.html">Autograd notes</a></nav></header>
+<div class="shell">
+<aside class="sidebar" aria-label="Parts"><h2>Parts</h2><ol><li><a href="01-fundamentals.html">1. Graph fundamentals</a></li><li><a href="02-pytorch-internals.html">2. PyTorch internals</a></li><li><a href="03-dynamic-graphs.html">3. Dynamic graphs</a></li><li><a href="04-lifecycle-memory.html">4. Lifecycle and memory</a></li><li><a href="05-architecture-analysis.html">5. Analysing an architecture</a></li><li><a href="06-visualization.html">6. Visualising graphs</a></li><li><a href="07-experiments.html">7. Graphs in experiments</a></li><li><a href="08-transformers.html">8. Transformers</a></li><li><a href="09-observability.html">9. Observability</a></li><li><a href="10-production.html">10. Production performance</a></li><li><a href="11-lab.html" aria-current="page">11. Laboratory</a></li><li><a href="12-synthesis.html">12. Synthesis</a></li></ol></aside>
+<main id="content"><article class="prose">
+<div class="crumb">Part 11 of 12</div>
+<h1>Hands-on laboratory</h1>
+<p class="lede">Twelve exercises, each building on the previous one, from a two-variable scalar graph to a full inspection utility. Each
+exercise has a problem, starter code with <code>TODO</code>s, the expected output (produced by the reference solution in
+<code>p11_lab_solutions.py</code>; run <code>python p11_lab_solutions.py 7</code> for exercise 7), an explanation and challenge questions.
+Write your answer before you open the solution.</p>
+<pre class="mermaid">flowchart LR
+  E1["1 scalar graph"] --> E2["2 linear regression"] --> E3["3 MLP"] --> E4["4 CNN"] --> E5["5 attention"] --> E6["6 Transformer block"]
+  E6 --> E7["7 two losses"] --> E8["8 retain / create_graph"] --> E9["9 checkpointing"] --> E10["10 leak detection"] --> E11["11 compare architectures"] --> E12["12 inspection utility"]
+</pre>
+
+<h2 id="exercise-1-scalar-computational-graph">Exercise 1: Scalar computational graph</h2>
+<p><strong>Problem.</strong> For \(f(x, y) = (xy + \sin x)^2\) at \((1, 2)\), compute \(\partial f/\partial x\) and \(\partial f/\partial y\) by
+hand, then with autograd, and print the backward graph.</p>
+<pre><code class="language-python">x = torch.tensor(1.0, requires_grad=True); y = torch.tensor(2.0, requires_grad=True)
+u = ...            # TODO: x*y + sin(x)
+f = ...            # TODO: u**2
+# TODO: backward, compare with 2u(y + cos x) and 2u*x ; print_tree(f)</code></pre>
+<details class="output" open><summary>Captured output of p11_lab_solutions.py, PyTorch 2.15.0 (CPU)</summary><pre>######## Exercise 1: Scalar graph: f(x, y) = (x*y + sin x)^2 at (1, 2); gradients vs analytic.
+f=8.0740  df/dx=14.4364 (analytic 14.4364)  df/dy=5.6829 (analytic 5.6829)
+PowBackward0   saved: self=&lt;freed&gt;
+  ↳ AddBackward0
+    ↳ MulBackward0   saved: other=&lt;freed&gt;, self=&lt;freed&gt;
+      ↳ AccumulateGrad  -&gt; leaf ()
+      ↳ AccumulateGrad  -&gt; leaf ()
+    ↳ SinBackward0   saved: self=&lt;freed&gt;
+      ↳ AccumulateGrad  -&gt; leaf ()   (shared, see above)</pre></details>
+<details><summary>Reference solution</summary><div class="codehead"><span>p11_lab_solutions.py</span><a href="code/p11_lab_solutions.py">view file</a></div><pre><code class="language-python">def ex01():
+    &quot;&quot;&quot;Scalar graph: f(x, y) = (x*y + sin x)^2 at (1, 2); gradients vs analytic.&quot;&quot;&quot;
+    x, y = torch.tensor(1.0, requires_grad=True), torch.tensor(2.0, requires_grad=True)
+    u = x * y + torch.sin(x); f = u ** 2
+    f.backward()
+    u0 = 1 * 2 + torch.sin(torch.tensor(1.0))
+    print(f&quot;f={f.item():.4f}  df/dx={x.grad.item():.4f} (analytic {(2 * u0 * (2 + torch.cos(torch.tensor(1.0)))).item():.4f})&quot;
+          f&quot;  df/dy={y.grad.item():.4f} (analytic {(2 * u0 * 1).item():.4f})&quot;)
+    print_tree(f)</code></pre></details>
+<p><strong>Explanation.</strong> <code>x</code> reaches <code>f</code> along two paths (through <code>MulBackward0</code> and <code>SinBackward0</code>),
+so its AccumulateGrad appears twice and the contributions add. After backward the tree prints <code>&lt;freed&gt;</code> for every saved tensor:
+the Nodes survive, their saved values do not.</p>
+<p><strong>Challenge.</strong> (a) Which saved tensor would change if you wrote <code>u * u</code> instead of <code>u ** 2</code>? (b) Make
+\(x\) a vector of 3 elements: what must you pass to <code>backward</code>, and why?</p>
+
+<h2 id="exercise-2-linear-regression-with-raw-autograd">Exercise 2: Linear regression with raw autograd</h2>
+<p><strong>Problem.</strong> Fit \(y = Xw + b\) on synthetic data with only tensors and autograd: no <code>nn</code>, no <code>optim</code>.</p>
+<pre><code class="language-python">w = torch.zeros(3, requires_grad=True); b = torch.zeros((), requires_grad=True)
+for step in range(300):
+    loss = ...                         # TODO: mean squared error
+    loss.backward()
+    # TODO: update w and b WITHOUT recording the update in the graph
+    # TODO: reset the gradients</code></pre>
+<details class="output" open><summary>Captured output of p11_lab_solutions.py, PyTorch 2.15.0 (CPU)</summary><pre>######## Exercise 2: Linear regression with raw autograd (no nn, no optim).
+w = [1.999, -1.0, 0.5]  b = 0.3  loss = 1.14e-04</pre></details>
+<details><summary>Reference solution</summary><div class="codehead"><span>p11_lab_solutions.py</span><a href="code/p11_lab_solutions.py">view file</a></div><pre><code class="language-python">def ex02():
+    &quot;&quot;&quot;Linear regression with raw autograd (no nn, no optim).&quot;&quot;&quot;
+    torch.manual_seed(0)
+    X = torch.randn(200, 3); w_true = torch.tensor([2.0, -1.0, 0.5]); y = X @ w_true + 0.3 + 0.01 * torch.randn(200)
+    w = torch.zeros(3, requires_grad=True); b = torch.zeros((), requires_grad=True)
+    for step in range(300):
+        loss = ((X @ w + b - y) ** 2).mean()
+        loss.backward()
+        with torch.no_grad():                       # parameter update must not be recorded
+            w -= 0.1 * w.grad; b -= 0.1 * b.grad
+        w.grad = None; b.grad = None                # or .zero_()
+    print(&quot;w =&quot;, [round(v, 3) for v in w.tolist()], &quot; b =&quot;, round(b.item(), 3), &quot; loss =&quot;, f&quot;{loss.item():.2e}&quot;)</code></pre></details>
+<p><strong>Explanation.</strong> The update must run under <code>torch.no_grad()</code>: an in-place update of a leaf that requires grad raises
+(Part 10, mistake 6), and an out-of-place update would turn <code>w</code> into a non-leaf. Resetting <code>.grad</code> is required because
+AccumulateGrad sums across backward calls.</p>
+<p><strong>Challenge.</strong> (a) Remove the reset: what happens to the trajectory, and why does it still converge for a while? (b) Replace
+the manual update with <code>torch.optim.SGD</code>: which two lines does it replace?</p>
+
+<h2 id="exercise-3-multi-layer-network-graph">Exercise 3: Multi-layer network graph</h2>
+<p><strong>Problem.</strong> For ReLU MLPs of depth 2, 4 and 8, report the number of backward Nodes and the saved bytes. Predict both before running.</p>
+<pre><code class="language-python">for depth in (2, 4, 8):
+    net = ...                                   # TODO: depth x (Linear(64,64), ReLU)
+    meter = SavedTensorMeter(exclude_params=(net,))
+    with meter.track():
+        loss = net(torch.randn(32, 64)).sum()
+    # TODO: print node count and meter.unique_bytes</code></pre>
+<details class="output" open><summary>Captured output of p11_lab_solutions.py, PyTorch 2.15.0 (CPU)</summary><pre>######## Exercise 3: MLP: graph size and saved bytes vs depth.
+depth=2: nodes= 11  saved=   0.023 MiB
+depth=4: nodes= 21  saved=   0.039 MiB
+depth=8: nodes= 41  saved=   0.070 MiB</pre></details>
+<details><summary>Reference solution</summary><div class="codehead"><span>p11_lab_solutions.py</span><a href="code/p11_lab_solutions.py">view file</a></div><pre><code class="language-python">def ex03():
+    &quot;&quot;&quot;MLP: graph size and saved bytes vs depth.&quot;&quot;&quot;
+    for depth in (2, 4, 8):
+        net = nn.Sequential(*[m for _ in range(depth) for m in (nn.Linear(64, 64), nn.ReLU())])
+        m = SavedTensorMeter(exclude_params=(net,))
+        with m.track():
+            loss = net(torch.randn(32, 64)).sum()
+        print(f&quot;depth={depth}: nodes={sum(count_nodes(loss).values()):3d}  saved={mb(m.unique_bytes)}&quot;)</code></pre></details>
+<p><strong>Explanation.</strong> Nodes: \(5\,\text{depth} + 1\) (Addmm, T, ReLU and two AccumulateGrad per layer, plus the sum). Saved bytes grow by
+about 8 KiB per layer: the Linear input (needed for \(\bar W\)) and the ReLU output (its mask), each \(32\times64\times4\) bytes, minus sharing.
+The first layer saves nothing for its input's gradient, because the input does not require grad.</p>
+<p><strong>Challenge.</strong> Swap ReLU for GELU: does the saved-bytes slope change? Then use <code>nn.ReLU(inplace=True)</code>: what is
+saved, and why is it still correct?</p>
+
+<h2 id="exercise-4-cnn-graph-inspection">Exercise 4: CNN graph inspection</h2>
+<p><strong>Problem.</strong> Print the backward graph of Conv → ReLU → MaxPool → Flatten → Linear with saved shapes, and explain every saved tensor.</p>
+<pre><code class="language-python">net = nn.Sequential(nn.Conv2d(3, 8, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2), nn.Flatten(), nn.Linear(512, 10))
+loss = net(torch.randn(2, 3, 16, 16)).sum()
+# TODO: print_tree(loss, net) and annotate each 'saved:' entry</code></pre>
+<details class="output" open><summary>Captured output of p11_lab_solutions.py, PyTorch 2.15.0 (CPU)</summary><pre>######## Exercise 4: CNN: which ops save what? Conv saves input+weight; ReLU saves its output; MaxPool saves indices.
+SumBackward0
+  ↳ AddmmBackward0   saved: mat1=(2, 512), mat2=(512, 10)
+    ↳ AccumulateGrad  -&gt; 4.bias (10,)
+    ↳ ViewBackward0
+      ↳ MaxPool2DWithIndicesBackward0   saved: result1=(2, 8, 8, 8), self=(2, 8, 16, 16)
+        ↳ ReluBackward0   saved: result=(2, 8, 16, 16)
+          ↳ ConvolutionBackward0   saved: input=(2, 3, 16, 16), weight=(8, 3, 3, 3)
+            ↳ AccumulateGrad  -&gt; 0.weight (8, 3, 3, 3)
+            ↳ AccumulateGrad  -&gt; 0.bias (8,)
+    ↳ TBackward0
+      ↳ AccumulateGrad  -&gt; 4.weight (10, 512)</pre></details>
+<details><summary>Reference solution</summary><div class="codehead"><span>p11_lab_solutions.py</span><a href="code/p11_lab_solutions.py">view file</a></div><pre><code class="language-python">def ex04():
+    &quot;&quot;&quot;CNN: which ops save what? Conv saves input+weight; ReLU saves its output; MaxPool saves indices.&quot;&quot;&quot;
+    net = nn.Sequential(nn.Conv2d(3, 8, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2), nn.Flatten(), nn.Linear(8 * 8 * 8, 10))
+    loss = net(torch.randn(2, 3, 16, 16)).sum()
+    print_tree(loss, net)</code></pre></details>
+<p><strong>Explanation.</strong> <code>ConvolutionBackward0</code> saves its input (for \(\bar W\)) and weight (for \(\bar x\)); <code>ReluBackward0</code>
+saves its result (the mask); <code>MaxPool2DWithIndicesBackward0</code> saves its input and the argmax indices (<code>result1</code>), because
+the gradient goes only to the winning position; <code>ViewBackward0</code> (flatten) saves only sizes.</p>
+<p><strong>Challenge.</strong> Which of these tensors would checkpointing the conv+relu pair remove? Which would <code>torch.compile</code>
+likely fuse away?</p>
+
+<h2 id="exercise-5-attention-graph-inspection">Exercise 5: Attention graph inspection</h2>
+<p><strong>Problem.</strong> Confirm that explicit attention saves \(P\) and that \(P\) dominates as \(L\) grows.</p>
+<pre><code class="language-python">for L in (64, 128, 256):
+    q, k, v = (torch.randn(1, 2, L, 16, requires_grad=True) for _ in range(3))
+    # TODO: P = softmax(q k^T / 4); o = P v ; measure saved bytes ; check p.grad_fn._saved_result is P</code></pre>
+<details class="output" open><summary>Captured output of p11_lab_solutions.py, PyTorch 2.15.0 (CPU)</summary><pre>######## Exercise 5: Attention: confirm the (L x L) probability tensor is saved, and its size.
+L= 64: total saved    0.055 MiB  of which P (B,h,L,L) =    0.031 MiB  SoftmaxBackward0 saved result is P: True
+L=128: total saved    0.172 MiB  of which P (B,h,L,L) =    0.125 MiB  SoftmaxBackward0 saved result is P: True
+L=256: total saved    0.594 MiB  of which P (B,h,L,L) =    0.500 MiB  SoftmaxBackward0 saved result is P: True</pre></details>
+<details><summary>Reference solution</summary><div class="codehead"><span>p11_lab_solutions.py</span><a href="code/p11_lab_solutions.py">view file</a></div><pre><code class="language-python">def ex05():
+    &quot;&quot;&quot;Attention: confirm the (L x L) probability tensor is saved, and its size.&quot;&quot;&quot;
+    for L in (64, 128, 256):
+        q, k, v = (torch.randn(1, 2, L, 16, requires_grad=True) for _ in range(3))
+        m = SavedTensorMeter()
+        with m.track():
+            p = (q @ k.transpose(-2, -1) / 4).softmax(-1)
+            o = p @ v
+        print(f&quot;L={L:3d}: total saved {mb(m.unique_bytes)}  of which P (B,h,L,L) = {mb(p.numel() * 4)}&quot;
+              f&quot;  SoftmaxBackward0 saved result is P: {torch.equal(p.grad_fn._saved_result, p)}&quot;)</code></pre></details>
+<p><strong>Explanation.</strong> \(P\)'s share rises from 57% to 84% of saved bytes as \(L\) goes 64 → 256: quadratic against linear terms (Part 8).</p>
+<p><strong>Challenge.</strong> Replace the explicit computation with <code>F.scaled_dot_product_attention</code> and fit the exponent of saved
+bytes against \(L\) for both.</p>
+
+<h2 id="exercise-6-transformer-block-instrumentation">Exercise 6: Transformer block instrumentation</h2>
+<p><strong>Problem.</strong> Attach <code>GraphInspector</code> at depth 2 to one <code>SelfAttentionBlock</code> and report shapes, saved bytes and gradient norms per sublayer.</p>
+<pre><code class="language-python">blk = SelfAttentionBlock(64, 4)
+with GraphInspector(blk, depth=2) as gi:
+    with gi.capture():
+        ...                                    # TODO: forward, scalar loss, backward
+    gi.end_step()
+print(gi.table(...))</code></pre>
+<details class="output" open><summary>Captured output of p11_lab_solutions.py, PyTorch 2.15.0 (CPU)</summary><pre>######## Exercise 6: Transformer block instrumentation with GraphInspector (depth=2).
+module   | type | out_shape | saved_bytes | grad_out_norm | grad_norm
+---------------------------------------------------------------------
+ln1      | LayerNorm | [4, 16, 64] | 16K | 0.00532 | 0.0175
+ln2      | LayerNorm | [4, 16, 64] | 16K | 0.00684 | 0.0175
+attn     | MultiheadAttention | [[4, 16, 64]] | 129K | 0.0326 | 0.0938
+ffn      | FeedForward | [4, 16, 64] | 0 | 0.0319 | 0.264
+ffn.net  | Sequential | [4, 16, 64] | 144K | 0.0319 | 0.264</pre></details>
+<details><summary>Reference solution</summary><div class="codehead"><span>p11_lab_solutions.py</span><a href="code/p11_lab_solutions.py">view file</a></div><pre><code class="language-python">def ex06():
+    &quot;&quot;&quot;Transformer block instrumentation with GraphInspector (depth=2).&quot;&quot;&quot;
+    torch.manual_seed(0)
+    blk = SelfAttentionBlock(64, 4)
+    with GraphInspector(blk, depth=2) as gi:
+        with gi.capture():
+            blk(torch.randn(4, 16, 64)).pow(2).mean().backward()
+        gi.end_step()
+    print(gi.table(cols=(&quot;type&quot;, &quot;out_shape&quot;, &quot;saved_bytes&quot;, &quot;grad_out_norm&quot;, &quot;grad_norm&quot;)))</code></pre></details>
+<p><strong>Explanation.</strong> <code>ffn</code> shows 0 saved bytes because its child <code>ffn.net</code> is tracked too and is the innermost
+module (Part 9 attribution rule). Both LayerNorms show <code>grad_norm</code> 0.0175 because each LN's affine parameters receive gradient only
+through its own branch, and at initialisation the branches are statistically alike.</p>
+<p><strong>Challenge.</strong> Make it post-LN. Which <code>grad_out_norm</code> changes most, and why?</p>
+
+<h2 id="exercise-7-multiple-losses-and-shared-parameters">Exercise 7: Multiple losses and shared parameters</h2>
+<p><strong>Problem.</strong> A shared encoder with two heads and two losses. Compute each loss's gradient on the encoder separately, their cosine,
+and verify that one backward on the sum gives their sum.</p>
+<pre><code class="language-python">z = torch.tanh(enc(x)); l1, l2 = ..., ...
+g1 = torch.autograd.grad(l1, enc.weight, retain_graph=...)[0]     # TODO: why must this be True?
+g2 = torch.autograd.grad(l2, enc.weight, retain_graph=...)[0]
+(l1 + l2).backward()                                              # TODO: compare enc.weight.grad with g1 + g2</code></pre>
+<details class="output" open><summary>Captured output of p11_lab_solutions.py, PyTorch 2.15.0 (CPU)</summary><pre>######## Exercise 7: Two losses, shared encoder: gradient decomposition and cosine.
+cos(g1, g2) = +0.032;  enc.weight.grad == g1+g2: True</pre></details>
+<details><summary>Reference solution</summary><div class="codehead"><span>p11_lab_solutions.py</span><a href="code/p11_lab_solutions.py">view file</a></div><pre><code class="language-python">def ex07():
+    &quot;&quot;&quot;Two losses, shared encoder: gradient decomposition and cosine.&quot;&quot;&quot;
+    torch.manual_seed(0)
+    enc, h1, h2 = nn.Linear(16, 32), nn.Linear(32, 1), nn.Linear(32, 1)
+    x = torch.randn(64, 16); z = torch.tanh(enc(x))
+    l1, l2 = h1(z).pow(2).mean(), (h2(z) - 1).pow(2).mean()
+    g1 = torch.autograd.grad(l1, enc.weight, retain_graph=True)[0]
+    g2 = torch.autograd.grad(l2, enc.weight, retain_graph=True)[0]
+    (l1 + l2).backward()
+    print(f&quot;cos(g1, g2) = {F.cosine_similarity(g1.flatten(), g2.flatten(), 0):+.3f};  enc.weight.grad == g1+g2:&quot;,
+          torch.allclose(enc.weight.grad, g1 + g2, atol=1e-7))</code></pre></details>
+<p><strong>Explanation.</strong> Both <code>autograd.grad</code> calls traverse the shared <code>tanh</code> and encoder Nodes, so the graph must
+survive the first call (and the second, because of the final backward). The cosine near 0 says the two objectives are nearly orthogonal on the
+encoder at initialisation; Part 5 found a negative cosine on a real auxiliary loss.</p>
+<p><strong>Challenge.</strong> Implement PCGrad's projection for two tasks and measure how often it activates during 200 training steps.</p>
+
+<h2 id="exercise-8-retain-graph-and-create-graph">Exercise 8: retain_graph and create_graph</h2>
+<p><strong>Problem.</strong> Compute a Hessian-vector product \(Hv\) for \(f(w) = \tfrac12 w^\top A w\) without forming \(H\), and check that it equals \(Av\).</p>
+<pre><code class="language-python">(g,) = torch.autograd.grad(f, w, create_graph=...)    # TODO
+(hv,) = torch.autograd.grad(g, w, v)                  # TODO: why is v passed here?</code></pre>
+<details class="output" open><summary>Captured output of p11_lab_solutions.py, PyTorch 2.15.0 (CPU)</summary><pre>######## Exercise 8: retain_graph vs create_graph: Hessian-vector product.
+HVP == A v: True | g.grad_fn: AddBackward0</pre></details>
+<details><summary>Reference solution</summary><div class="codehead"><span>p11_lab_solutions.py</span><a href="code/p11_lab_solutions.py">view file</a></div><pre><code class="language-python">def ex08():
+    &quot;&quot;&quot;retain_graph vs create_graph: Hessian-vector product.&quot;&quot;&quot;
+    w = torch.randn(5, requires_grad=True); A = torch.randn(5, 5); A = A @ A.T
+    f = 0.5 * w @ A @ w                               # Hessian = A
+    (g,) = torch.autograd.grad(f, w, create_graph=True)
+    v = torch.randn(5)
+    (hv,) = torch.autograd.grad(g, w, v)
+    print(&quot;HVP == A v:&quot;, torch.allclose(hv, A @ v, atol=1e-5), &quot;| g.grad_fn:&quot;, type(g.grad_fn).__name__)</code></pre></details>
+<p><strong>Explanation.</strong> <code>create_graph=True</code> records the first backward, so \(g\) has a <code>grad_fn</code>. Differentiating
+\(g\) against the cotangent \(v\) gives the VJP \(v^\top \nabla g = (Hv)^\top\) (\(H\) symmetric), at the cost of about two backward passes,
+never \(O(n^2)\) memory. <code>retain_graph</code> is irrelevant here; <code>create_graph</code> implies it for the first call.</p>
+<p><strong>Challenge.</strong> Use <code>torch.func.hvp</code> or <code>jvp(grad(f))</code> (forward-over-reverse) and compare speed.</p>
+
+<h2 id="exercise-9-activation-checkpointing">Exercise 9: Activation checkpointing</h2>
+<p><strong>Problem.</strong> Checkpoint each of 6 Transformer blocks. Measure held activations with the meter and step time without it.</p>
+<pre><code class="language-python">h = x
+for b in blocks:
+    h = checkpoint(b, h, use_reentrant=False) if ck else b(h)
+# TODO: memory with SavedTensorMeter; time in a separate loop WITHOUT the meter (why?)</code></pre>
+<details class="output" open><summary>Captured output of p11_lab_solutions.py, PyTorch 2.15.0 (CPU)</summary><pre>######## Exercise 9: Activation checkpointing across a stack: memory vs recompute time.
+checkpoint=False: activations held   48.188 MiB   median step   69.3 ms
+checkpoint=True : activations held    3.000 MiB   median step  111.3 ms</pre></details>
+<details><summary>Reference solution</summary><div class="codehead"><span>p11_lab_solutions.py</span><a href="code/p11_lab_solutions.py">view file</a></div><pre><code class="language-python">def ex09():
+    &quot;&quot;&quot;Activation checkpointing across a stack: memory vs recompute time.&quot;&quot;&quot;
+    import statistics, time
+    torch.manual_seed(0)
+    blocks = nn.ModuleList(SelfAttentionBlock(128, 4) for _ in range(6))
+    x = torch.randn(8, 128, 128, requires_grad=True)
+
+    def run(ck):
+        h = x
+        for b in blocks:
+            h = checkpoint(b, h, use_reentrant=False) if ck else b(h)
+        return h
+    for ck in (False, True):
+        m = SavedTensorMeter(exclude_params=(blocks,))
+        with m.track():                               # memory: measured with the meter
+            h = run(ck)
+        held = m.live_bytes; del h
+        times = []
+        for i in range(6):                            # time: measured WITHOUT the meter&#x27;s hooks
+            t0 = time.perf_counter(); run(ck).mean().backward(); times.append(time.perf_counter() - t0)
+        print(f&quot;checkpoint={ck!s:5}: activations held {mb(held)}   median step {statistics.median(times[1:]) * 1e3:6.1f} ms&quot;)</code></pre></details>
+<p><strong>Explanation.</strong> 48 MiB → 3 MiB (six block inputs of 0.5 MiB) at about 1.3× to 1.6× step time. The first draft of this exercise
+timed with the meter attached and reported a 15× slowdown: the meter's Python pack hook interacted with checkpoint's own hooks. Never time an
+instrumented run.</p>
+<p><strong>Challenge.</strong> Checkpoint every second block. Predict memory and time, then measure.</p>
+
+<h2 id="exercise-10-detect-graph-retention">Exercise 10: Detect graph retention</h2>
+<p><strong>Problem.</strong> Write a step-end assertion that fails when anything from the step still holds graph memory.</p>
+<pre><code class="language-python">with meter.track():
+    for i in range(3):
+        loss = net(batch).relu().sum()
+        hist.append(loss)                     # the bug under test
+        # TODO: print meter.live_bytes ; then add an assertion that catches this</code></pre>
+<details class="output" open><summary>Captured output of p11_lab_solutions.py, PyTorch 2.15.0 (CPU)</summary><pre>######## Exercise 10: Detect retention: assert the graph is gone after each step.
+step 0: live saved =    0.250 MiB
+step 1: live saved =    0.500 MiB
+step 2: live saved =    0.750 MiB
+fix -&gt; hist.append(loss.item()); a step-end assertion `assert meter.live_bytes == 0` catches it</pre></details>
+<details><summary>Reference solution</summary><div class="codehead"><span>p11_lab_solutions.py</span><a href="code/p11_lab_solutions.py">view file</a></div><pre><code class="language-python">def ex10():
+    &quot;&quot;&quot;Detect retention: assert the graph is gone after each step.&quot;&quot;&quot;
+    net = nn.Linear(256, 256); hist = []
+    m = SavedTensorMeter(exclude_params=(net,))
+    with m.track():
+        for i in range(3):
+            loss = net(torch.randn(128, 256)).relu().sum()
+            hist.append(loss)                         # the bug under test
+            print(f&quot;step {i}: live saved = {mb(m.live_bytes)}&quot;)
+    print(&quot;fix -&gt; hist.append(loss.item()); a step-end assertion `assert meter.live_bytes == 0` catches it&quot;)</code></pre></details>
+<p><strong>Explanation.</strong> Live bytes rise 0.25 MiB per step, one graph per stored loss. After a correct step (backward done, no stored
+tensors), live bytes return to 0 once <code>loss</code> is reassigned, so the assertion is <code>meter.live_bytes == 0</code> after backward.</p>
+<p><strong>Challenge.</strong> Reproduce the closure leak from Part 4 inside a forward hook, then catch it with the same assertion.</p>
+
+<h2 id="exercise-11-compare-two-architectures">Exercise 11: Compare two architectures</h2>
+<p><strong>Problem.</strong> For Architectures A and B (Part 7), report parameters, Nodes and saved activations; then extend the script to the full Part 7 protocol.</p>
+<details class="output" open><summary>Captured output of p11_lab_solutions.py, PyTorch 2.15.0 (CPU)</summary><pre>######## Exercise 11: Architecture comparison skeleton (single seed, quick).
+ArchA: params=6,580 nodes=15 activations=   1.314 MiB
+ArchB: params=8,724 nodes=58 activations=   2.907 MiB</pre></details>
+<details><summary>Reference solution</summary><div class="codehead"><span>p11_lab_solutions.py</span><a href="code/p11_lab_solutions.py">view file</a></div><pre><code class="language-python">def ex11():
+    &quot;&quot;&quot;Architecture comparison skeleton (single seed, quick).&quot;&quot;&quot;
+    for cls in (ArchA, ArchB):
+        torch.manual_seed(0); mdl = cls()
+        m = SavedTensorMeter(exclude_params=(mdl,))
+        with m.track():
+            loss = mdl(torch.randn(64, 1, 16, 16)).logsumexp(-1).mean()
+        print(f&quot;{cls.__name__}: params={n_params(mdl):,} nodes={sum(count_nodes(loss).values())} activations={mb(m.live_bytes)}&quot;)</code></pre></details>
+<p><strong>Explanation.</strong> B records 3.9× the Nodes and 2.2× the activations for 1.33× the parameters; attention's cost is in the graph, not the
+weights.</p>
+<p><strong>Challenge.</strong> Add a wider Architecture A with the same parameter count as B. Does the conclusion of Part 7 change?</p>
+
+<h2 id="exercise-12-a-complete-graph-inspection-utility">Exercise 12: A complete graph inspection utility</h2>
+<p><strong>Problem.</strong> Build <code>GraphInspector</code> yourself from the Part 9 specification: forward and backward hooks, saved bytes per
+module, statistics, JSONL, with no graph retention. Smoke-test it on an MLP, then on the hybrid model.</p>
+<pre><code class="language-python">class GraphInspector:
+    def __init__(self, model, names=None, depth=1): ...
+    def attach(self): ...      # TODO: 4 hooks per module, keep the handles
+    def capture(self): ...     # TODO: saved_tensors_hooks with a module stack
+    def end_step(self): ...    # TODO: param / grad norms, append records
+    def detach(self): ...      # TODO: remove every handle</code></pre>
+<details class="output" open><summary>Captured output of p11_lab_solutions.py, PyTorch 2.15.0 (CPU)</summary><pre>######## Exercise 12: Graph inspection utility: see graph_inspector.py; smoke test on a 2-layer MLP.
+module | type | in_shape | out_shape | grad_fn | grad_norm
+----------------------------------------------------------
+0  | Linear | [4, 8] | [4, 16] | AddmmBackward0 | 2.12
+1  | ReLU | [4, 16] | [4, 16] | ReluBackward0 | None
+2  | Linear | [4, 16] | [4, 1] | AddmmBackward0 | 6.28</pre></details>
+<details><summary>Reference solution</summary><div class="codehead"><span>p11_lab_solutions.py</span><a href="code/p11_lab_solutions.py">view file</a></div><pre><code class="language-python">def ex12():
+    &quot;&quot;&quot;Graph inspection utility: see graph_inspector.py; smoke test on a 2-layer MLP.&quot;&quot;&quot;
+    net = nn.Sequential(nn.Linear(8, 16), nn.ReLU(), nn.Linear(16, 1))
+    with GraphInspector(net) as gi:
+        with gi.capture():
+            net(torch.randn(4, 8)).sum().backward()
+        gi.end_step()
+    print(gi.table(cols=(&quot;type&quot;, &quot;in_shape&quot;, &quot;out_shape&quot;, &quot;grad_fn&quot;, &quot;grad_norm&quot;)))</code></pre><p>The full utility is <a href="code/graph_inspector.py">graph_inspector.py</a>, explained in <a href="09-observability.html">Part 9</a>.</p></details>
+<p><strong>Explanation.</strong> The ReLU row has <code>grad_norm</code> None because it has no parameters. Its backward still ran, which you
+can see from its <code>grad_out_norm</code> if you add that column.</p>
+<p><strong>Challenge.</strong> Add (a) per-call records for modules used more than once, (b) a <code>dead_fraction</code> statistic per unit over
+a whole epoch, (c) an option that keeps device-side accumulators and syncs once per step.</p>
+<nav class="pager" aria-label="Pager"><a href="10-production.html"><small>Previous</small>10. Production performance</a><a href="12-synthesis.html"><small>Next</small>12. Synthesis</a></nav>
+<footer class="site">Built from verified scripts in <a href="code/">code/</a> (PyTorch 2.15.0 (CPU)). Visual style follows the PyTorch
+documentation theme for familiarity; this is a personal study guide, not an official PyTorch page.</footer>
+</article></main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#exercise-1-scalar-computational-graph">Exercise 1: Scalar computational graph</a></li><li><a href="#exercise-2-linear-regression-with-raw-autograd">Exercise 2: Linear regression with raw autograd</a></li><li><a href="#exercise-3-multi-layer-network-graph">Exercise 3: Multi-layer network graph</a></li><li><a href="#exercise-4-cnn-graph-inspection">Exercise 4: CNN graph inspection</a></li><li><a href="#exercise-5-attention-graph-inspection">Exercise 5: Attention graph inspection</a></li><li><a href="#exercise-6-transformer-block-instrumentation">Exercise 6: Transformer block instrumentation</a></li><li><a href="#exercise-7-multiple-losses-and-shared-parameters">Exercise 7: Multiple losses and shared parameters</a></li><li><a href="#exercise-8-retain-graph-and-create-graph">Exercise 8: retain_graph and create_graph</a></li><li><a href="#exercise-9-activation-checkpointing">Exercise 9: Activation checkpointing</a></li><li><a href="#exercise-10-detect-graph-retention">Exercise 10: Detect graph retention</a></li><li><a href="#exercise-11-compare-two-architectures">Exercise 11: Compare two architectures</a></li><li><a href="#exercise-12-a-complete-graph-inspection-utility">Exercise 12: A complete graph inspection utility</a></li></ul></nav>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/languages/python.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],ignoredTags:['pre','code','script']})"></script>
+<script>hljs.highlightAll();</script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({startOnLoad: true, securityLevel: "strict", theme: "base",
+  themeVariables: {fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif", fontSize: "14px",
+  primaryColor: "#FFF5F2", primaryBorderColor: "#DE3412", primaryTextColor: "#222832", lineColor: "#222832",
+  secondaryColor: "#EEF2F7", tertiaryColor: "#FFFFFF"}});
+</script>
+<script>
+const links=[...document.querySelectorAll('.toc a')];const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.classList.toggle('active',l.getAttribute('href')==='#'+e.target.id));}});},{rootMargin:'-80px 0px -70% 0px'});
+document.querySelectorAll('h2[id]').forEach(h=>io.observe(h));
+</script>
+</body></html>

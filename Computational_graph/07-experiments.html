@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Computational graphs in ML experiments | Autograd, inside out</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+</head><body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><a class="brand" href="index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="3" fill="#48566B"/><circle cx="19" cy="5" r="3" fill="#222832"/><circle cx="19" cy="19" r="3" fill="#DE3412"/><path d="M7.5 10.5 16.5 6M7.5 13.5 16.5 18" stroke="#222832" stroke-width="1.6"/></svg>Autograd, inside out</a>
+<span class="version">PyTorch 2.15</span>
+<nav aria-label="Site"><a href="index.html">Course map</a><a href="11-lab.html">Laboratory</a><a href="code/">Code</a>
+<a href="https://docs.pytorch.org/docs/2.15/notes/autograd.html">Autograd notes</a></nav></header>
+<div class="shell">
+<aside class="sidebar" aria-label="Parts"><h2>Parts</h2><ol><li><a href="01-fundamentals.html">1. Graph fundamentals</a></li><li><a href="02-pytorch-internals.html">2. PyTorch internals</a></li><li><a href="03-dynamic-graphs.html">3. Dynamic graphs</a></li><li><a href="04-lifecycle-memory.html">4. Lifecycle and memory</a></li><li><a href="05-architecture-analysis.html">5. Analysing an architecture</a></li><li><a href="06-visualization.html">6. Visualising graphs</a></li><li><a href="07-experiments.html" aria-current="page">7. Graphs in experiments</a></li><li><a href="08-transformers.html">8. Transformers</a></li><li><a href="09-observability.html">9. Observability</a></li><li><a href="10-production.html">10. Production performance</a></li><li><a href="11-lab.html">11. Laboratory</a></li><li><a href="12-synthesis.html">12. Synthesis</a></li></ol></aside>
+<main id="content"><article class="prose">
+<div class="crumb">Part 7 of 12</div>
+<h1>Computational graphs in ML experiments</h1>
+<p class="lede">The graph is a measuring instrument. It tells you which parameters a loss can reach, how strongly, at what activation cost,
+and where two objectives disagree. This part maps fourteen research situations to graph-level measurements, then runs a controlled
+comparison of two architectures, including the three design errors that had to be removed before the comparison meant anything.</p>
+
+<h2 id="research-situations-and-what-to-measure-in-the-graph">Research situations and what to measure in the graph</h2>
+<table>
+<thead><tr><th>Situation</th><th>Graph-level measurement</th><th>Mechanism</th></tr></thead>
+<tbody>
+<tr><td>1. Comparing two architectures</td><td>Node count, saved bytes, forward and backward latency, per-layer gradient norms, learning curves over seeds</td><td>Experiment below</td></tr>
+<tr><td>2. Alternative attention mechanisms</td><td>Saved bytes as a function of \(L\) (fit the exponent), Node types, output equality on fixed inputs</td><td>Keep the module interface identical and swap the implementation (Part 8 does softmax attention versus SDPA)</td></tr>
+<tr><td>3. Removing or adding a module</td><td>Parameter reachability: which <code>AccumulateGrad</code> nodes appear; change in saved bytes</td><td><code>graph_inspector.ablate()</code> swaps in <code>PassThrough</code>; <code>torch.fx</code> for permanent surgery</td></tr>
+<tr><td>4. Ablation studies</td><td>Loss or metric delta with the component replaced, over seeds and held-out data</td><td>Part 9, section 4</td></tr>
+<tr><td>5. Gradient flow analysis</td><td>\(\lVert\nabla_{\theta_l}L\rVert\) per layer; ratio first/last; gain \(\lVert\bar x\rVert/\lVert\bar y\rVert\) per block</td><td>Part 5, B2; inspector columns</td></tr>
+<tr><td>6. Vanishing gradients</td><td>Ratio first/last \(\ll 1\) (Part 5: \(5.9\times10^{-6}\) for 24 plain tanh layers)</td><td>Products of Jacobians with \(\lVert J\rVert &lt; 1\)</td></tr>
+<tr><td>7. Exploding gradients</td><td>Total norm returned by <code>clip_grad_norm_</code> over time; spikes before loss spikes</td><td>Products with \(\lVert J\rVert &gt; 1\); attention logits growing (Part 8)</td></tr>
+<tr><td>8. Dead neurons</td><td><code>frac_zero</code> of ReLU outputs per unit over a dataset; units with frac_zero = 1 receive zero gradient forever</td><td><code>ReluBackward0</code> multiplies by \(\mathbb 1[y&gt;0]\)</td></tr>
+<tr><td>9. Gradient conflicts</td><td>\(\cos(g_i, g_j)\) on shared parameters</td><td>Part 5, C</td></tr>
+<tr><td>10. Auxiliary loss analysis</td><td>Norm ratio \(\lVert\lambda g_{\text{aux}}\rVert/\lVert g_{\text{main}}\rVert\) and cosine, tracked over training</td><td>Separate <code>autograd.grad</code> calls on one retained graph</td></tr>
+<tr><td>11. Transfer learning</td><td>Census of <code>AccumulateGrad</code> nodes (should equal trainable tensors); saved bytes of frozen layers</td><td>Frozen weights get no edge, and their layers skip saving the inputs needed only for \(\bar W\)</td></tr>
+<tr><td>12. Knowledge distillation</td><td>Teacher's output has <code>grad_fn is None</code>; no teacher bytes saved</td><td>Teacher under <code>torch.inference_mode()</code> or <code>no_grad</code>; \(\mathcal L = T^2\,\mathrm{KL}(p_T^{\tau}\,\Vert\,p_S^{\tau})\)</td></tr>
+<tr><td>13. Fine-tuning (full, LoRA, adapters)</td><td>Trainable-parameter count versus <code>AccumulateGrad</code> count; activation memory, which falls less than you hope</td><td>See the note below</td></tr>
+<tr><td>14. Multi-task learning</td><td>Per-task gradient norms and pairwise cosines on the shared trunk</td><td>GradNorm, PCGrad, uncertainty weighting (Kendall et al., 2018)</td></tr>
+</tbody></table>
+<div class="impl"><p><span class="tag">Why freezing saves less activation memory than expected.</span> For \(Y = XW\), autograd saves \(X\) only if
+\(W\) needs a gradient, and \(W\) only if \(X\) needs one (Part 2, <code>MmBackward0</code> saved <code>mat2 = None</code>). A frozen layer
+<em>above</em> trainable layers still needs \(\bar X = \bar Y W^\top\) to pass the gradient down, and nonlinearities between layers still save
+their inputs. With LoRA on every layer, each frozen base matmul still has a trainable path below it, so the dominant activations stay. Most
+of the savings come from the optimizer state and the <code>.grad</code> buffers. Freezing a <em>prefix</em> of the network is different: nothing
+below needs gradients, so that prefix records no graph at all.</p></div>
+
+<h2 id="a-controlled-comparison-architecture-a-versus-b">A controlled comparison: Architecture A versus B</h2>
+<pre class="mermaid">flowchart LR
+  subgraph A["Architecture A"]
+    a1["x (B,1,16,16)"] --> a2["Conv 1→16, ReLU,<br/>Conv 16→16 stride 2"] --> a3["ReLU"] --> a4["flatten (B, 1024)"] --> a5["Linear → 4"]
+  end
+  subgraph B["Architecture B"]
+    b1["x (B,1,16,16)"] --> b2["same CNN"] --> b3["tokens (B, 64, 16)<br/>+ learned positions"] --> b4["LN → MHA (4 heads)"] --> b5["+ residual"] --> b6["flatten → Linear → 4"]
+    b3 --> b5
+  end
+</pre>
+<p><strong>Task</strong> (synthetic, so the ground truth is known): a 16×16 noisy image (σ = 0.5) contains a bright 3×3 blob (amplitude 1.0) in one
+quadrant and a dimmer distractor (0.75) in a random quadrant. The class is the quadrant of the <em>brighter</em> blob, so the model has to compare
+two regions. In principle that favours global mixing (attention) over local features.</p>
+<div class="codehead"><span>models.py</span><a href="code/models.py">view file</a></div><pre><code class="language-python"># ---------------- Part 7: the two architectures under comparison ----------------
+class ArchA(nn.Module):
+    &quot;&quot;&quot;CNN -&gt; ReLU -&gt; Linear&quot;&quot;&quot;
+    def __init__(self, c=16, n_classes=4, n_tok=64):
+        super().__init__()
+        self.cnn = nn.Sequential(nn.Conv2d(1, c, 3, padding=1), nn.ReLU(), nn.Conv2d(c, c, 3, stride=2, padding=1))
+        self.act = nn.ReLU()
+        self.fc = nn.Linear(c * n_tok, n_classes)
+
+    def forward(self, x):
+        h = self.act(self.cnn(x))                   # (B, C, 8, 8)
+        return self.fc(h.flatten(1))                # flatten keeps WHERE features are
+
+
+class ArchB(nn.Module):
+    &quot;&quot;&quot;CNN -&gt; Attention -&gt; Residual -&gt; Linear (tokens = spatial positions)&quot;&quot;&quot;
+    def __init__(self, c=16, n_classes=4, heads=4, n_tok=64):
+        super().__init__()
+        self.cnn = nn.Sequential(nn.Conv2d(1, c, 3, padding=1), nn.ReLU(), nn.Conv2d(c, c, 3, stride=2, padding=1))
+        self.pos = nn.Parameter(torch.zeros(1, n_tok, c))   # attention is permutation-equivariant without it
+        self.ln = nn.LayerNorm(c)
+        self.attn = nn.MultiheadAttention(c, heads, batch_first=True)
+        self.fc = nn.Linear(c * n_tok, n_classes)
+
+    def forward(self, x):
+        h = self.cnn(x).flatten(2).transpose(1, 2) + self.pos   # (B, N=64, C)
+        q = self.ln(h)
+        h = h + self.attn(q, q, q, need_weights=False)[0]       # residual
+        return self.fc(h.flatten(1))
+
+
+def quadrant_task(n, size=16, seed=0, noise=0.5, amps=(1.0, 0.75)):
+    &quot;&quot;&quot;Synthetic 4-class images: the class is the quadrant that holds a bright blob,
+    plus a distractor blob of lower intensity elsewhere (needs global comparison).&quot;&quot;&quot;
+    g = torch.Generator().manual_seed(seed)
+    x = noise * torch.randn(n, 1, size, size, generator=g)
+    y = torch.randint(0, 4, (n,), generator=g)
+    h = size // 2
+    for i in range(n):
+        for q, amp in ((int(y[i]), amps[0]), (int(torch.randint(0, 4, (1,), generator=g)), amps[1])):
+            r0, c0 = (q // 2) * h, (q % 2) * h
+            r, c = r0 + int(torch.randint(1, h - 3, (1,), generator=g)), c0 + int(torch.randint(1, h - 3, (1,), generator=g))
+            x[i, 0, r:r + 3, c:c + 3] += amp
+    return x, y</code></pre>
+<div class="codehead"><span>p07_compare.py</span><a href="code/p07_compare.py">view file</a></div><pre><code class="language-python">&quot;&quot;&quot;Part 7 - a controlled comparison of Arch A (CNN-&gt;ReLU-&gt;Linear) vs Arch B (CNN-&gt;Attn-&gt;Residual-&gt;Linear).&quot;&quot;&quot;
+import statistics as st
+import time
+import torch
+import torch.nn.functional as F
+from graph_utils import SavedTensorMeter, count_nodes
+from models import ArchA, ArchB, n_params, quadrant_task
+
+torch.set_num_threads(4)                      # fix the hardware budget for timing
+Xtr, Ytr = quadrant_task(2048, seed=0)
+Xte, Yte = quadrant_task(1024, seed=1)        # held-out, different generator seed
+
+
+def timing(model, x, reps=30):
+    fwd, bwd = [], []
+    for i in range(reps + 5):
+        t0 = time.perf_counter(); loss = model(x).logsumexp(-1).mean(); t1 = time.perf_counter()
+        loss.backward(); t2 = time.perf_counter(); model.zero_grad(set_to_none=True)
+        if i &gt;= 5:                            # discard warm-up iterations
+            fwd.append((t1 - t0) * 1e3); bwd.append((t2 - t1) * 1e3)
+    return st.median(fwd), st.median(bwd)
+
+
+def static_profile(cls):
+    torch.manual_seed(0); m = cls()
+    xb = Xtr[:64].clone()      # a slice is a VIEW: saving it would pin all of Xtr&#x27;s storage
+    meter = SavedTensorMeter(exclude_params=(m,))
+    with meter.track():
+        loss = F.cross_entropy(m(xb), Ytr[:64])
+    nodes = sum(count_nodes(loss).values())
+    act = meter.live_bytes
+    loss.backward()
+    layer_g = {n: p.grad.norm().item() for n, p in m.named_parameters() if p.dim() &gt; 1}
+    f, b = timing(m, xb)
+    return dict(params=n_params(m), nodes=nodes, act_kib=act / 1024, fwd_ms=f, bwd_ms=b, layer_g=layer_g)
+
+
+def train(cls, seed, steps=400, lr=3e-3, bs=64):
+    torch.manual_seed(seed)                   # seed controls init AND batch order
+    m = cls(); opt = torch.optim.AdamW(m.parameters(), lr=lr)
+    g = torch.Generator().manual_seed(seed); losses, gnorms, curve = [], [], {}
+    for s in range(steps):
+        if s % 20 == 0:
+            with torch.no_grad():
+                curve[s] = (m(Xte).argmax(-1) == Yte).float().mean().item()
+        idx = torch.randint(0, len(Xtr), (bs,), generator=g)
+        loss = F.cross_entropy(m(Xtr[idx]), Ytr[idx])
+        opt.zero_grad(set_to_none=True); loss.backward()
+        gnorms.append(torch.nn.utils.clip_grad_norm_(m.parameters(), float(&quot;inf&quot;)).item())  # measure only
+        opt.step(); losses.append(loss.item())                                               # .item(): no graph kept
+    with torch.no_grad():
+        acc = (m(Xte).argmax(-1) == Yte).float().mean().item()
+    tail = losses[-50:]
+    to95 = next((k for k, v in curve.items() if v &gt;= 0.80), steps)
+    return acc, st.mean(tail), st.pstdev(tail), max(gnorms), curve, to95
+
+
+for cls in (ArchA, ArchB):
+    p = static_profile(cls)
+    print(f&quot;== {cls.__name__}: {cls.__doc__}&quot;)
+    print(f&quot;   params={p[&#x27;params&#x27;]:,}  autograd nodes={p[&#x27;nodes&#x27;]}  saved activations={p[&#x27;act_kib&#x27;]:.0f} KiB (batch 64)&quot;)
+    print(f&quot;   median forward={p[&#x27;fwd_ms&#x27;]:.2f} ms  backward={p[&#x27;bwd_ms&#x27;]:.2f} ms  (bwd/fwd={p[&#x27;bwd_ms&#x27;] / p[&#x27;fwd_ms&#x27;]:.1f}x)&quot;)
+    print(&quot;   init grad norms:&quot;, {k: round(v, 3) for k, v in p[&quot;layer_g&quot;].items()})
+    runs = [train(cls, s) for s in range(5)]
+    accs = [r[0] for r in runs]
+    print(f&quot;   test acc over 5 seeds: {[round(a, 3) for a in accs]}  mean={st.mean(accs):.3f} ± {st.stdev(accs):.3f}&quot;)
+    print(f&quot;   last-50-step loss mean={st.mean(r[1] for r in runs):.3f}  within-run std={st.mean(r[2] for r in runs):.3f}&quot;
+          f&quot;  max grad norm={max(r[3] for r in runs):.2f}&quot;)
+    for k in (40, 100, 200, 380):
+        v = [r[4][k] for r in runs]
+        print(f&quot;   test acc at step {k:3d}: mean={st.mean(v):.3f} ± {st.stdev(v):.3f}&quot;)
+    s95 = [r[5] for r in runs]
+    print(f&quot;   steps to 80% test acc (400 = never): {s95}  mean={st.mean(s95):.0f}\n&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p07_compare.py, PyTorch 2.15.0 (CPU)</summary><pre>== ArchA: CNN -&gt; ReLU -&gt; Linear
+   params=6,580  autograd nodes=15  saved activations=1361 KiB (batch 64)
+   median forward=0.96 ms  backward=2.07 ms  (bwd/fwd=2.2x)
+   init grad norms: {&#x27;cnn.0.weight&#x27;: 0.034, &#x27;cnn.2.weight&#x27;: 0.112, &#x27;fc.weight&#x27;: 0.289}
+   test acc over 5 seeds: [0.82, 0.824, 0.846, 0.815, 0.815]  mean=0.824 ± 0.013
+   last-50-step loss mean=0.069  within-run std=0.036  max grad norm=3.54
+   test acc at step  40: mean=0.795 ± 0.008
+   test acc at step 100: mean=0.837 ± 0.012
+   test acc at step 200: mean=0.841 ± 0.009
+   test acc at step 380: mean=0.825 ± 0.005
+   steps to 80% test acc (400 = never): [60, 60, 40, 60, 60]  mean=56
+
+== ArchB: CNN -&gt; Attention -&gt; Residual -&gt; Linear (tokens = spatial positions)
+   params=8,724  autograd nodes=58  saved activations=2993 KiB (batch 64)
+   median forward=3.97 ms  backward=8.10 ms  (bwd/fwd=2.0x)
+   init grad norms: {&#x27;pos&#x27;: 0.066, &#x27;cnn.0.weight&#x27;: 0.054, &#x27;cnn.2.weight&#x27;: 0.464, &#x27;attn.in_proj_weight&#x27;: 0.14, &#x27;attn.out_proj.weight&#x27;: 0.121, &#x27;fc.weight&#x27;: 1.128}
+   test acc over 5 seeds: [0.823, 0.828, 0.827, 0.8, 0.819]  mean=0.820 ± 0.012
+   last-50-step loss mean=0.095  within-run std=0.046  max grad norm=8.86
+   test acc at step  40: mean=0.790 ± 0.012
+   test acc at step 100: mean=0.823 ± 0.008
+   test acc at step 200: mean=0.837 ± 0.009
+   test acc at step 380: mean=0.822 ± 0.013
+   steps to 80% test acc (400 = never): [80, 40, 60, 80, 60]  mean=64</pre></details>
+
+<h3 id="results">Results</h3>
+<table>
+<thead><tr><th>Metric</th><th>A: CNN → ReLU → Linear</th><th>B: CNN → Attention → Residual → Linear</th><th>B / A</th></tr></thead>
+<tbody>
+<tr><td>Parameters</td><td>6,580</td><td>8,724</td><td>1.33</td></tr>
+<tr><td>Autograd Nodes per step</td><td>15</td><td>58</td><td>3.9</td></tr>
+<tr><td>Saved activations (batch 64)</td><td>1,361 KiB</td><td>2,993 KiB</td><td>2.2</td></tr>
+<tr><td>Forward latency (median, 4 threads)</td><td>0.96 ms</td><td>3.97 ms</td><td>4.1</td></tr>
+<tr><td>Backward latency</td><td>2.07 ms</td><td>8.10 ms</td><td>3.9</td></tr>
+<tr><td>Test accuracy, step 400, 5 seeds</td><td>0.824 ± 0.013</td><td>0.820 ± 0.012</td><td>no difference</td></tr>
+<tr><td>Steps to 80% test accuracy</td><td>56</td><td>64</td><td>no difference</td></tr>
+<tr><td>Max gradient norm during training</td><td>3.54</td><td>8.86</td><td>2.5</td></tr>
+</tbody></table>
+<p><strong>Conclusion.</strong> On this task, adding attention costs about 4 times the latency and 2.2 times the activation memory, makes gradient
+norm spikes 2.5 times larger, and buys no accuracy: the 0.004 difference in means is a third of one standard deviation. Both models peak
+around step 200 (0.84) and then overfit (training loss 0.07 to 0.10 while test accuracy falls). The defensible statement is "no evidence that
+B is better here; A is preferred on cost". It is <em>not</em> "attention does not help with relational tasks". One synthetic task, small models
+and one optimiser setting cannot support that.</p>
+
+<h3 id="three-errors-removed-before-this-result-was-valid">Three errors removed before this result was valid</h3>
+<div class="warn">
+<p><span class="tag">1. A confound that disabled the hypothesis.</span> The first version mean-pooled the CNN features in A and the tokens in B before the
+classifier. Mean pooling discards position, and attention without positional encodings is permutation-equivariant, so <em>neither model could
+know which quadrant</em> held the blob. Both scored about 45%, and their difference was meaningless. Fix: flatten (A, B) and learned positions (B).
+Before comparing, check that every model can represent the information the task needs.</p>
+<p><span class="tag">2. A ceiling effect.</span> With an easier task, both models reached 99.9% within 25 steps, so no metric could tell them apart. Fix: a
+harder signal, plus learning-curve metrics (accuracy at fixed steps, steps to threshold) instead of final accuracy alone.</p>
+<p><span class="tag">3. A measurement artefact.</span> The activation measurement first used <code>Xtr[:64]</code>, a <em>view</em> of the 2048-image
+training tensor. The conv saved its input, the input's storage is the whole dataset, so the meter reported 2 MiB too much for both models. A
+saved view keeps its entire base storage alive. This is a real production leak pattern too (saving a slice of a large buffer), so the measurement
+was right and the experiment was wrong. Fix: <code>Xtr[:64].clone()</code>.</p>
+</div>
+
+<h2 id="making-an-architecture-comparison-scientifically-valid">Making an architecture comparison scientifically valid</h2>
+<ol>
+<li><strong>State the hypothesis and the decision rule first.</strong> For example: "B improves held-out accuracy by at least 1 point at no more than 2× training cost."</li>
+<li><strong>Control capacity.</strong> Report parameters <em>and</em> compute. If B has more parameters, add a variant of A with matched parameters (wider), so the comparison is not just "bigger wins".</li>
+<li><strong>Control the training recipe.</strong> Same data order (seeded generator), same optimiser, same steps; tune the learning rate per architecture with the same budget, or tune neither.</li>
+<li><strong>Seeds.</strong> At least 3 to 5, reporting mean ± standard deviation and every individual run. With \(n\) seeds a difference smaller than about \(2\sigma/\sqrt{n}\) is noise. Use a Welch t-test or a bootstrap interval if a claim depends on it.</li>
+<li><strong>Measure the cost honestly.</strong> Median latency after warm-up, fixed thread count, inputs cloned, no instrumentation in timed regions (while this course was being built, timing a checkpointed run with the saved-tensor meter still attached inflated it 15-fold; lab exercise 9 now times without the meter). Activation memory from saved-tensor hooks or <code>torch.cuda.max_memory_allocated</code> after <code>reset_peak_memory_stats</code>.</li>
+<li><strong>Look at curves, not just the endpoint.</strong> Ceiling and overfitting hide in final numbers.</li>
+<li><strong>Check representational sanity.</strong> Can each model, in principle, solve the task? A quick overfit-one-batch test catches confounds like error 1.</li>
+<li><strong>Gradient diagnostics as supporting evidence.</strong> Gradient norm traces, the first/last ratio and dead-unit fractions explain <em>why</em> one model trains better. They do not replace the outcome metric.</li>
+</ol>
+<nav class="pager" aria-label="Pager"><a href="06-visualization.html"><small>Previous</small>6. Visualising graphs</a><a href="08-transformers.html"><small>Next</small>8. Transformers</a></nav>
+<footer class="site">Built from verified scripts in <a href="code/">code/</a> (PyTorch 2.15.0 (CPU)). Visual style follows the PyTorch
+documentation theme for familiarity; this is a personal study guide, not an official PyTorch page.</footer>
+</article></main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#research-situations-and-what-to-measure-in-the-graph">Research situations and what to measure in the graph</a></li><li><a href="#a-controlled-comparison-architecture-a-versus-b">A controlled comparison: Architecture A versus B</a></li><li><a href="#making-an-architecture-comparison-scientifically-valid">Making an architecture comparison scientifically valid</a></li></ul></nav>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/languages/python.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],ignoredTags:['pre','code','script']})"></script>
+<script>hljs.highlightAll();</script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({startOnLoad: true, securityLevel: "strict", theme: "base",
+  themeVariables: {fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif", fontSize: "14px",
+  primaryColor: "#FFF5F2", primaryBorderColor: "#DE3412", primaryTextColor: "#222832", lineColor: "#222832",
+  secondaryColor: "#EEF2F7", tertiaryColor: "#FFFFFF"}});
+</script>
+<script>
+const links=[...document.querySelectorAll('.toc a')];const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.classList.toggle('active',l.getAttribute('href')==='#'+e.target.id));}});},{rootMargin:'-80px 0px -70% 0px'});
+document.querySelectorAll('h2[id]').forEach(h=>io.observe(h));
+</script>
+</body></html>

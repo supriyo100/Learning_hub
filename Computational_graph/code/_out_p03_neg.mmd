@@ -1,0 +1,35 @@
+flowchart TB
+  R(["out.sum()"]):::root
+  R -.grad=1.-> n0
+  n0["SumBackward0"]:::op
+  n1["AddmmBackward0"]:::op
+  n2["AccumulateGrad<br/>output.bias (1,)"]:::leaf
+  n3["GeluBackward0"]:::op
+  n4["TBackward0"]:::op
+  n5["AddmmBackward0"]:::op
+  n6["AccumulateGrad<br/>output.weight (1, 8)"]:::leaf
+  n7["AccumulateGrad<br/>layer2.2.bias (8,)"]:::leaf
+  n8["TanhBackward0"]:::op
+  n9["TBackward0"]:::op
+  n10["AddmmBackward0"]:::op
+  n11["AccumulateGrad<br/>layer2.2.weight (8, 16)"]:::leaf
+  n12["AccumulateGrad<br/>layer2.0.bias (16,)"]:::leaf
+  n13["TBackward0"]:::op
+  n14["AccumulateGrad<br/>layer2.0.weight (16, 8)"]:::leaf
+  n0 --> n1
+  n1 --> n2
+  n1 --> n3
+  n1 --> n4
+  n3 --> n5
+  n4 --> n6
+  n5 --> n7
+  n5 --> n8
+  n5 --> n9
+  n8 --> n10
+  n9 --> n11
+  n10 --> n12
+  n10 --> n13
+  n13 --> n14
+  classDef root fill:#fff,stroke:#DE3412,stroke-width:2px;
+  classDef op fill:#fff5f2,stroke:#DE3412,color:#222832;
+  classDef leaf fill:#eef2f7,stroke:#48566B,color:#222832;

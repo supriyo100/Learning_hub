@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Final architectural understanding | Autograd, inside out</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+</head><body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><a class="brand" href="index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="3" fill="#48566B"/><circle cx="19" cy="5" r="3" fill="#222832"/><circle cx="19" cy="19" r="3" fill="#DE3412"/><path d="M7.5 10.5 16.5 6M7.5 13.5 16.5 18" stroke="#222832" stroke-width="1.6"/></svg>Autograd, inside out</a>
+<span class="version">PyTorch 2.15</span>
+<nav aria-label="Site"><a href="index.html">Course map</a><a href="11-lab.html">Laboratory</a><a href="code/">Code</a>
+<a href="https://docs.pytorch.org/docs/2.15/notes/autograd.html">Autograd notes</a></nav></header>
+<div class="shell">
+<aside class="sidebar" aria-label="Parts"><h2>Parts</h2><ol><li><a href="01-fundamentals.html">1. Graph fundamentals</a></li><li><a href="02-pytorch-internals.html">2. PyTorch internals</a></li><li><a href="03-dynamic-graphs.html">3. Dynamic graphs</a></li><li><a href="04-lifecycle-memory.html">4. Lifecycle and memory</a></li><li><a href="05-architecture-analysis.html">5. Analysing an architecture</a></li><li><a href="06-visualization.html">6. Visualising graphs</a></li><li><a href="07-experiments.html">7. Graphs in experiments</a></li><li><a href="08-transformers.html">8. Transformers</a></li><li><a href="09-observability.html">9. Observability</a></li><li><a href="10-production.html">10. Production performance</a></li><li><a href="11-lab.html">11. Laboratory</a></li><li><a href="12-synthesis.html" aria-current="page">12. Synthesis</a></li></ol></aside>
+<main id="content"><article class="prose">
+<div class="crumb">Part 12 of 12</div>
+<h1>Final architectural understanding</h1>
+<p class="lede">The twelve questions this course set out to answer, each answered briefly with a pointer to the evidence. Then the whole
+method is applied, end to end, to an architecture none of the earlier parts used: convolution, a multi-scale frequency transform, spectral
+channel attention, a ViT and nested self-attention.</p>
+
+<h2 id="the-twelve-questions">The twelve questions</h2>
+<table>
+<thead><tr><th>Question</th><th>Answer</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>1. Where does PyTorch maintain the computational graph?</td><td>In C++ <code>Node</code> objects (node.h) owned by the output tensor's <code>AutogradMeta.grad_fn_</code>, linked by <code>next_edges_</code>, ending at <code>AccumulateGrad</code> nodes that own the leaves. There is no separate graph object and no stored forward graph.</td><td><a href="02-pytorch-internals.html">Part 2</a></td></tr>
+<tr><td>2. How is it dynamically constructed?</td><td>Each differentiable op, dispatched through the Autograd key while grad mode is on and an input requires grad, creates its backward Node, saves its operands and sets the output's <code>grad_fn</code>. Python control flow only decides which ops run.</td><td><a href="03-dynamic-graphs.html">Part 3</a></td></tr>
+<tr><td>3. How are backward dependencies stored?</td><td>As edges <code>(Node, input_nr)</code>. Before running, the engine counts incoming edges per Node; a Node runs when its count reaches zero, with gradients from several edges summed in its InputBuffer; ties go to higher <code>sequence_nr</code>.</td><td><a href="02-pytorch-internals.html#the-autograd-engine">Part 2</a></td></tr>
+<tr><td>4. Why does autograd need intermediate activations?</td><td>Local derivatives depend on forward values (\(2x\), \(X^\top\bar Y\), \(P\odot(\cdot)\)). Each Node saves exactly what its formula reads, and only for inputs that need gradients.</td><td><a href="01-fundamentals.html">Part 1</a>, <a href="08-transformers.html">Part 8</a></td></tr>
+<tr><td>5. When should a graph be retained?</td><td>Only to traverse the same recorded graph again: several <code>autograd.grad</code> calls over a shared subgraph, or higher-order derivatives (<code>create_graph</code>).</td><td><a href="04-lifecycle-memory.html#decision-table-retain-or-release">Part 4</a></td></tr>
+<tr><td>6. When should it be released?</td><td>Always otherwise. Backward releases saved tensors node by node; dropping the last reference to the root frees the Nodes. Release early by storing scalars, detaching recurrent state, and keeping no graph-connected tensor in containers, closures or attributes.</td><td><a href="04-lifecycle-memory.html">Part 4</a>, <a href="10-production.html">Part 10</a></td></tr>
+<tr><td>7. How can I inspect an individual component?</td><td>Hooks at its boundary (shapes, statistics, gradient in and out, latency), saved-tensor hooks for its activation memory, its <code>grad_fn</code> subgraph for ops, and isolation on its real captured input with a random cotangent for its backward gain.</td><td><a href="05-architecture-analysis.html#a-component-level-analysis">Part 5A</a>, <a href="09-observability.html">Part 9</a></td></tr>
+<tr><td>8. How can I inspect the collaboration between components?</td><td>Jacobian-sparsity probes for dependency structure; gradient norms across depth; separate per-loss gradients on shared parameters (norm ratio and cosine); the backward graph to see where branches merge.</td><td><a href="05-architecture-analysis.html#b-component-interaction-analysis">Part 5B, 5C</a></td></tr>
+<tr><td>9. How can I identify gradient-flow problems?</td><td>First/last-layer gradient ratio (vanishing), total-norm spikes (exploding), frac_zero of activations (dead units), saturated softmax rows (dead attention heads), per-component gain far from 1, negative cosines between losses (conflict), non-finite values localised by completion order or <code>detect_anomaly</code>.</td><td><a href="05-architecture-analysis.html">Part 5</a>, <a href="07-experiments.html">Part 7</a>, <a href="09-observability.html">Part 9</a></td></tr>
+<tr><td>10. How can I compare architectures scientifically?</td><td>Pre-registered hypothesis; matched training recipe; capacity and compute reported; at least 3 to 5 seeds paired by seed; learning curves, not only endpoints; a representational sanity check; cost measured without instrumentation.</td><td><a href="07-experiments.html">Part 7</a>, and below</td></tr>
+<tr><td>11. How can I optimise memory and execution?</td><td>Measure saved bytes per component first; then fused attention, activation checkpointing, autocast, CPU offload, freezing prefixes, gradient accumulation; <code>torch.compile</code> for dispatch and fusion; avoid the ten mistakes.</td><td><a href="06-visualization.html">Part 6</a>, <a href="08-transformers.html">Part 8</a>, <a href="10-production.html">Part 10</a></td></tr>
+<tr><td>12. How do I build a reusable observability framework?</td><td>The four hook families, plus a module stack for attribution, records of Python scalars only, removable handles, JSONL output, ablation and NaN localisation; diagnose in eager mode, sample steps on GPU.</td><td><a href="09-observability.html">Part 9</a>, <a href="code/graph_inspector.py">graph_inspector.py</a></td></tr>
+</tbody></table>
+
+<h2 id="the-architecture-observability-framework">The architecture observability framework</h2>
+<pre class="mermaid">flowchart TB
+  M["MODEL ARCHITECTURE"] --> GI["GRAPH INSPECTOR<br/>GraphInspector + SavedTensorMeter + graph walk"]
+  GI --> FA["Forward analysis"] & BA["Backward analysis"] & MA["Memory analysis"]
+  FA --> H1["forward hooks<br/>shapes, stats, NaN, grad_fn, latency"]
+  BA --> H2["full backward hooks + .grad<br/>gain, norms, conflicts"]
+  MA --> H3["saved_tensors_hooks + profiler<br/>bytes per component, timeline"]
+  H1 & H2 & H3 --> ET["EXPERIMENT TRACKER<br/>JSONL → MLflow / pandas"]
+  ET --> AB["ABLATION + SEEDS<br/>ablate(), paired by seed"]
+  AB --> CR["COMPARISON REPORT"]
+</pre>
+<table>
+<thead><tr><th>Capability</th><th>What it observes</th><th>Implementation in this course</th></tr></thead>
+<tbody>
+<tr><td>Forward hooks</td><td>Input and output shapes, activation statistics</td><td><code>GraphInspector._pre_fwd</code> / <code>_post_fwd</code></td></tr>
+<tr><td>Backward hooks</td><td>Gradient propagation through each component</td><td><code>_pre_bwd</code> / <code>_post_bwd</code> (full module hooks)</td></tr>
+<tr><td>Autograd graph</td><td>Operation dependencies, saved tensors</td><td><code>graph_utils.walk</code>, <code>print_tree</code>, <code>to_mermaid</code>, <code>count_nodes</code></td></tr>
+<tr><td>Tensor inspection</td><td><code>grad_fn</code>, <code>requires_grad</code></td><td>Forward-hook record fields</td></tr>
+<tr><td>Gradient analysis</td><td>Norms, ratios, distributions, conflicts</td><td><code>end_step()</code>; per-loss <code>autograd.grad</code> (Part 5C)</td></tr>
+<tr><td>Memory profiler</td><td>Activation bytes per component; allocator timeline</td><td><code>SavedTensorMeter</code>, inspector <code>saved_bytes</code>; <code>torch.profiler</code>, CUDA memory snapshots</td></tr>
+<tr><td>Execution profiler</td><td>Forward and backward latency</td><td>Inspector timings (diagnostic); profiler (authoritative)</td></tr>
+<tr><td>Activation analysis</td><td>Mean, std, min, max, fraction zero</td><td><code>_stats</code></td></tr>
+<tr><td>NaN detection</td><td>First producer of a non-finite value</td><td><code>nonfinite</code> + <code>fwd_seq</code>; <code>detect_anomaly</code></td></tr>
+<tr><td>Ablation framework</td><td>Component contribution</td><td><code>ablate()</code> with <code>PassThrough</code>, paired seeds</td></tr>
+</tbody></table>
+<div class="note"><p><span class="tag">Four graphs, four questions (Part 6).</span> <code>torch.fx</code> captures the module operations
+<code>forward</code> calls; autograd tracks the differentiable operations actually executed; the module tree shows ownership; the profiler
+shows cost. When a result surprises you, first ask which of the four you are looking at.</p></div>
+
+<h2 id="the-method-applied-to-a-new-architecture">The method applied to a new architecture</h2>
+<pre class="mermaid">flowchart LR
+  I["image (B,1,32,32)"] --> S["Conv stem<br/>(B,16,16,16)"] --> FF["Multi-scale FFT<br/>rfft2 · complex filter · irfft2<br/>at scales 1 and 1/2"] --> SA["Spectral channel attention<br/>gate from |FFT|² energy"]
+  SA --> P["patchify 4×4<br/>(B,16 tokens,32)"] --> V["ViT: 2 pre-LN blocks"] --> N["Nested self-attention<br/>inner 2×2 windows,<br/>outer over windows"] --> H["head → 4 classes"]
+</pre>
+<p>The task: 32×32 images of oriented sinusoidal gratings in heavy noise, with the class given by the spatial-frequency band. Frequency-domain
+components should, in principle, be the right inductive bias.</p>
+<div class="codehead"><span>p12_spectral_architecture.py</span><a href="code/p12_spectral_architecture.py">view file</a></div><pre><code class="language-python">class MultiScaleFFT(nn.Module):
+    &quot;&quot;&quot;Learnable per-channel complex filters applied in the 2-D Fourier domain at scales 1 and 1/2.&quot;&quot;&quot;
+    def __init__(self, c, h, w, scales=(1, 2)):
+        super().__init__()
+        self.scales = scales
+        self.filters = nn.ParameterList(
+            nn.Parameter(torch.randn(c, h // s, w // s // 2 + 1, 2) * 0.02 + torch.tensor([1.0, 0.0])) for s in scales)
+
+    def forward(self, x):                                       # (B, C, H, W)
+        out = x
+        for s, wgt in zip(self.scales, self.filters):
+            xs = F.avg_pool2d(x, s) if s &gt; 1 else x
+            X = torch.fft.rfft2(xs, norm=&quot;ortho&quot;)               # complex (B, C, H/s, W/s/2+1)
+            Y = torch.fft.irfft2(X * torch.view_as_complex(wgt), s=xs.shape[-2:], norm=&quot;ortho&quot;)
+            out = out + (F.interpolate(Y, scale_factor=s, mode=&quot;nearest&quot;) if s &gt; 1 else Y)
+        return out / len(self.scales)
+
+
+class SpectralChannelAttention(nn.Module):
+    &quot;&quot;&quot;Squeeze-excite gate driven by each channel&#x27;s spectral energy (low vs high frequency).&quot;&quot;&quot;
+    def __init__(self, c, r=4):
+        super().__init__()
+        self.mlp = nn.Sequential(nn.Linear(2 * c, c // r), nn.GELU(), nn.Linear(c // r, c))
+
+    def forward(self, x):
+        P = torch.fft.rfft2(x, norm=&quot;ortho&quot;).abs().pow(2)       # power spectrum (B, C, H, W/2+1)
+        h = P.shape[-2] // 4
+        low, high = P[..., :h, :h].mean((-2, -1)), P.mean((-2, -1))
+        gate = torch.sigmoid(self.mlp(torch.cat([low, high], -1).log1p()))
+        return x * gate[..., None, None]
+
+
+class NestedSelfAttention(nn.Module):
+    &quot;&quot;&quot;Inner attention within w x w windows, outer attention across window summaries, broadcast back.&quot;&quot;&quot;
+    def __init__(self, d, heads, grid, w=2):
+        super().__init__()
+        self.g, self.w = grid, w
+        self.inner = nn.MultiheadAttention(d, heads, batch_first=True)
+        self.outer = nn.MultiheadAttention(d, heads, batch_first=True)
+        self.ln1, self.ln2 = nn.LayerNorm(d), nn.LayerNorm(d)
+
+    def forward(self, t):                                       # (B, N=g*g, D)
+        B, N, D = t.shape; g, w = self.g, self.w; n = g // w
+        win = t.view(B, n, w, n, w, D).permute(0, 1, 3, 2, 4, 5).reshape(B * n * n, w * w, D)
+        h = self.ln1(win)
+        win = win + self.inner(h, h, h, need_weights=False)[0]
+        summ = self.ln2(win.mean(1).view(B, n * n, D))
+        summ = self.outer(summ, summ, summ, need_weights=False)[0]
+        win = win + summ.reshape(B * n * n, 1, D)
+        return win.view(B, n, n, w, w, D).permute(0, 1, 3, 2, 4, 5).reshape(B, N, D)
+
+
+class SpectralViT(nn.Module):
+    def __init__(self, c=16, d=32, img=32, patch=4, n_classes=4):
+        super().__init__()
+        self.stem = nn.Sequential(nn.Conv2d(1, c, 3, stride=2, padding=1), nn.GELU())      # 32 -&gt; 16
+        self.fft = MultiScaleFFT(c, img // 2, img // 2)
+        self.spec_attn = SpectralChannelAttention(c)
+        self.patch = nn.Conv2d(c, d, patch, stride=patch)                                  # 16 -&gt; 4x4 tokens
+        grid = img // 2 // patch
+        self.pos = nn.Parameter(torch.zeros(1, grid * grid, d))
+        self.vit = nn.Sequential(SelfAttentionBlock(d, 4), SelfAttentionBlock(d, 4))
+        self.nested = NestedSelfAttention(d, 4, grid)
+        self.head = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, n_classes))
+
+    def forward(self, x):
+        h = self.spec_attn(self.fft(self.stem(x)))
+        t = self.patch(h).flatten(2).transpose(1, 2) + self.pos
+        return self.head(self.nested(self.vit(t)).mean(1))
+
+
+def gratings(n, size=32, seed=0):
+    &quot;&quot;&quot;4 classes = spatial frequency band of an oriented sinusoidal grating, plus noise.&quot;&quot;&quot;
+    g = torch.Generator().manual_seed(seed)
+    y = torch.randint(0, 4, (n,), generator=g)
+    freqs = torch.tensor([2.0, 4.0, 6.0, 8.0])
+    yy, xx = torch.meshgrid(torch.arange(size).float(), torch.arange(size).float(), indexing=&quot;ij&quot;)
+    theta = torch.rand(n, generator=g) * torch.pi
+    phase = torch.rand(n, generator=g) * 2 * torch.pi
+    f = freqs[y] * 2 * torch.pi / size
+    arg = f[:, None, None] * (xx * torch.cos(theta)[:, None, None] + yy * torch.sin(theta)[:, None, None]) + phase[:, None, None]
+    return (torch.sin(arg) + 1.4 * torch.randn(n, size, size, generator=g))[:, None], y</code></pre>
+
+<h3 id="steps-1-to-3-census-component-table-graph-contents">Steps 1 to 3: census, component table, graph contents</h3>
+<details class="output" open><summary>Captured output of p12_spectral_architecture.py, PyTorch 2.15.0 (CPU)</summary><pre>== 1. Census ==
+  stem       Sequential                 params=   160
+  fft        MultiScaleFFT              params= 5,888
+  spec_attn  SpectralChannelAttention   params=   212
+  patch      Conv2d                     params= 8,224
+  vit        Sequential                 params=25,408
+  nested     NestedSelfAttention        params= 8,576
+  head       Sequential                 params=   196
+
+== 2. One instrumented step (component level) ==
+module     | in_shape | out_shape | saved_bytes | grad_out_norm | grad_in_norm | grad_norm
+------------------------------------------------------------------------------------------
+stem       | [32, 1, 32, 32] | [32, 16, 16, 16] | 640K | 0.0823 | None | 0.416
+fft        | [32, 16, 16, 16] | [32, 16, 16, 16] | 1888K | 0.0722 | 0.0823 | 0.0574
+spec_attn  | [32, 16, 16, 16] | [32, 16, 16, 16] | 1901K | 0.145 | 0.0722 | 0.182
+patch      | [32, 16, 16, 16] | [32, 32, 4, 4] | 512K | 0.254 | 0.145 | 3.73
+vit        | [32, 16, 32] | [32, 16, 32] | 2208K | 0.0566 | 0.254 | 2.5
+nested     | [32, 16, 32] | [32, 16, 32] | 575K | 0.033 | 0.0566 | 1.1
+head       | [32, 32] | [32, 4] | 8448 | 0.156 | 0.132 | 0.95
+  backward gain |dx|/|dy|: {&#x27;fft&#x27;: 1.14, &#x27;spec_attn&#x27;: 0.5, &#x27;patch&#x27;: 0.57, &#x27;vit&#x27;: 4.48, &#x27;nested&#x27;: 1.71, &#x27;head&#x27;: 0.85}
+
+== 3. What the autograd graph contains for the new components ==
+  FFT / complex Nodes: {&#x27;FftR2CBackward0&#x27;: 3, &#x27;FftC2RBackward0&#x27;: 2, &#x27;ViewAsComplexBackward0&#x27;: 2, &#x27;AbsBackward0&#x27;: 1}
+  total Nodes: 259 | attention Nodes: {&#x27;ScaledDotProductFlashAttentionForCpuBackward0&#x27;: 4}</pre></details>
+<ul>
+<li><strong>Autograd handles the FFT path natively.</strong> <code>FftR2CBackward0</code>, <code>FftC2RBackward0</code>, <code>ViewAsComplexBackward0</code>
+and <code>AbsBackward0</code> appear in the graph. Complex intermediates are differentiated with Wirtinger calculus (autograd notes, "Autograd for
+complex numbers"), and the final real loss gives real gradients for the real parameters that view as complex.</li>
+<li><strong>Memory does not follow parameter count.</strong> Spectral channel attention has 212 parameters and saves about 1.9 MiB, close to the ViT's
+2.2 MiB for 25,408 parameters, because it saves complex spectra (8 bytes per element) and their magnitudes. On a larger image this component, not the
+Transformer, would be the first memory target.</li>
+<li><strong>The backward gain flags one component.</strong> <code>spec_attn</code> passes back only 0.50 of the gradient it receives. Its sigmoid gate
+starts near 0.5 and multiplies both the forward signal and the backward gradient. Everything upstream (the FFT and the stem) learns through a
+halved signal. That is a hypothesis, and step 6 tests it.</li>
+<li>The ViT's gain of about 4.5 is the residual effect from Part 5. The input gradient collects every skip path, and the positional parameters add another route.</li>
+</ul>
+
+<h3 id="step-4-verify-every-hand-written-component">Step 4: verify every hand-written component</h3>
+<details class="output" open><summary>Captured output of p12_spectral_architecture.py, PyTorch 2.15.0 (CPU)</summary><pre>== 4. Verify the hand-written spectral path with gradcheck (float64) ==
+  gradcheck MultiScaleFFT  : True
+  gradcheck SpectralChanAtt: True</pre></details>
+<p>Both new modules match finite differences in float64. Do this before trusting any gradient statistic from a new component: a wrong backward
+makes every later measurement meaningless.</p>
+
+<h3 id="steps-5-and-6-memory-then-attribution-by-paired-ablation">Steps 5 and 6: memory, then attribution by paired ablation</h3>
+<div class="codehead"><span>p12_spectral_architecture.py</span><a href="code/p12_spectral_architecture.py">view file</a></div><pre><code class="language-python">def run(seed, ablated=None, steps=200):
+    torch.manual_seed(seed); m = SpectralViT(); opt = torch.optim.AdamW(m.parameters(), lr=3e-3)
+    w0 = [f.detach().clone() for f in m.fft.filters]
+    g = torch.Generator().manual_seed(seed)              # same batches for every variant of a seed
+    ctx = ablate(m, ablated) if ablated else torch.autograd.graph.saved_tensors_hooks(lambda t: t, lambda t: t)
+    with ctx:
+        for _ in range(steps):
+            idx = torch.randint(0, len(Xtr), (64,), generator=g)
+            loss = F.cross_entropy(m(Xtr[idx]), Ytr[idx])
+            opt.zero_grad(set_to_none=True); loss.backward(); opt.step()
+        with torch.no_grad():
+            acc = (m(Xte).argmax(-1) == Yte).float().mean().item()
+    drift = max(((f.detach() - f0).norm() / f0.norm()).item() for f, f0 in zip(m.fft.filters, w0))
+    return acc, drift
+
+
+res = {v: [run(s, v) for s in range(3)] for v in (None, &quot;fft&quot;, &quot;spec_attn&quot;, &quot;nested&quot;)}
+full = [a for a, _ in res[None]]
+print(f&quot;  full model           test acc {st.mean(full):.3f} ± {st.stdev(full):.3f}  {[round(a, 3) for a in full]}&quot;)
+for v in (&quot;fft&quot;, &quot;spec_attn&quot;, &quot;nested&quot;):
+    accs = [a for a, _ in res[v]]
+    diffs = [a - f for a, f in zip(accs, full)]          # PAIRED by seed: same init stream, same batches
+    print(f&quot;  without {v:12s} test acc {st.mean(accs):.3f} ± {st.stdev(accs):.3f}   paired Δ vs full: &quot;
+          f&quot;{st.mean(diffs):+.3f} ± {st.stdev(diffs):.3f}  {[round(d, 3) for d in diffs]}&quot;)
+print(&quot;  FFT filter drift from init, ||W - W0|| / ||W0||, full model:&quot;, [round(d, 4) for _, d in res[None]])</code></pre>
+<details class="output" open><summary>Captured output of p12_spectral_architecture.py, PyTorch 2.15.0 (CPU)</summary><pre>== 5. Activation memory per component (batch 32) ==
+  whole model:    6.347 MiB; per component (from step 2): {&#x27;stem&#x27;: &#x27;640 KiB&#x27;, &#x27;fft&#x27;: &#x27;1888 KiB&#x27;, &#x27;spec_attn&#x27;: &#x27;1901 KiB&#x27;, &#x27;patch&#x27;: &#x27;512 KiB&#x27;, &#x27;vit&#x27;: &#x27;2208 KiB&#x27;, &#x27;nested&#x27;: &#x27;575 KiB&#x27;, &#x27;head&#x27;: &#x27;8 KiB&#x27;}
+
+== 6. Attribution: train full model vs ablations, 3 seeds each ==
+  full model           test acc 0.932 ± 0.032  [0.953, 0.895, 0.947]
+  without fft          test acc 0.925 ± 0.042   paired Δ vs full: -0.007 ± 0.010  [0.0, -0.018, -0.002]
+  without spec_attn    test acc 0.959 ± 0.015   paired Δ vs full: +0.027 ± 0.021  [0.021, 0.051, 0.01]
+  without nested       test acc 0.920 ± 0.056   paired Δ vs full: -0.012 ± 0.024  [0.006, -0.039, -0.002]
+  FFT filter drift from init, ||W - W0|| / ||W0||, full model: [0.1199, 0.1131, 0.1231]</pre></details>
+<p><strong>Reading the attribution.</strong> Unpaired, the standard deviations (0.015 to 0.056) are as large as every difference, and nothing could be
+concluded. Pairing by seed (same initialisation stream, same batches) removes the shared seed effect, and the paired differences are much tighter:</p>
+<ul>
+<li><strong>Spectral channel attention hurts.</strong> Removing it improved accuracy in all three seeds (paired Δ = +0.027 ± 0.021). This matches the
+gain of 0.50 found in step 2. The next experiment is to initialise the gate's bias so that it starts near 1 (for example, a final-layer bias of +3),
+and test whether the component then helps or is merely harmless.</li>
+<li><strong>The multi-scale FFT is nearly inert here.</strong> Δ = −0.007 ± 0.010. Its filters moved 11 to 12% from their identity initialisation, so
+they learned something, but the CNN stem and patch embedding already extract the frequency band this task needs.</li>
+<li><strong>Nested attention: no evidence either way</strong> (Δ = −0.012 ± 0.024, mixed signs). With 16 tokens, the ViT blocks already mix
+globally; nested attention can only pay off at token counts where full attention is too expensive.</li>
+</ul>
+<p>Three seeds and one synthetic task justify the next experiment, not a paper claim. But the sequence is the method: measure, form a hypothesis
+from the graph (gain 0.50), test it with a controlled intervention, and explain the outcome in terms of the graph.</p>
+
+<h2 id="the-skill-as-a-procedure">The skill, as a procedure</h2>
+<ol>
+<li><strong>Census.</strong> Modules, parameters, one forward with shape hooks. Fix any shape surprises first.</li>
+<li><strong>Correctness.</strong> <code>gradcheck</code> every custom op and component in float64; overfit one batch.</li>
+<li><strong>Component table.</strong> One instrumented step: saved bytes, latency, activation statistics, gradient in and out, gain, update ratio.</li>
+<li><strong>Interactions.</strong> Dependency probes, gradient norms through depth, per-loss gradients and cosines on shared parameters.</li>
+<li><strong>Hypotheses from anomalies.</strong> Gain far from 1, dead fractions, memory out of proportion to parameters, conflicting losses.</li>
+<li><strong>Controlled interventions.</strong> Ablate or modify one thing; seeds paired; learning curves; cost measured cleanly.</li>
+<li><strong>Explain the result in graph terms</strong> before generalising, then optimise memory and time where the measurements, not intuition, point.</li>
+</ol>
+<nav class="pager" aria-label="Pager"><a href="11-lab.html"><small>Previous</small>11. Laboratory</a></nav>
+<footer class="site">Built from verified scripts in <a href="code/">code/</a> (PyTorch 2.15.0 (CPU)). Visual style follows the PyTorch
+documentation theme for familiarity; this is a personal study guide, not an official PyTorch page.</footer>
+</article></main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#the-twelve-questions">The twelve questions</a></li><li><a href="#the-architecture-observability-framework">The architecture observability framework</a></li><li><a href="#the-method-applied-to-a-new-architecture">The method applied to a new architecture</a></li><li><a href="#the-skill-as-a-procedure">The skill, as a procedure</a></li></ul></nav>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/languages/python.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],ignoredTags:['pre','code','script']})"></script>
+<script>hljs.highlightAll();</script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({startOnLoad: true, securityLevel: "strict", theme: "base",
+  themeVariables: {fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif", fontSize: "14px",
+  primaryColor: "#FFF5F2", primaryBorderColor: "#DE3412", primaryTextColor: "#222832", lineColor: "#222832",
+  secondaryColor: "#EEF2F7", tertiaryColor: "#FFFFFF"}});
+</script>
+<script>
+const links=[...document.querySelectorAll('.toc a')];const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.classList.toggle('active',l.getAttribute('href')==='#'+e.target.id));}});},{rootMargin:'-80px 0px -70% 0px'});
+document.querySelectorAll('h2[id]').forEach(h=>io.observe(h));
+</script>
+</body></html>

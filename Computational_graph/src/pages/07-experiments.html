@@ -1,0 +1,93 @@
+<div class="crumb">Part 7 of 12</div>
+<h1>Computational graphs in ML experiments</h1>
+<p class="lede">The graph is a measuring instrument. It tells you which parameters a loss can reach, how strongly, at what activation cost,
+and where two objectives disagree. This part maps fourteen research situations to graph-level measurements, then runs a controlled
+comparison of two architectures, including the three design errors that had to be removed before the comparison meant anything.</p>
+
+<h2>Research situations and what to measure in the graph</h2>
+<table>
+<thead><tr><th>Situation</th><th>Graph-level measurement</th><th>Mechanism</th></tr></thead>
+<tbody>
+<tr><td>1. Comparing two architectures</td><td>Node count, saved bytes, forward and backward latency, per-layer gradient norms, learning curves over seeds</td><td>Experiment below</td></tr>
+<tr><td>2. Alternative attention mechanisms</td><td>Saved bytes as a function of \(L\) (fit the exponent), Node types, output equality on fixed inputs</td><td>Keep the module interface identical and swap the implementation (Part 8 does softmax attention versus SDPA)</td></tr>
+<tr><td>3. Removing or adding a module</td><td>Parameter reachability: which <code>AccumulateGrad</code> nodes appear; change in saved bytes</td><td><code>graph_inspector.ablate()</code> swaps in <code>PassThrough</code>; <code>torch.fx</code> for permanent surgery</td></tr>
+<tr><td>4. Ablation studies</td><td>Loss or metric delta with the component replaced, over seeds and held-out data</td><td>Part 9, section 4</td></tr>
+<tr><td>5. Gradient flow analysis</td><td>\(\lVert\nabla_{\theta_l}L\rVert\) per layer; ratio first/last; gain \(\lVert\bar x\rVert/\lVert\bar y\rVert\) per block</td><td>Part 5, B2; inspector columns</td></tr>
+<tr><td>6. Vanishing gradients</td><td>Ratio first/last \(\ll 1\) (Part 5: \(5.9\times10^{-6}\) for 24 plain tanh layers)</td><td>Products of Jacobians with \(\lVert J\rVert &lt; 1\)</td></tr>
+<tr><td>7. Exploding gradients</td><td>Total norm returned by <code>clip_grad_norm_</code> over time; spikes before loss spikes</td><td>Products with \(\lVert J\rVert &gt; 1\); attention logits growing (Part 8)</td></tr>
+<tr><td>8. Dead neurons</td><td><code>frac_zero</code> of ReLU outputs per unit over a dataset; units with frac_zero = 1 receive zero gradient forever</td><td><code>ReluBackward0</code> multiplies by \(\mathbb 1[y&gt;0]\)</td></tr>
+<tr><td>9. Gradient conflicts</td><td>\(\cos(g_i, g_j)\) on shared parameters</td><td>Part 5, C</td></tr>
+<tr><td>10. Auxiliary loss analysis</td><td>Norm ratio \(\lVert\lambda g_{\text{aux}}\rVert/\lVert g_{\text{main}}\rVert\) and cosine, tracked over training</td><td>Separate <code>autograd.grad</code> calls on one retained graph</td></tr>
+<tr><td>11. Transfer learning</td><td>Census of <code>AccumulateGrad</code> nodes (should equal trainable tensors); saved bytes of frozen layers</td><td>Frozen weights get no edge, and their layers skip saving the inputs needed only for \(\bar W\)</td></tr>
+<tr><td>12. Knowledge distillation</td><td>Teacher's output has <code>grad_fn is None</code>; no teacher bytes saved</td><td>Teacher under <code>torch.inference_mode()</code> or <code>no_grad</code>; \(\mathcal L = T^2\,\mathrm{KL}(p_T^{\tau}\,\Vert\,p_S^{\tau})\)</td></tr>
+<tr><td>13. Fine-tuning (full, LoRA, adapters)</td><td>Trainable-parameter count versus <code>AccumulateGrad</code> count; activation memory, which falls less than you hope</td><td>See the note below</td></tr>
+<tr><td>14. Multi-task learning</td><td>Per-task gradient norms and pairwise cosines on the shared trunk</td><td>GradNorm, PCGrad, uncertainty weighting (Kendall et al., 2018)</td></tr>
+</tbody></table>
+<div class="impl"><p><span class="tag">Why freezing saves less activation memory than expected.</span> For \(Y = XW\), autograd saves \(X\) only if
+\(W\) needs a gradient, and \(W\) only if \(X\) needs one (Part 2, <code>MmBackward0</code> saved <code>mat2 = None</code>). A frozen layer
+<em>above</em> trainable layers still needs \(\bar X = \bar Y W^\top\) to pass the gradient down, and nonlinearities between layers still save
+their inputs. With LoRA on every layer, each frozen base matmul still has a trainable path below it, so the dominant activations stay. Most
+of the savings come from the optimizer state and the <code>.grad</code> buffers. Freezing a <em>prefix</em> of the network is different: nothing
+below needs gradients, so that prefix records no graph at all.</p></div>
+
+<h2>A controlled comparison: Architecture A versus B</h2>
+<pre class="mermaid">flowchart LR
+  subgraph A["Architecture A"]
+    a1["x (B,1,16,16)"] --> a2["Conv 1→16, ReLU,<br/>Conv 16→16 stride 2"] --> a3["ReLU"] --> a4["flatten (B, 1024)"] --> a5["Linear → 4"]
+  end
+  subgraph B["Architecture B"]
+    b1["x (B,1,16,16)"] --> b2["same CNN"] --> b3["tokens (B, 64, 16)<br/>+ learned positions"] --> b4["LN → MHA (4 heads)"] --> b5["+ residual"] --> b6["flatten → Linear → 4"]
+    b3 --> b5
+  end
+</pre>
+<p><strong>Task</strong> (synthetic, so the ground truth is known): a 16×16 noisy image (σ = 0.5) contains a bright 3×3 blob (amplitude 1.0) in one
+quadrant and a dimmer distractor (0.75) in a random quadrant. The class is the quadrant of the <em>brighter</em> blob, so the model has to compare
+two regions. In principle that favours global mixing (attention) over local features.</p>
+{{code:models.py|# ---------------- Part 7|def n_params}}
+{{code:p07_compare.py}}
+{{out:p07_compare.py}}
+
+<h3>Results</h3>
+<table>
+<thead><tr><th>Metric</th><th>A: CNN → ReLU → Linear</th><th>B: CNN → Attention → Residual → Linear</th><th>B / A</th></tr></thead>
+<tbody>
+<tr><td>Parameters</td><td>6,580</td><td>8,724</td><td>1.33</td></tr>
+<tr><td>Autograd Nodes per step</td><td>15</td><td>58</td><td>3.9</td></tr>
+<tr><td>Saved activations (batch 64)</td><td>1,361 KiB</td><td>2,993 KiB</td><td>2.2</td></tr>
+<tr><td>Forward latency (median, 4 threads)</td><td>0.96 ms</td><td>3.97 ms</td><td>4.1</td></tr>
+<tr><td>Backward latency</td><td>2.07 ms</td><td>8.10 ms</td><td>3.9</td></tr>
+<tr><td>Test accuracy, step 400, 5 seeds</td><td>0.824 ± 0.013</td><td>0.820 ± 0.012</td><td>no difference</td></tr>
+<tr><td>Steps to 80% test accuracy</td><td>56</td><td>64</td><td>no difference</td></tr>
+<tr><td>Max gradient norm during training</td><td>3.54</td><td>8.86</td><td>2.5</td></tr>
+</tbody></table>
+<p><strong>Conclusion.</strong> On this task, adding attention costs about 4 times the latency and 2.2 times the activation memory, makes gradient
+norm spikes 2.5 times larger, and buys no accuracy: the 0.004 difference in means is a third of one standard deviation. Both models peak
+around step 200 (0.84) and then overfit (training loss 0.07 to 0.10 while test accuracy falls). The defensible statement is "no evidence that
+B is better here; A is preferred on cost". It is <em>not</em> "attention does not help with relational tasks". One synthetic task, small models
+and one optimiser setting cannot support that.</p>
+
+<h3>Three errors removed before this result was valid</h3>
+<div class="warn">
+<p><span class="tag">1. A confound that disabled the hypothesis.</span> The first version mean-pooled the CNN features in A and the tokens in B before the
+classifier. Mean pooling discards position, and attention without positional encodings is permutation-equivariant, so <em>neither model could
+know which quadrant</em> held the blob. Both scored about 45%, and their difference was meaningless. Fix: flatten (A, B) and learned positions (B).
+Before comparing, check that every model can represent the information the task needs.</p>
+<p><span class="tag">2. A ceiling effect.</span> With an easier task, both models reached 99.9% within 25 steps, so no metric could tell them apart. Fix: a
+harder signal, plus learning-curve metrics (accuracy at fixed steps, steps to threshold) instead of final accuracy alone.</p>
+<p><span class="tag">3. A measurement artefact.</span> The activation measurement first used <code>Xtr[:64]</code>, a <em>view</em> of the 2048-image
+training tensor. The conv saved its input, the input's storage is the whole dataset, so the meter reported 2 MiB too much for both models. A
+saved view keeps its entire base storage alive. This is a real production leak pattern too (saving a slice of a large buffer), so the measurement
+was right and the experiment was wrong. Fix: <code>Xtr[:64].clone()</code>.</p>
+</div>
+
+<h2>Making an architecture comparison scientifically valid</h2>
+<ol>
+<li><strong>State the hypothesis and the decision rule first.</strong> For example: "B improves held-out accuracy by at least 1 point at no more than 2× training cost."</li>
+<li><strong>Control capacity.</strong> Report parameters <em>and</em> compute. If B has more parameters, add a variant of A with matched parameters (wider), so the comparison is not just "bigger wins".</li>
+<li><strong>Control the training recipe.</strong> Same data order (seeded generator), same optimiser, same steps; tune the learning rate per architecture with the same budget, or tune neither.</li>
+<li><strong>Seeds.</strong> At least 3 to 5, reporting mean ± standard deviation and every individual run. With \(n\) seeds a difference smaller than about \(2\sigma/\sqrt{n}\) is noise. Use a Welch t-test or a bootstrap interval if a claim depends on it.</li>
+<li><strong>Measure the cost honestly.</strong> Median latency after warm-up, fixed thread count, inputs cloned, no instrumentation in timed regions (while this course was being built, timing a checkpointed run with the saved-tensor meter still attached inflated it 15-fold; lab exercise 9 now times without the meter). Activation memory from saved-tensor hooks or <code>torch.cuda.max_memory_allocated</code> after <code>reset_peak_memory_stats</code>.</li>
+<li><strong>Look at curves, not just the endpoint.</strong> Ceiling and overfitting hide in final numbers.</li>
+<li><strong>Check representational sanity.</strong> Can each model, in principle, solve the task? A quick overfit-one-batch test catches confounds like error 1.</li>
+<li><strong>Gradient diagnostics as supporting evidence.</strong> Gradient norm traces, the first/last ratio and dead-unit fractions explain <em>why</em> one model trains better. They do not replace the outcome metric.</li>
+</ol>

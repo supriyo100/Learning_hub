@@ -1,0 +1,109 @@
+<div class="crumb">Part 12 of 12</div>
+<h1>Final architectural understanding</h1>
+<p class="lede">The twelve questions this course set out to answer, each answered briefly with a pointer to the evidence. Then the whole
+method is applied, end to end, to an architecture none of the earlier parts used: convolution, a multi-scale frequency transform, spectral
+channel attention, a ViT and nested self-attention.</p>
+
+<h2>The twelve questions</h2>
+<table>
+<thead><tr><th>Question</th><th>Answer</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>1. Where does PyTorch maintain the computational graph?</td><td>In C++ <code>Node</code> objects (node.h) owned by the output tensor's <code>AutogradMeta.grad_fn_</code>, linked by <code>next_edges_</code>, ending at <code>AccumulateGrad</code> nodes that own the leaves. There is no separate graph object and no stored forward graph.</td><td><a href="02-pytorch-internals.html">Part 2</a></td></tr>
+<tr><td>2. How is it dynamically constructed?</td><td>Each differentiable op, dispatched through the Autograd key while grad mode is on and an input requires grad, creates its backward Node, saves its operands and sets the output's <code>grad_fn</code>. Python control flow only decides which ops run.</td><td><a href="03-dynamic-graphs.html">Part 3</a></td></tr>
+<tr><td>3. How are backward dependencies stored?</td><td>As edges <code>(Node, input_nr)</code>. Before running, the engine counts incoming edges per Node; a Node runs when its count reaches zero, with gradients from several edges summed in its InputBuffer; ties go to higher <code>sequence_nr</code>.</td><td><a href="02-pytorch-internals.html#the-autograd-engine">Part 2</a></td></tr>
+<tr><td>4. Why does autograd need intermediate activations?</td><td>Local derivatives depend on forward values (\(2x\), \(X^\top\bar Y\), \(P\odot(\cdot)\)). Each Node saves exactly what its formula reads, and only for inputs that need gradients.</td><td><a href="01-fundamentals.html">Part 1</a>, <a href="08-transformers.html">Part 8</a></td></tr>
+<tr><td>5. When should a graph be retained?</td><td>Only to traverse the same recorded graph again: several <code>autograd.grad</code> calls over a shared subgraph, or higher-order derivatives (<code>create_graph</code>).</td><td><a href="04-lifecycle-memory.html#decision-table-retain-or-release">Part 4</a></td></tr>
+<tr><td>6. When should it be released?</td><td>Always otherwise. Backward releases saved tensors node by node; dropping the last reference to the root frees the Nodes. Release early by storing scalars, detaching recurrent state, and keeping no graph-connected tensor in containers, closures or attributes.</td><td><a href="04-lifecycle-memory.html">Part 4</a>, <a href="10-production.html">Part 10</a></td></tr>
+<tr><td>7. How can I inspect an individual component?</td><td>Hooks at its boundary (shapes, statistics, gradient in and out, latency), saved-tensor hooks for its activation memory, its <code>grad_fn</code> subgraph for ops, and isolation on its real captured input with a random cotangent for its backward gain.</td><td><a href="05-architecture-analysis.html#a-component-level-analysis">Part 5A</a>, <a href="09-observability.html">Part 9</a></td></tr>
+<tr><td>8. How can I inspect the collaboration between components?</td><td>Jacobian-sparsity probes for dependency structure; gradient norms across depth; separate per-loss gradients on shared parameters (norm ratio and cosine); the backward graph to see where branches merge.</td><td><a href="05-architecture-analysis.html#b-component-interaction-analysis">Part 5B, 5C</a></td></tr>
+<tr><td>9. How can I identify gradient-flow problems?</td><td>First/last-layer gradient ratio (vanishing), total-norm spikes (exploding), frac_zero of activations (dead units), saturated softmax rows (dead attention heads), per-component gain far from 1, negative cosines between losses (conflict), non-finite values localised by completion order or <code>detect_anomaly</code>.</td><td><a href="05-architecture-analysis.html">Part 5</a>, <a href="07-experiments.html">Part 7</a>, <a href="09-observability.html">Part 9</a></td></tr>
+<tr><td>10. How can I compare architectures scientifically?</td><td>Pre-registered hypothesis; matched training recipe; capacity and compute reported; at least 3 to 5 seeds paired by seed; learning curves, not only endpoints; a representational sanity check; cost measured without instrumentation.</td><td><a href="07-experiments.html">Part 7</a>, and below</td></tr>
+<tr><td>11. How can I optimise memory and execution?</td><td>Measure saved bytes per component first; then fused attention, activation checkpointing, autocast, CPU offload, freezing prefixes, gradient accumulation; <code>torch.compile</code> for dispatch and fusion; avoid the ten mistakes.</td><td><a href="06-visualization.html">Part 6</a>, <a href="08-transformers.html">Part 8</a>, <a href="10-production.html">Part 10</a></td></tr>
+<tr><td>12. How do I build a reusable observability framework?</td><td>The four hook families, plus a module stack for attribution, records of Python scalars only, removable handles, JSONL output, ablation and NaN localisation; diagnose in eager mode, sample steps on GPU.</td><td><a href="09-observability.html">Part 9</a>, <a href="code/graph_inspector.py">graph_inspector.py</a></td></tr>
+</tbody></table>
+
+<h2>The architecture observability framework</h2>
+<pre class="mermaid">flowchart TB
+  M["MODEL ARCHITECTURE"] --> GI["GRAPH INSPECTOR<br/>GraphInspector + SavedTensorMeter + graph walk"]
+  GI --> FA["Forward analysis"] & BA["Backward analysis"] & MA["Memory analysis"]
+  FA --> H1["forward hooks<br/>shapes, stats, NaN, grad_fn, latency"]
+  BA --> H2["full backward hooks + .grad<br/>gain, norms, conflicts"]
+  MA --> H3["saved_tensors_hooks + profiler<br/>bytes per component, timeline"]
+  H1 & H2 & H3 --> ET["EXPERIMENT TRACKER<br/>JSONL → MLflow / pandas"]
+  ET --> AB["ABLATION + SEEDS<br/>ablate(), paired by seed"]
+  AB --> CR["COMPARISON REPORT"]
+</pre>
+<table>
+<thead><tr><th>Capability</th><th>What it observes</th><th>Implementation in this course</th></tr></thead>
+<tbody>
+<tr><td>Forward hooks</td><td>Input and output shapes, activation statistics</td><td><code>GraphInspector._pre_fwd</code> / <code>_post_fwd</code></td></tr>
+<tr><td>Backward hooks</td><td>Gradient propagation through each component</td><td><code>_pre_bwd</code> / <code>_post_bwd</code> (full module hooks)</td></tr>
+<tr><td>Autograd graph</td><td>Operation dependencies, saved tensors</td><td><code>graph_utils.walk</code>, <code>print_tree</code>, <code>to_mermaid</code>, <code>count_nodes</code></td></tr>
+<tr><td>Tensor inspection</td><td><code>grad_fn</code>, <code>requires_grad</code></td><td>Forward-hook record fields</td></tr>
+<tr><td>Gradient analysis</td><td>Norms, ratios, distributions, conflicts</td><td><code>end_step()</code>; per-loss <code>autograd.grad</code> (Part 5C)</td></tr>
+<tr><td>Memory profiler</td><td>Activation bytes per component; allocator timeline</td><td><code>SavedTensorMeter</code>, inspector <code>saved_bytes</code>; <code>torch.profiler</code>, CUDA memory snapshots</td></tr>
+<tr><td>Execution profiler</td><td>Forward and backward latency</td><td>Inspector timings (diagnostic); profiler (authoritative)</td></tr>
+<tr><td>Activation analysis</td><td>Mean, std, min, max, fraction zero</td><td><code>_stats</code></td></tr>
+<tr><td>NaN detection</td><td>First producer of a non-finite value</td><td><code>nonfinite</code> + <code>fwd_seq</code>; <code>detect_anomaly</code></td></tr>
+<tr><td>Ablation framework</td><td>Component contribution</td><td><code>ablate()</code> with <code>PassThrough</code>, paired seeds</td></tr>
+</tbody></table>
+<div class="note"><p><span class="tag">Four graphs, four questions (Part 6).</span> <code>torch.fx</code> captures the module operations
+<code>forward</code> calls; autograd tracks the differentiable operations actually executed; the module tree shows ownership; the profiler
+shows cost. When a result surprises you, first ask which of the four you are looking at.</p></div>
+
+<h2>The method applied to a new architecture</h2>
+<pre class="mermaid">flowchart LR
+  I["image (B,1,32,32)"] --> S["Conv stem<br/>(B,16,16,16)"] --> FF["Multi-scale FFT<br/>rfft2 · complex filter · irfft2<br/>at scales 1 and 1/2"] --> SA["Spectral channel attention<br/>gate from |FFT|² energy"]
+  SA --> P["patchify 4×4<br/>(B,16 tokens,32)"] --> V["ViT: 2 pre-LN blocks"] --> N["Nested self-attention<br/>inner 2×2 windows,<br/>outer over windows"] --> H["head → 4 classes"]
+</pre>
+<p>The task: 32×32 images of oriented sinusoidal gratings in heavy noise, with the class given by the spatial-frequency band. Frequency-domain
+components should, in principle, be the right inductive bias.</p>
+{{code:p12_spectral_architecture.py|class MultiScaleFFT|COMPONENTS =}}
+
+<h3>Steps 1 to 3: census, component table, graph contents</h3>
+{{out:p12_spectral_architecture.py||== 4.}}
+<ul>
+<li><strong>Autograd handles the FFT path natively.</strong> <code>FftR2CBackward0</code>, <code>FftC2RBackward0</code>, <code>ViewAsComplexBackward0</code>
+and <code>AbsBackward0</code> appear in the graph. Complex intermediates are differentiated with Wirtinger calculus (autograd notes, "Autograd for
+complex numbers"), and the final real loss gives real gradients for the real parameters that view as complex.</li>
+<li><strong>Memory does not follow parameter count.</strong> Spectral channel attention has 212 parameters and saves about 1.9 MiB, close to the ViT's
+2.2 MiB for 25,408 parameters, because it saves complex spectra (8 bytes per element) and their magnitudes. On a larger image this component, not the
+Transformer, would be the first memory target.</li>
+<li><strong>The backward gain flags one component.</strong> <code>spec_attn</code> passes back only 0.50 of the gradient it receives. Its sigmoid gate
+starts near 0.5 and multiplies both the forward signal and the backward gradient. Everything upstream (the FFT and the stem) learns through a
+halved signal. That is a hypothesis, and step 6 tests it.</li>
+<li>The ViT's gain of about 4.5 is the residual effect from Part 5. The input gradient collects every skip path, and the positional parameters add another route.</li>
+</ul>
+
+<h3>Step 4: verify every hand-written component</h3>
+{{out:p12_spectral_architecture.py|== 4.|== 5.}}
+<p>Both new modules match finite differences in float64. Do this before trusting any gradient statistic from a new component: a wrong backward
+makes every later measurement meaningless.</p>
+
+<h3>Steps 5 and 6: memory, then attribution by paired ablation</h3>
+{{code:p12_spectral_architecture.py|def run(seed}}
+{{out:p12_spectral_architecture.py|== 5.}}
+<p><strong>Reading the attribution.</strong> Unpaired, the standard deviations (0.015 to 0.056) are as large as every difference, and nothing could be
+concluded. Pairing by seed (same initialisation stream, same batches) removes the shared seed effect, and the paired differences are much tighter:</p>
+<ul>
+<li><strong>Spectral channel attention hurts.</strong> Removing it improved accuracy in all three seeds (paired Δ = +0.027 ± 0.021). This matches the
+gain of 0.50 found in step 2. The next experiment is to initialise the gate's bias so that it starts near 1 (for example, a final-layer bias of +3),
+and test whether the component then helps or is merely harmless.</li>
+<li><strong>The multi-scale FFT is nearly inert here.</strong> Δ = −0.007 ± 0.010. Its filters moved 11 to 12% from their identity initialisation, so
+they learned something, but the CNN stem and patch embedding already extract the frequency band this task needs.</li>
+<li><strong>Nested attention: no evidence either way</strong> (Δ = −0.012 ± 0.024, mixed signs). With 16 tokens, the ViT blocks already mix
+globally; nested attention can only pay off at token counts where full attention is too expensive.</li>
+</ul>
+<p>Three seeds and one synthetic task justify the next experiment, not a paper claim. But the sequence is the method: measure, form a hypothesis
+from the graph (gain 0.50), test it with a controlled intervention, and explain the outcome in terms of the graph.</p>
+
+<h2>The skill, as a procedure</h2>
+<ol>
+<li><strong>Census.</strong> Modules, parameters, one forward with shape hooks. Fix any shape surprises first.</li>
+<li><strong>Correctness.</strong> <code>gradcheck</code> every custom op and component in float64; overfit one batch.</li>
+<li><strong>Component table.</strong> One instrumented step: saved bytes, latency, activation statistics, gradient in and out, gain, update ratio.</li>
+<li><strong>Interactions.</strong> Dependency probes, gradient norms through depth, per-loss gradients and cosines on shared parameters.</li>
+<li><strong>Hypotheses from anomalies.</strong> Gain far from 1, dead fractions, memory out of proportion to parameters, conflicting losses.</li>
+<li><strong>Controlled interventions.</strong> Ablate or modify one thing; seeds paired; learning curves; cost measured cleanly.</li>
+<li><strong>Explain the result in graph terms</strong> before generalising, then optimise memory and time where the measurements, not intuition, point.</li>
+</ol>

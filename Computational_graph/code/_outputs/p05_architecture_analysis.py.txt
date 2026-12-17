@@ -1,0 +1,52 @@
+== A. Component-level: one instrumented step ==
+module         | type | in_shape | out_shape | n_params | fwd_ms | bwd_ms | saved_bytes
+---------------------------------------------------------------------------------------
+embed          | Embedding | [8, 32] | [8, 32, 64] | 62K | 0.263 | 0.0756 | 2048
+conv           | ConvBlock | [8, 32, 64] | [8, 32, 64] | 4672 | 4.45 | 7.02 | 258K
+blocks.0       | SelfAttentionBlock | [8, 32, 64] | [8, 32, 64] | 49K | 4.27 | 2.84 | 132K
+blocks.0.attn  | MultiheadAttention | [[8, 32, 64], [8, 32, 64], [8, 32, 64]] | [[8, 32, 64]] | 16K | 1.66 | 1.04 | 516K
+blocks.0.ffn   | FeedForward | [8, 32, 64] | [8, 32, 64] | 32K | 0.854 | 0.717 | 576K
+blocks.1       | SelfAttentionBlock | [8, 32, 64] | [8, 32, 64] | 49K | 1.52 | 2.92 | 1096K
+ctx_encoder    | Sequential | [8, 6, 16] | [8, 6, 64] | 5248 | 0.52 | 0.0537 | 27K
+cross          | CrossAttentionBlock | [[8, 32, 64], [8, 6, 64]] | [8, 32, 64] | 16K | 1.16 | 2.27 | 399K
+norm           | LayerNorm | [8, 32, 64] | [8, 32, 64] | 128 | 0.104 | 0.353 | 66K
+head           | Linear | [8, 64] | [8, 10] | 650 | 0.091 | 0.583 | 2048
+aux_head       | Linear | [8, 64] | [8, 10] | 650 | 0.333 | 0.14 | 2048
+
+module         | grad_fn | grad_out_norm | grad_in_norm | grad_norm | grad_to_param
+-----------------------------------------------------------------------------------
+embed          | EmbeddingBackward0 | 0.0417 | None | 0.0427 | 0.000169
+conv           | AddBackward0 | 0.0407 | 0.0417 | 0.471 | 0.0449
+blocks.0       | AddBackward0 | 0.0342 | 0.0395 | 0.718 | 0.0382
+blocks.0.attn  | TransposeBackward0 | 0.0353 | 0.0146 | 0.426 | 0.0392
+blocks.0.ffn   | UnsafeViewBackward0 | 0.0342 | 0.00677 | 0.569 | 0.0547
+blocks.1       | AddBackward0 | 0.031 | 0.0342 | 0.674 | 0.0358
+ctx_encoder    | UnsafeViewBackward0 | 0.146 | None | 0.747 | 0.112
+cross          | AddBackward0 | 0.0309 | 0.149 | 0.903 | 0.0577
+norm           | NativeLayerNormBackward0 | 0.0339 | 0.0309 | 0.241 | 0.0301
+head           | AddmmBackward0 | 0.337 | 0.192 | 1.15 | 0.629
+aux_head       | AddmmBackward0 | 0.0998 | 0.0566 | 0.22 | 0.119
+
+activation stats (mean / std / frac_zero):
+  embed      mean=-0.000 std=0.997 min=-3.82 max=+3.74
+  conv       mean=-0.014 std=1.021 min=-3.90 max=+3.86
+  blocks.0   mean=+0.004 std=1.049 min=-3.76 max=+4.00
+  blocks.1   mean=+0.011 std=1.074 min=-3.88 max=+4.45
+  cross      mean=+0.023 std=1.104 min=-4.08 max=+4.69
+  norm       mean=+0.000 std=1.000 min=-4.23 max=+3.89
+
+autograd node census of the full step: {'AccumulateGrad': 48, 'ViewBackward0': 31, 'TransposeBackward0': 21, 'UnsafeViewBackward0': 16, 'TBackward0': 15, 'AddBackward0': 12, 'AddmmBackward0': 10, 'NativeLayerNormBackward0': 9, 'CloneBackward0': 7, 'SelectBackward0': 6, 'MmBackward0': 5, 'GeluBackward0': 4, 'PermuteBackward0': 3, 'ScaledDotProductFlashAttentionForCpuBackward0': 3, 'ConvolutionBackward0': 2, 'SplitBackward0': 2, 'SqueezeBackward1': 2, 'UnsqueezeBackward0': 2, 'SumBackward0': 1, 'MeanBackward1': 1, 'EmbeddingBackward0': 1, 'SliceBackward0': 1}
+
+== B1. Dependency structure: which input positions influence output position 0? ==
+after conv (k=5)  -> output[0] depends on positions [0, 1, 2]
+after attention   -> output[0] depends on 32 of 32 positions (dense, all-to-all)
+
+== B2. Residual connections and gradient propagation through depth ==
+layer        0        6       12       18       23   first/last
+plain  7.8e-08  1.2e-06  3.9e-05  9.5e-04  1.3e-02   5.9e-06
+ln     2.5e-01  2.6e-01  2.5e-01  2.3e-01  2.3e-01   1.1e+00
+res    7.7e+00  6.9e+00  5.5e+00  4.8e+00  3.8e+00   2.0e+00
+
+== B3. Multiple losses on shared parameters: per-loss gradients and conflict ==
+|g_main|=0.4782  |g_aux|=0.3992  cosine=-0.167
+backward(total) == g_main + 0.3*g_aux : True  <- AccumulateGrad sums contributions from both paths

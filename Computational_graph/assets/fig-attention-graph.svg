@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 640" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">Forward and backward graph of one multi-head attention sublayer</title>
+  <desc id="d">X of shape B,L,D is projected to Q, K, V of shape B,h,L,dh. Scores S and probabilities P have shape B,h,L,L. O = PV, heads are concatenated and projected by Wo, added to X and layer-normalised. Backward formulas are written in red beside each step; tensors saved for backward are in dashed boxes.</desc>
+  <defs>
+    <marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#222832"/></marker>
+  </defs>
+  <rect width="900" height="640" fill="#fff"/>
+  <text x="24" y="30" font-size="15" font-weight="700" fill="#222832">Forward (black): op and output shape</text>
+  <text x="520" y="30" font-size="15" font-weight="700" fill="#DE3412">Backward (red): what the node computes</text>
+  <g font-size="13" fill="#222832">
+    <!-- column of ops -->
+    <rect x="40" y="50" width="420" height="44" rx="4" fill="#eef2f7" stroke="#48566B"/>
+    <text x="54" y="77" font-weight="700">X</text><text x="330" y="77" font-family="ui-monospace,Consolas,monospace" font-size="12">(B, L, D)</text>
+
+    <rect x="40" y="118" width="420" height="44" rx="4" fill="#fff" stroke="#222832"/>
+    <text x="54" y="145" font-weight="700">Q, K, V = X Wq, X Wk, X Wv → split heads</text><text x="330" y="160" font-family="ui-monospace,Consolas,monospace" font-size="12"></text>
+    <text x="330" y="145" font-family="ui-monospace,Consolas,monospace" font-size="12" dx="40">(B, h, L, dₕ)</text>
+
+    <rect x="40" y="186" width="420" height="44" rx="4" fill="#fff" stroke="#222832"/>
+    <text x="54" y="213" font-weight="700">S = Q Kᵀ / √dₕ</text><text x="330" y="213" font-family="ui-monospace,Consolas,monospace" font-size="12" dx="40">(B, h, L, L)</text>
+
+    <rect x="40" y="254" width="420" height="44" rx="4" fill="#fff" stroke="#222832"/>
+    <text x="54" y="281" font-weight="700">P = softmax(S) row-wise</text><text x="330" y="281" font-family="ui-monospace,Consolas,monospace" font-size="12" dx="40">(B, h, L, L)</text>
+
+    <rect x="40" y="322" width="420" height="44" rx="4" fill="#fff" stroke="#222832"/>
+    <text x="54" y="349" font-weight="700">O = P V</text><text x="330" y="349" font-family="ui-monospace,Consolas,monospace" font-size="12" dx="40">(B, h, L, dₕ)</text>
+
+    <rect x="40" y="390" width="420" height="44" rx="4" fill="#fff" stroke="#222832"/>
+    <text x="54" y="417" font-weight="700">A = concat(O) Wo</text><text x="330" y="417" font-family="ui-monospace,Consolas,monospace" font-size="12" dx="40">(B, L, D)</text>
+
+    <rect x="40" y="458" width="420" height="44" rx="4" fill="#fff" stroke="#222832"/>
+    <text x="54" y="485" font-weight="700">Y = LayerNorm(X + A)</text><text x="330" y="485" font-family="ui-monospace,Consolas,monospace" font-size="12" dx="40">(B, L, D)</text>
+  </g>
+  <g stroke="#222832" stroke-width="1.6" marker-end="url(#ak)">
+    <line x1="250" y1="94" x2="250" y2="116"/><line x1="250" y1="162" x2="250" y2="184"/><line x1="250" y1="230" x2="250" y2="252"/>
+    <line x1="250" y1="298" x2="250" y2="320"/><line x1="250" y1="366" x2="250" y2="388"/><line x1="250" y1="434" x2="250" y2="456"/>
+  </g>
+  <!-- residual skip -->
+  <path d="M40 72 C 10 72, 10 480, 38 480" fill="none" stroke="#222832" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ak)"/>
+  <text x="14" y="290" font-size="11" fill="#222832" transform="rotate(-90 14 290)">residual skip edge (identity)</text>
+
+  <!-- backward column -->
+  <g font-size="12.5" fill="#DE3412" font-family="ui-monospace,Consolas,monospace">
+    <text x="520" y="77">dX += dQWqᵀ + dKWkᵀ + dVWvᵀ</text>
+    <text x="520" y="145">dWq = Xᵀ dQ  (same for K, V)</text>
+    <text x="520" y="205">dQ = dS K / √dₕ</text>
+    <text x="520" y="222">dK = dSᵀ Q / √dₕ</text>
+    <text x="520" y="281">dS = P ⊙ (dP − rowsum(dP ⊙ P))</text>
+    <text x="520" y="341">dV = Pᵀ dO</text>
+    <text x="520" y="358">dP = dO Vᵀ</text>
+    <text x="520" y="417">dWo = concat(O)ᵀ dA ; dO = dA Woᵀ</text>
+    <text x="520" y="477">dX(skip) = J_LNᵀ dY</text>
+    <text x="520" y="494">dA = J_LNᵀ dY</text>
+  </g>
+  <g stroke="#DE3412" stroke-width="1" opacity="0.5">
+    <line x1="462" y1="72" x2="514" y2="72"/><line x1="462" y1="140" x2="514" y2="140"/><line x1="462" y1="208" x2="514" y2="208"/>
+    <line x1="462" y1="276" x2="514" y2="276"/><line x1="462" y1="344" x2="514" y2="344"/><line x1="462" y1="412" x2="514" y2="412"/><line x1="462" y1="480" x2="514" y2="480"/>
+  </g>
+
+  <!-- saved tensors -->
+  <g font-size="12" fill="#48566B">
+    <rect x="40" y="526" width="836" height="96" rx="4" fill="none" stroke="#48566B" stroke-dasharray="4 3"/>
+    <text x="54" y="548" font-weight="700" fill="#222832">Saved for backward by the explicit graph (per layer):</text>
+    <text x="54" y="568">X (for dW of the projections), Q and K (for S), P (softmax saves its RESULT, B·h·L² floats), V (for dP), concat(O) (for dWo), LN statistics.</text>
+    <text x="54" y="588">P dominates: O(B·h·L²) memory against O(B·L·D) for everything else. Attention compute is O(B·h·L²·dₕ) in both directions.</text>
+    <text x="54" y="608">A fused kernel (FlashAttention / SDPA) never stores P: it keeps the row log-sum-exp (B·h·L) and recomputes P blockwise in backward.</text>
+  </g>
+</svg>

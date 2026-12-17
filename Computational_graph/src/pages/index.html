@@ -1,0 +1,53 @@
+<h1>Autograd, inside out</h1>
+<p class="lede">How PyTorch records a computational graph, what that graph keeps in memory, and how to use it to inspect,
+debug, compare and optimise an architecture you have never seen before. Every number on these pages was produced by a script in
+<a href="code/">code/</a>, run against PyTorch 2.15.0.</p>
+
+{{fig:fig-scalar-graph|The whole course in one picture: y = 3x² + 2x + 5. The forward pass computes values and, as a side effect, builds the red backward graph. backward() walks the red graph and sums the two paths that reach x. Parts 1 and 2 take this picture apart; Parts 4 to 10 scale it to Transformers.}}
+
+<h2>How the course is built</h2>
+<p>Each part pairs an explanation with a script you can run. The explanation states the theory, then says exactly where PyTorch's
+implementation follows it and where it departs. The script proves the claim, and its captured output is embedded under the code, so
+you can check what you read against what the machine did. When a statement relies on a private attribute (for example
+<code>grad_fn._saved_self</code>), the page says so.</p>
+<div class="impl"><p><span class="tag">Theory versus implementation.</span> Boxes like this one mark the point where the textbook
+description of reverse-mode differentiation and PyTorch's C++ engine differ, with a pointer into the source tree
+(<a href="https://github.com/pytorch/pytorch/tree/main/torch/csrc/autograd">torch/csrc/autograd</a>).</p></div>
+
+<h2>Parts</h2>
+<ol class="parts">
+<li><a href="01-fundamentals.html"><b>1. Graph fundamentals</b><span>Nodes, edges, chain rule, reverse mode, three kinds of differentiation, static versus dynamic.</span></a></li>
+<li><a href="02-pytorch-internals.html"><b>2. PyTorch internals</b><span>grad_fn, Node, next_functions, AccumulateGrad, saved tensors, version counters, hooks, the engine.</span></a></li>
+<li><a href="03-dynamic-graphs.html"><b>3. Dynamic graphs</b><span>What define-by-run records when Python branches and loops; custom autograd Functions.</span></a></li>
+<li><a href="04-lifecycle-memory.html"><b>4. Lifecycle and memory</b><span>Creation, saved activations, release, retain_graph, create_graph, detach, no_grad, inference_mode, leaks.</span></a></li>
+<li><a href="05-architecture-analysis.html"><b>5. Analysing an architecture</b><span>Component isolation, dependency structure, residual gradient flow, two losses on shared parameters.</span></a></li>
+<li><a href="06-visualization.html"><b>6. Visualising graphs</b><span>Module tree, FX dataflow, autograd graph and profiler trace: four different questions.</span></a></li>
+<li><a href="07-experiments.html"><b>7. Graphs in experiments</b><span>Gradient pathologies, ablation, transfer and distillation, a controlled A versus B comparison.</span></a></li>
+<li><a href="08-transformers.html"><b>8. Transformers</b><span>Attention backward derived by hand and checked against autograd; memory; FlashAttention; KV cache.</span></a></li>
+<li><a href="09-observability.html"><b>9. Observability</b><span>A reusable GraphInspector built on hooks; NaN localisation; JSONL experiment logs.</span></a></li>
+<li><a href="10-production.html"><b>10. Production performance</b><span>Memory budgets, AMP, checkpointing, DDP, torch.compile, and ten measured mistakes.</span></a></li>
+<li><a href="11-lab.html"><b>11. Laboratory</b><span>Twelve exercises from a scalar graph to a full inspection utility, with verified outputs.</span></a></li>
+<li><a href="12-synthesis.html"><b>12. Synthesis</b><span>The twelve questions answered, and a method for instrumenting any new architecture.</span></a></li>
+</ol>
+
+<h2>Running the code</h2>
+<p>The scripts need only PyTorch (CPU is enough; every experiment finishes in seconds). From the <code>Computational_graph</code> folder:</p>
+<pre><code class="language-bash">python -m venv .venv &amp;&amp; .venv/Scripts/activate        # or: uv venv
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+cd code
+python p01_scalar_graph.py                           # any part, in any order
+cd .. &amp;&amp; TORCH_PY=.venv/Scripts/python python src/build.py --run   # re-run everything, rebuild pages</code></pre>
+<table>
+<thead><tr><th>File</th><th>What it is</th></tr></thead>
+<tbody>
+<tr><td><a href="code/graph_utils.py">graph_utils.py</a></td><td>Autograd graph walker (text tree and Mermaid), and <code>SavedTensorMeter</code>, which measures the bytes a graph keeps alive using the public <code>saved_tensors_hooks</code> API.</td></tr>
+<tr><td><a href="code/graph_inspector.py">graph_inspector.py</a></td><td>The reusable observability layer built in Part 9: forward and backward hooks, latency, activation statistics, NaN detection, saved bytes per module, JSONL logs, ablation.</td></tr>
+<tr><td><a href="code/models.py">models.py</a></td><td>The hybrid architecture used in Parts 5 and 9, and Architectures A and B from Part 7.</td></tr>
+<tr><td><code>p01</code> to <code>p11</code></td><td>One script per part; the pages embed their output.</td></tr>
+</tbody></table>
+
+<h2>What you should be able to do at the end</h2>
+<p>Given an unfamiliar network: instrument it without changing its behaviour, read its backward graph, measure what each component
+costs in time and activation memory, see where gradients shrink, explode or conflict, attribute performance to components by ablation,
+and defend an architectural change with a comparison that would survive review. <a href="12-synthesis.html">Part 12</a> lists the
+twelve questions this course answers, each with a short answer and a pointer back to the evidence.</p>

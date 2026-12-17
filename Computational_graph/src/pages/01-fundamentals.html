@@ -1,0 +1,149 @@
+<div class="crumb">Part 1 of 12</div>
+<h1>Computational graph fundamentals</h1>
+<p class="lede">A computational graph is a program written as a directed acyclic graph of primitive operations. Once a program has
+that form, the chain rule becomes a graph traversal, and the gradient of a scalar loss with respect to millions of parameters costs
+only a small constant multiple of one forward evaluation.</p>
+
+<h2>What a computational graph is</h2>
+<p>Write any differentiable program as an <em>evaluation trace</em> (Griewank and Walther, 2008): a sequence of intermediate variables,
+each produced by one elementary operation from earlier ones.</p>
+$$v_i = \varphi_i\big(\{v_j\}_{j \prec i}\big), \qquad i = 1, \dots, N$$
+<p>Here \(j \prec i\) means "\(v_j\) is a direct input of \(\varphi_i\)". The graph \(G = (V, E)\) has one vertex per \(v_i\) and an
+edge \(j \to i\) whenever \(j \prec i\). Because each value is computed only from values that already exist, \(G\) is acyclic, and any
+topological order is a valid evaluation order.</p>
+<table>
+<thead><tr><th>Term</th><th>In the theory</th><th>In PyTorch</th></tr></thead>
+<tbody>
+<tr><td>Tensor</td><td>A value \(v_i\) on a vertex</td><td><code>torch.Tensor</code>. Tensors are <em>not</em> nodes of PyTorch's graph; they point into it through <code>grad_fn</code>.</td></tr>
+<tr><td>Operation</td><td>The elementary function \(\varphi_i\)</td><td>An ATen operator such as <code>aten::mul</code>. Each differentiable one has a derivative formula in <a href="https://github.com/pytorch/pytorch/blob/main/tools/autograd/derivatives.yaml">derivatives.yaml</a>.</td></tr>
+<tr><td>Node</td><td>Vertex</td><td>A backward function object, <code>torch.autograd.graph.Node</code>, for example <code>MulBackward0</code>. One per recorded op.</td></tr>
+<tr><td>Edge</td><td>Data dependency \(j \to i\)</td><td>A pair <code>(Node, input_nr)</code> in <code>node.next_functions</code>, pointing from an op's backward to the backward of the op that produced its input.</td></tr>
+<tr><td>Dependency</td><td>\(j \prec i\)</td><td>The number of edges entering a Node. The engine counts these before running backward (Part 2).</td></tr>
+<tr><td>Leaf</td><td>Input vertex</td><td>A tensor created by the user (parameters, data). Its backward Node is <code>AccumulateGrad</code>.</td></tr>
+</tbody></table>
+
+<h2>Why frameworks need the graph, and what problem it solves</h2>
+<p>Training minimises \(L(\theta)\) with \(\theta \in \mathbb{R}^n\), \(n\) between \(10^6\) and \(10^{12}\), which requires
+\(\nabla_\theta L\) at every step. Deriving it by hand for each architecture is error-prone and blocks experimentation. Recording the
+graph during the forward pass gives the framework the three things it needs to automate the derivative:</p>
+<ol>
+<li><strong>Structure</strong>: which values depend on which, so contributions can be routed and summed.</li>
+<li><strong>Local derivatives</strong>: each \(\varphi_i\) has a known derivative rule, so only primitives need hand-written derivatives.</li>
+<li><strong>Intermediate values</strong>: most local derivatives depend on forward values (\(\partial x^2/\partial x = 2x\)), which must be kept until backward runs. This is the memory cost that Part 4 measures.</li>
+</ol>
+<p>The same recorded structure is also what compilers use to schedule, fuse and plan memory (Part 10), and what you will use to inspect
+architectures (Parts 5 to 9).</p>
+
+<h2>The forward graph and the backward graph</h2>
+<p>The forward graph computes values from inputs to output. The backward graph has the same vertices with the edges reversed. It carries
+<em>adjoints</em> \(\bar v_i = \partial L / \partial v_i\) from the output back to the inputs.</p>
+<div class="impl"><p><span class="tag">Theory versus implementation.</span> PyTorch never stores a forward graph object. As each op runs
+eagerly, the autograd layer creates its <em>backward</em> Node and links it to the Nodes of the op's inputs. The forward computation is gone
+once it has executed; only the backward graph and the tensors it saved remain. That is why <code>y.grad_fn</code> exists but there is no
+<code>x.next_op</code>. The autograd notes describe it this way: autograd "records a graph recording all of the operations that created
+the data… giving you a directed acyclic graph whose leaves are the input tensors and roots are the output tensors"
+(<a href="https://docs.pytorch.org/docs/2.15/notes/autograd.html#how-autograd-encodes-the-history">Autograd mechanics</a>).</p></div>
+
+<h2>The chain rule on a graph</h2>
+<p>For a scalar output \(L\), the adjoint of every vertex is the sum, over the vertices that consume it, of the downstream adjoint times
+the local partial derivative:</p>
+$$\bar v_j \;=\; \sum_{i\,:\, j \prec i} \bar v_i \,\frac{\partial \varphi_i}{\partial v_j}, \qquad \bar v_N = \frac{\partial L}{\partial L} = 1$$
+<p>Unrolled, this is the multivariate chain rule as a <em>sum over paths</em>: \(\partial L/\partial v_j\) is the sum over all directed paths
+from \(v_j\) to \(L\) of the product of edge derivatives along the path. The recursion computes that sum without enumerating paths
+(their number can be exponential). Each vertex is visited once, after all its consumers have contributed. This ordering requirement is
+why PyTorch's engine counts dependencies before it starts (Part 2).</p>
+<p>For tensors, the local factor is a Jacobian, and the adjoint update is a <em>vector-Jacobian product</em> (VJP):</p>
+$$\bar{\mathbf v}_j \mathrel{+}= J_{\varphi_i}(\mathbf v_j)^{\top} \bar{\mathbf v}_i$$
+<p>No Jacobian is ever materialised. For \(\mathbf y = W\mathbf x\), the VJP is \(W^\top \bar{\mathbf y}\) for \(\mathbf x\) and
+\(\bar{\mathbf y}\mathbf x^\top\) for \(W\), each the cost of one matrix product.</p>
+
+<h2>Reverse-mode automatic differentiation</h2>
+<p>Reverse mode runs the program forward once, recording the trace, and then evaluates the adjoint recursion in reverse topological order.
+Forward mode instead propagates <em>tangents</em> \(\dot v_i = \partial v_i / \partial x_k\) alongside the values, one input direction at a time
+(a Jacobian-vector product, JVP).</p>
+<table>
+<thead><tr><th></th><th>Forward mode (JVP)</th><th>Reverse mode (VJP)</th></tr></thead>
+<tbody>
+<tr><td>Propagates</td><td>\(\dot v = J \dot x\), inputs to outputs</td><td>\(\bar v = J^\top \bar y\), outputs to inputs</td></tr>
+<tr><td>Passes for a full gradient of \(f:\mathbb{R}^n\to\mathbb{R}^m\)</td><td>\(n\)</td><td>\(m\)</td></tr>
+<tr><td>Extra memory</td><td>\(O(1)\) per value, no trace</td><td>Stores the trace: \(O(\text{activations})\)</td></tr>
+<tr><td>PyTorch API</td><td><code>torch.autograd.forward_ad</code>, <code>torch.func.jvp</code></td><td><code>backward()</code>, <code>torch.autograd.grad</code>, <code>torch.func.vjp</code></td></tr>
+</tbody></table>
+
+<h3>Why reverse mode suits neural network training</h3>
+<p>A loss is a scalar: \(m = 1\) and \(n\) is huge. Reverse mode returns all \(n\) partial derivatives in <em>one</em> backward pass. The cheap
+gradient principle bounds the cost of that pass by a small constant times the forward cost (Griewank and Walther give a bound of about 4 for
+the operation count; in practice backward is about 2× forward for matmul-dominated networks, because each forward GEMM produces two backward
+GEMMs). The Part 7 measurement confirms this: backward was 1.8× to 2.3× forward. Forward mode would need \(n\) passes. The price of reverse
+mode is memory, because every intermediate a derivative needs must survive until backward reaches it. Activation checkpointing (Part 6),
+FlashAttention (Part 8) and much of Part 10 are about that trade.</p>
+
+<h2>Symbolic, numerical and automatic differentiation</h2>
+<table>
+<thead><tr><th></th><th>Symbolic</th><th>Numerical (finite differences)</th><th>Automatic</th></tr></thead>
+<tbody>
+<tr><td>Produces</td><td>An expression for \(f'\)</td><td>An approximation of \(f'(x)\)</td><td>The exact value of \(f'(x)\), to floating-point rounding</td></tr>
+<tr><td>Error</td><td>None, but expressions can swell exponentially (products, nesting)</td><td>Truncation \(O(h^2)\) plus rounding \(O(\epsilon/h)\) (central differences)</td><td>Rounding only</td></tr>
+<tr><td>Cost for \(\nabla f\), \(f:\mathbb{R}^n\to\mathbb{R}\)</td><td>Depends on the expression</td><td>\(2n\) evaluations</td><td>About 2 to 4 evaluations (reverse mode)</td></tr>
+<tr><td>Handles control flow</td><td>Poorly</td><td>Yes</td><td>Yes: it differentiates the path that actually executed</td></tr>
+<tr><td>Use in practice</td><td>Deriving formulas, as in Part 8</td><td>Testing autograd (<code>torch.autograd.gradcheck</code>)</td><td>Training</td></tr>
+</tbody></table>
+<p>For the central difference \(\frac{f(x+h)-f(x-h)}{2h}\), the total error is roughly \(c_1 h^2 + c_2 \epsilon / h\), minimised near
+\(h \approx \epsilon^{1/3}\): about \(5\times10^{-3}\) in float32 (\(\epsilon \approx 1.2\times10^{-7}\)) and \(6\times10^{-6}\) in
+float64. Smaller \(h\) is not better. The run below shows float32 collapsing to 0 at \(h = 10^{-8}\), because \(2 + h\) rounds to 2. This is
+also why <code>gradcheck</code> requires float64 inputs.</p>
+
+<h2>Static and dynamic graphs</h2>
+<table>
+<thead><tr><th></th><th>Static (define-then-run)</th><th>Dynamic (define-by-run)</th></tr></thead>
+<tbody>
+<tr><td>Graph is built</td><td>Once, before data arrives (TF 1.x, JAX under <code>jit</code>, <code>torch.export</code>)</td><td>Anew on every forward call (PyTorch eager)</td></tr>
+<tr><td>Python control flow</td><td>Must be expressed as graph ops (<code>cond</code>, <code>while_loop</code>) or is baked in at trace time</td><td>Ordinary <code>if</code>/<code>for</code>; the graph records the path taken</td></tr>
+<tr><td>Optimisation</td><td>Whole-graph: fusion, memory planning, scheduling</td><td>Per op, unless compiled</td></tr>
+<tr><td>Debugging</td><td>Indirect: errors appear at graph run time</td><td>Direct: pdb, print, hooks at the failing line</td></tr>
+<tr><td>PyTorch 2.x</td><td colspan="2"><code>torch.compile</code> keeps eager semantics but captures graphs with TorchDynamo, falls back to Python at graph breaks, and guards on the assumptions it captured (Part 10).</td></tr>
+</tbody></table>
+
+<h2>Worked example: y = 3x² + 2x + 5</h2>
+<p>At \(x = 2\). Decompose into primitives, one per line of the evaluation trace:</p>
+<table>
+<thead><tr><th>Step</th><th>Forward</th><th>Value</th><th>Local derivative</th><th>Saved for backward</th></tr></thead>
+<tbody>
+<tr><td>\(v_0\)</td><td>\(x\)</td><td>2</td><td></td><td></td></tr>
+<tr><td>\(v_1\)</td><td>\(a = x^2\)</td><td>4</td><td>\(\partial a/\partial x = 2x\)</td><td>\(x\)</td></tr>
+<tr><td>\(v_2\)</td><td>\(b = 3a\)</td><td>12</td><td>\(\partial b/\partial a = 3\)</td><td>the constant 3</td></tr>
+<tr><td>\(v_3\)</td><td>\(c = 2x\)</td><td>4</td><td>\(\partial c/\partial x = 2\)</td><td>the constant 2</td></tr>
+<tr><td>\(v_4\)</td><td>\(d = b + c\)</td><td>16</td><td>\(\partial d/\partial b = \partial d/\partial c = 1\)</td><td>nothing</td></tr>
+<tr><td>\(v_5\)</td><td>\(y = d + 5\)</td><td>21</td><td>\(\partial y/\partial d = 1\)</td><td>nothing</td></tr>
+</tbody></table>
+<p>Backward, in reverse topological order, starting from \(\bar y = 1\):</p>
+$$\bar d = 1,\quad \bar b = \bar d\cdot 1 = 1,\quad \bar c = \bar d \cdot 1 = 1,\quad \bar a = \bar b \cdot 3 = 3$$
+$$\bar x = \underbrace{\bar a \cdot 2x}_{\text{path through } a} + \underbrace{\bar c \cdot 2}_{\text{path through } c} = 3\cdot 4 + 2 = 14 = 6x + 2\big|_{x=2}$$
+{{fig:fig-scalar-graph|Forward graph with intermediate values (top) and the backward graph PyTorch actually builds (bottom), with the gradient on every edge. Node names are the real grad_fn classes from the run below.}}
+<p>The same graph as an execution flow, showing what happens when:</p>
+<pre class="mermaid">flowchart LR
+  A["x = tensor(2., requires_grad=True)"] --> B["ops execute eagerly<br/>each creates a backward Node<br/>and saves what it needs"]
+  B --> C["y = 21<br/>y.grad_fn = AddBackward0"]
+  C --> D["y.backward()<br/>seed dy/dy = 1"]
+  D --> E["engine walks Nodes in<br/>dependency order, calls VJPs"]
+  E --> F["AccumulateGrad sums<br/>12 + 2 into x.grad = 14"]
+  E --> G["saved tensors freed"]
+</pre>
+{{code:p01_scalar_graph.py}}
+{{out:p01_scalar_graph.py}}
+<h3>Reading the output</h3>
+<ul>
+<li>Only <code>x</code> is a leaf. Every other tensor has a <code>grad_fn</code>, the entry point into the backward graph.</li>
+<li>The tree shows <code>AccumulateGrad</code> twice, the second time marked "shared". It is one Node with two incoming edges, and its two contributions are summed.</li>
+<li><code>PowBackward0</code> saved <code>self</code> (that is, \(x\)), exactly as the table predicted. <code>MulBackward0</code> saved <code>other</code>, the constant wrapped as a 0-d tensor. <code>AddBackward0</code> saved nothing.</li>
+<li>The float32 central difference is accurate at \(h = 10^{-1}\), already worse at \(10^{-4}\) (rounding), and returns 0 at \(10^{-8}\).</li>
+<li>With <code>create_graph=True</code> the gradient \(dy/dx\) is itself a graph node, so it can be differentiated again: \(d^2y/dx^2 = 6\).</li>
+</ul>
+
+<h2>Sources</h2>
+<ul>
+<li>PyTorch, <a href="https://docs.pytorch.org/docs/2.15/notes/autograd.html">Autograd mechanics</a> and <a href="https://docs.pytorch.org/docs/2.15/autograd.html">torch.autograd</a> (2.15).</li>
+<li>A. Griewank and A. Walther, <em>Evaluating Derivatives</em>, 2nd ed., SIAM, 2008. Evaluation traces and cost bounds for reverse mode.</li>
+<li>A. G. Baydin, B. A. Pearlmutter, A. A. Radul, J. M. Siskind, "Automatic differentiation in machine learning: a survey", <em>JMLR</em> 18, 2018.</li>
+<li>A. Paszke et al., "PyTorch: An Imperative Style, High-Performance Deep Learning Library", NeurIPS 2019. Design of the define-by-run engine.</li>
+</ul>

@@ -1,0 +1,32 @@
+1. Retaining graphs unnecessarily
+   retain_graph=True : held after backward    5.002 MiB
+   default           : held after backward    0.000 MiB
+2. Storing loss tensors instead of scalars
+   list of tensors   :   17.008 MiB   -> use loss.item() / loss.detach()
+3. Forgetting detach when logging activations from a hook (eval loop, no backward)
+   store `out`         : graph-held   13.000 MiB  + stored tensors    4.000 MiB
+   store out.detach()  : graph-held    0.000 MiB  + stored tensors    4.000 MiB
+   store a float stat  : graph-held    0.000 MiB  + stored tensors    0.000 MiB
+4. Repeated backward without retain_graph
+    Trying to backward through the graph a second time (or directly access saved tensors after they have already b
+5. Incorrect create_graph=True in a plain training step
+   warning: Using backward() with create_graph=True will create a reference cycle between the parameter and its gradient w
+   p.grad.requires_grad=True; held via .grad ->    8.006 MiB
+   after zero_grad(set_to_none=True) ->    0.000 MiB
+6. In-place operations
+    leaf : a leaf Variable that requires grad is being used in an in-place operation.
+    saved: one of the variables needed for gradient computation has been modified by an inplace operation: [torch.FloatTe
+    torch.no_grad() update on a leaf is fine; version now 1
+7. Accidentally disabling gradients
+    element 0 of tensors does not require grad and does not have a grad_fn
+    guard: assert loss.requires_grad and loss.grad_fn is not None; frozen params = 0
+8. Keeping references to the graph on a module attribute
+   after `del out`, still held by leaky.last:    2.000 MiB
+   after clearing attribute               :    0.000 MiB
+9. Incorrect gradient accumulation
+   no /k scaling : ratio to full-batch grad = 4.00
+   loss / k      : matches full batch -> True
+10. Unnecessary (deep) copies
+   deepcopy non-leaf: Only Tensors created explicitly by the user (graph leaves) support the deepcopy protocol at the moment.  If yo
+   hid.clone() stays in the graph: CloneBackward0 + allocates    1.000 MiB
+   hid.detach() shares storage   : True -> use detach().clone() only if you will mutate it
