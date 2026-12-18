@@ -1,0 +1,15 @@
+1. Launch a second EC2 instance using Ubuntu instead of Amazon Linux.
+   Note the different default SSH username. Terminate it once confirmed.
+
+2. Upload 3 test files into the S3 bucket's `work-order-photos/` prefix,
+   each with a different fake "upload date" in mind. Manually change one
+   object's storage class to STANDARD_IA via the console (Actions ->
+   Edit storage class) and confirm the change in the object's properties
+   — this is what the lifecycle rule will eventually do automatically at
+   day 30.
+
+3. Connect to your RDS instance with `psql` and create one table:
+   `CREATE TABLE work_orders (id SERIAL PRIMARY KEY, machine_id TEXT,
+   status TEXT);` Insert one row, then `SELECT * FROM work_orders;` to
+   confirm it persisted. Disconnect, reconnect, and `SELECT` again —
+   confirm the row is still there.
