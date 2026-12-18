@@ -1,0 +1,1819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amazon S3 for architects: beginner to deep, with diagrams</title>
+<meta name="description" content="A self-study guide to Amazon S3: what it is, why it exists, every way to use it, the core mechanics (keys, classes, lifecycle, versioning, multipart), security, networking, architecture patterns and a full interview answer bank.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;500&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#E8EDF2; --panel:#FFFFFF; --ink:#0E1A2B; --ink2:#34445A; --muted:#566678; --line:#C5D0DB;
+  --hot:#E5531A; --warm:#F2A71B; --mag:#B83DB0; --ind:#5236CF; --ice:#2D7AF0;
+  --ok:#157A5B; --bad:#B3261E; --badsoft:#F8E3E1; --oksoft:#DDF1EA; --warnsoft:#FBF0D6;
+  --head:"Bricolage Grotesque",system-ui,"Segoe UI",sans-serif;
+  --body:"Source Serif 4",Georgia,"Times New Roman",serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  --rail:260px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 18px/1.65 var(--body);-webkit-font-smoothing:antialiased}
+a{color:var(--ind)}
+code{font-family:var(--mono);font-size:.84em;background:#D9E1E9;padding:.08em .35em;border-radius:3px}
+:focus-visible{outline:3px solid var(--ice);outline-offset:2px}
+button,input,select,textarea{font:inherit}
+
+/* rail */
+.rail{position:fixed;inset:0 auto 0 0;width:var(--rail);background:var(--ink);color:#CBD6E2;padding:22px 0 22px 22px;overflow-y:auto;z-index:5;font-family:var(--head)}
+.rail .brand{font-weight:800;font-size:19px;color:#fff;line-height:1.15;padding-right:18px}
+.rail .brand small{display:block;font-weight:500;font-size:13px;color:#8FA2B8;margin-top:4px}
+.rail .strip{position:absolute;right:0;top:0;bottom:0;width:6px;background:linear-gradient(#E5531A,#F2A71B 25%,#B83DB0 50%,#5236CF 75%,#2D7AF0);opacity:.28}
+.rail .strip i{position:absolute;left:0;right:0;top:0;height:0;background:inherit;opacity:1;background:linear-gradient(#E5531A,#F2A71B 25%,#B83DB0 50%,#5236CF 75%,#2D7AF0);background-size:100% var(--rh,100vh)}
+.rail h4{margin:22px 0 6px;font-size:15px;font-weight:700;color:#fff}
+.rail ul{list-style:none;margin:0;padding:0}
+.rail a{display:flex;gap:8px;align-items:center;padding:5px 18px 5px 0;color:#A9B8C9;text-decoration:none;font-size:14.5px;font-weight:500;line-height:1.3}
+.rail a:hover{color:#fff}
+.rail a.on{color:#fff;font-weight:700}
+.rail a .tick{width:12px;height:12px;border:1.5px solid #5D6F85;border-radius:50%;flex:none}
+.rail a.done .tick{background:var(--warm);border-color:var(--warm)}
+.rail a.on .tick{border-color:#fff}
+
+main{margin-left:var(--rail)}
+.wrap{max-width:1180px;padding:0 48px}
+
+/* hero */
+.hero{padding:64px 0 56px;border-bottom:1px solid var(--line)}
+.hero h1{font:800 clamp(44px,7vw,88px)/.95 var(--head);letter-spacing:-.03em;margin:0 0 18px}
+.hero p.lead{font-size:21px;max-width:60ch;margin:0 0 28px;color:var(--ink2)}
+.hero .askbar{display:flex;gap:14px;flex-wrap:wrap;font-family:var(--head);font-size:15px;font-weight:600;margin:0 0 26px}
+.hero .askbar a{color:var(--ink);text-decoration:none;border-bottom:3px solid var(--hot);padding-bottom:1px}
+.hero .askbar a:nth-child(2){border-color:var(--warm)} .hero .askbar a:nth-child(3){border-color:var(--mag)} .hero .askbar a:nth-child(4){border-color:var(--ind)} .hero .askbar a:nth-child(5){border-color:var(--ice)}
+
+/* bands */
+.levelhead{padding:74px 0 10px;border-top:1px solid var(--line)}
+.levelhead h2{font:800 clamp(30px,4.4vw,50px)/1 var(--head);letter-spacing:-.025em;margin:0;display:flex;gap:16px;align-items:center}
+.levelhead h2 b{display:inline-block;width:14px;align-self:stretch;border-radius:2px}
+.levelhead p{margin:10px 0 0;color:var(--muted);max-width:58ch}
+.band{padding:46px 0 26px}
+.band + .band{border-top:1px dashed var(--line)}
+.band h3{font:700 clamp(25px,3vw,34px)/1.1 var(--head);letter-spacing:-.02em;margin:0 0 16px}
+.band h4{font:700 19px/1.2 var(--head);margin:28px 0 8px}
+.band p{margin:0 0 14px;max-width:68ch}
+.band ul,.band ol{max-width:68ch;padding-left:1.25em;margin:0 0 14px}
+.band li{margin:3px 0}
+.sans{font-family:var(--head)}
+.done-btn{margin-top:20px;font:600 14px var(--head);background:transparent;border:1.5px solid var(--ink);color:var(--ink);padding:7px 14px;border-radius:4px;cursor:pointer}
+.done-btn[aria-pressed=true]{background:var(--ink);color:#fff}
+
+/* tables */
+.tw{overflow-x:auto;margin:0 0 18px}
+table{border-collapse:collapse;width:100%;font:400 15px/1.45 var(--head);min-width:560px}
+th{text-align:left;font-weight:700;border-bottom:2px solid var(--ink);padding:8px 12px 8px 0;white-space:nowrap}
+td{border-bottom:1px solid var(--line);padding:8px 12px 8px 0;vertical-align:top}
+td:first-child{font-weight:600}
+td code,th code{font-size:.9em}
+
+/* notes */
+.note{border-left:4px solid var(--ice);padding:10px 16px;margin:18px 0;max-width:68ch;background:rgba(45,122,240,.08);font-size:16.5px;line-height:1.55}
+.note.warn{border-color:var(--warm);background:var(--warnsoft)}
+.note.bad{border-color:var(--bad);background:var(--badsoft)}
+.note.ok{border-color:var(--ok);background:var(--oksoft)}
+.note strong{font-family:var(--head)}
+
+/* figures */
+figure{margin:22px 0}
+figure img{display:block;max-width:100%;height:auto;border:1px solid var(--line);background:#fff}
+figcaption{font:400 14px/1.45 var(--head);color:var(--muted);margin-top:8px;max-width:70ch}
+.figrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin:22px 0}
+.figrow figure{margin:0}
+.flow{background:#fff;border:1px solid var(--line);padding:6px;overflow-x:auto}
+.flow svg{display:block;width:100%;height:auto;min-width:620px}
+#pat .flow svg{min-width:860px}
+.flow text{font-family:var(--head)}
+.n rect{stroke:var(--ink);stroke-width:1.4}
+.n .l{font-size:13px;font-weight:700}
+.n .s{font-size:10.5px;font-family:var(--mono)!important}
+.n.k-s3 rect{fill:var(--hot);stroke:#8E3008} .n.k-s3 text{fill:#fff}
+.n.k-compute rect{fill:var(--ind);stroke:#2D1B86} .n.k-compute text{fill:#fff}
+.n.k-client rect{fill:#E8EDF2} .n.k-client text{fill:var(--ink)}
+.n.k-sec rect{fill:var(--warm);stroke:#946400} .n.k-sec text{fill:var(--ink)}
+.n.k-store rect{fill:var(--ice);stroke:#144C9E} .n.k-store text{fill:#fff}
+.n.k-data rect{fill:var(--mag);stroke:#6F1B69} .n.k-data text{fill:#fff}
+.n.k-mute rect{fill:#fff;stroke-dasharray:0} .n.k-mute text{fill:var(--ink)}
+.n.k-hot rect{fill:var(--hot)} .n.k-hot text,.n.k-mag text,.n.k-ind text,.n.k-ice text{fill:#fff}
+.n.k-warm rect{fill:var(--warm)} .n.k-warm text{fill:var(--ink)}
+.n.k-mag rect{fill:var(--mag)} .n.k-ind rect{fill:var(--ind)} .n.k-ice rect{fill:var(--ice)}
+.e path{fill:none;stroke:var(--ink);stroke-width:1.5}
+.e path.d{stroke-dasharray:5 4}
+.e text{font-size:11px;fill:var(--ink2)}
+.e rect{fill:#fff}
+
+/* bench widgets */
+.bench{background:var(--panel);border:1.5px solid var(--ink);border-radius:4px;padding:20px;margin:22px 0;font-family:var(--head)}
+.bench h4{margin:0 0 4px!important;font-size:17px!important}
+.bench .hint{font-size:14.5px;color:var(--muted);margin:0 0 14px}
+.bench label{font-size:14px;font-weight:600;display:block;margin:0 0 4px}
+.bench input[type=text],.bench textarea,.bench select{width:100%;border:1.5px solid var(--ink);border-radius:3px;padding:8px 10px;background:#fff;color:var(--ink);font:400 14px var(--mono)}
+.bench textarea{min-height:170px;resize:vertical;line-height:1.5}
+.bench select{font-family:var(--head);font-size:15px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+#keylab .row2{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
+.row3{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:14px;margin:12px 0}
+@media(max-width:760px){.row2,.row3{grid-template-columns:1fr}}
+.out{font:400 13.5px/1.55 var(--mono);background:#F4F7FA;border:1px solid var(--line);padding:12px;min-height:60px;overflow-x:auto;white-space:pre}
+.out .pfx{color:var(--hot);font-weight:500} .out .cp{color:var(--ind)} .out .mut{color:#8695A7}
+.btn{font:600 14px var(--head);border:1.5px solid var(--ink);background:#fff;color:var(--ink);padding:7px 12px;border-radius:4px;cursor:pointer;margin:0 6px 6px 0}
+.btn:hover{background:var(--ink);color:#fff}
+.btn.hot{background:var(--hot);border-color:var(--hot);color:#fff} .btn.hot:hover{background:#B93D0D}
+.tabs{display:flex;flex-wrap:wrap;gap:0;border-bottom:2px solid var(--ink);margin-bottom:0;font-family:var(--head)}
+.tabs button{background:transparent;border:0;border-bottom:4px solid transparent;margin-bottom:-2px;padding:9px 14px;font:600 14.5px var(--head);cursor:pointer;color:var(--ink2)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--hot)}
+pre{margin:0;background:var(--ink);color:#DDE7F2;font:400 13.5px/1.6 var(--mono);padding:16px 18px;overflow:auto;border-radius:0 0 4px 4px;tab-size:2}
+pre.solo{border-radius:4px;margin:14px 0 18px}
+
+/* lifecycle bar */
+.lbar{display:flex;height:46px;border:1.5px solid var(--ink);border-radius:4px;overflow:hidden;position:relative;margin:16px 0 8px}
+.lbar span{display:flex;align-items:center;justify-content:center;font:600 12px var(--head);color:#fff;white-space:nowrap;overflow:hidden}
+.lbar .mk{position:absolute;top:-6px;bottom:-6px;width:3px;background:var(--ink);transition:left .15s}
+.lbar .mk::after{content:attr(data-d);position:absolute;top:-22px;left:-18px;width:40px;text-align:center;font:700 12px var(--head);background:var(--ink);color:#fff;border-radius:3px;padding:1px 0}
+input[type=range]{width:100%;accent-color:var(--hot)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;font-size:15px;margin-top:12px}
+.kv b{font-weight:700}
+
+/* version stack */
+.vs{display:flex;flex-direction:column;gap:6px;margin:12px 0;min-height:70px}
+.v{display:flex;align-items:center;gap:10px;border:1.5px solid var(--ink);padding:7px 10px;font:500 13.5px var(--mono);background:#fff;border-radius:3px}
+.v.mk{background:var(--badsoft);border-style:dashed}
+.v .tag{font:700 11px var(--head);background:var(--ok);color:#fff;border-radius:3px;padding:1px 6px}
+.v .x{margin-left:auto;border:0;background:transparent;color:var(--bad);font:600 12px var(--head);cursor:pointer;text-decoration:underline}
+
+/* access verdict */
+.verdict{font:800 26px var(--head);padding:12px 14px;border-radius:3px;margin:8px 0}
+.verdict.allow{background:var(--oksoft);color:var(--ok)} .verdict.deny{background:var(--badsoft);color:var(--bad)}
+.trace{font:400 14.5px/1.6 var(--head);margin:8px 0 0;padding-left:1.2em}
+.chk{display:flex;gap:8px;align-items:flex-start;font:500 15px/1.35 var(--head);margin:8px 0}
+.chk input{margin-top:3px;accent-color:var(--hot)}
+
+/* QA */
+details{border-bottom:1px solid var(--line);padding:2px 0;max-width:76ch}
+summary{cursor:pointer;font:600 16.5px/1.4 var(--head);padding:9px 0;list-style:none;display:flex;gap:10px}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"+";font-weight:800;color:var(--hot);width:14px;flex:none}
+details[open] summary::before{content:"–"}
+details .ans{padding:0 0 14px 24px;font-size:16.5px;line-height:1.6}
+details .ans p{margin:0 0 8px} details .ans ul{margin:0 0 8px;padding-left:1.2em}
+.lv{font:700 11.5px var(--head);border-radius:3px;padding:1px 7px;color:#fff;align-self:flex-start;margin-top:3px;white-space:nowrap}
+.lv.b{background:var(--ice)} .lv.i{background:var(--ind)} .lv.a{background:var(--mag)} .lv.x{background:var(--hot)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 16px}
+.filters input{max-width:260px;border:1.5px solid var(--ink);border-radius:3px;padding:6px 10px;font:400 15px var(--head);background:#fff}
+.filters .btn[aria-pressed=true]{background:var(--ink);color:#fff}
+.qgroup{font:700 22px var(--head);margin:30px 0 6px}
+
+footer{padding:50px 0 80px;border-top:1px solid var(--line);font:400 15px/1.6 var(--head);color:var(--muted)}
+footer ol{padding-left:1.2em}
+
+@media(max-width:980px){
+  .rail{position:static;width:auto;padding:16px 18px;max-height:none}
+  .rail .strip{display:none}
+  .rail ul{display:flex;flex-wrap:wrap;gap:2px 16px}
+  main{margin-left:0}
+  .wrap{padding:0 20px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.lbar .mk{transition:none}}
+
+/* ---- dynamic layer ---- */
+.rail .rsearch{display:flex;justify-content:space-between;align-items:center;width:calc(100% - 18px);margin:14px 0 0;background:#1B2A40;border:1px solid #33465F;color:#C6D3E2;border-radius:5px;padding:8px 10px;font:500 13.5px var(--head);cursor:pointer}
+.rail .rsearch:hover{border-color:#8FA2B8;color:#fff}
+.rail kbd{font:500 11px var(--mono);background:#0E1A2B;border:1px solid #33465F;border-radius:3px;padding:1px 5px;color:#8FA2B8}
+.rprog{margin:12px 18px 0 0}
+.rpbar{height:6px;background:#26364C;border-radius:3px;overflow:hidden}
+.rpbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#E5531A,#F2A71B,#B83DB0,#5236CF,#2D7AF0);background-size:220px 100%;transition:width .4s ease}
+.rptxt{display:flex;justify-content:space-between;font:500 12.5px var(--head);color:#8FA2B8;margin-top:6px}
+.rail .rptxt a{padding:0;font-size:12.5px;font-weight:700;color:var(--warm)}
+
+.ftool{display:flex;gap:12px;align-items:center;justify-content:space-between;font:500 12.5px var(--head);color:var(--muted);padding:2px 6px 6px;position:sticky;left:0}
+.ftool button{font:600 12px var(--head);border:1.5px solid var(--ink);background:#fff;color:var(--ink);border-radius:3px;padding:2px 10px;cursor:pointer}
+.ftool button:hover{background:var(--ink);color:#fff}
+.pk{fill:var(--warm);stroke:var(--ink);stroke-width:1.3}
+.flow .n,.flow .e{transition:opacity .18s}
+.flow .n:focus{outline:none}
+.flow .n:focus-visible rect{stroke:var(--ice);stroke-width:3.5}
+.flow svg.focus .e:not(.hl){opacity:.1}
+.flow svg.focus .n:not(.hl){opacity:.28}
+.flow svg.focus .e.hl path{stroke:var(--hot);stroke-width:2.6}
+.flow svg.focus .pk{visibility:hidden}
+
+dialog#pal{border:2px solid var(--ink);border-radius:6px;padding:0;width:min(680px,92vw);margin:10vh auto auto;background:#fff;color:var(--ink);box-shadow:0 24px 60px rgba(14,26,43,.35);font-family:var(--head)}
+dialog#pal::backdrop{background:rgba(14,26,43,.55)}
+#palq{display:block;width:100%;border:0;border-bottom:2px solid var(--ink);padding:16px 18px;font:500 18px var(--head);outline:none;background:#fff;color:var(--ink)}
+#palres{list-style:none;margin:0;padding:6px;max-height:52vh;overflow:auto}
+#palres li{padding:8px 12px;border-radius:4px;cursor:pointer;display:grid;grid-template-columns:auto 1fr;gap:2px 12px}
+#palres li[aria-selected=true]{background:var(--ink);color:#fff}
+.ptag{font:700 11px var(--head);background:var(--line);color:var(--ink);border-radius:3px;padding:1px 7px;align-self:start;margin-top:3px;white-space:nowrap}
+#palres li[aria-selected=true] .ptag{background:var(--warm)}
+.ptitle{font:600 15.5px var(--head)}
+.psnip{grid-column:2;font:400 13px/1.4 var(--head);color:var(--muted)}
+#palres li[aria-selected=true] .psnip{color:#B9C7D8}
+#palres mark{background:var(--warm);color:var(--ink);border-radius:2px}
+.palhint{margin:0;padding:8px 16px 12px;font:400 12.5px var(--head);color:var(--muted);border-top:1px solid var(--line)}
+.palempty{padding:16px;font:500 15px var(--head);color:var(--muted)}
+
+.presets{display:flex;flex-wrap:wrap;gap:0;margin:0 0 12px}
+.dlevel{margin:0 0 12px}
+.dlevel .btn[aria-pressed=true]{background:var(--ink);color:#fff}
+.dcard{border:1.5px solid var(--ink);padding:16px 18px;background:#F4F7FA;border-radius:4px}
+.dq{font:700 20px/1.3 var(--head)}
+.dq .lv{margin-right:8px;vertical-align:3px}
+.da{margin-top:12px;font:400 16.5px/1.6 var(--body);border-top:1px dashed var(--line);padding-top:10px}
+.da p{margin:0 0 8px}
+.dact{margin-top:14px}
+.dmap{display:flex;flex-wrap:wrap;gap:4px;margin:16px 0 8px}
+.dmap button{width:16px;height:16px;border:1px solid var(--ink);background:#DDE4EC;border-radius:2px;padding:0;cursor:pointer}
+.dmap button.k{background:var(--ok)} .dmap button.m{background:var(--hot)}
+.dmap button.cur{outline:3px solid var(--ice);outline-offset:1px}
+.dmap button.off{opacity:.3}
+.dstat{font:500 14px var(--head);color:var(--muted)}
+.dstat button{border:0;background:none;color:var(--ind);text-decoration:underline;cursor:pointer;font:600 13px var(--head);padding:0 0 0 10px}
+details.flash{animation:flashrow 1.8s}
+@keyframes flashrow{0%,45%{background:rgba(242,167,27,.38)}100%{background:transparent}}
+
+.cbars{margin:18px 0 10px;display:grid;gap:8px}
+.crow{display:grid;grid-template-columns:136px minmax(0,1fr) 92px;gap:12px;align-items:center;font:600 14px var(--head)}
+.ctrack{height:26px;background:#EDF1F5;border-radius:3px;overflow:hidden;display:flex}
+.ctrack span{display:block;height:100%;transition:width .35s ease}
+.crow .cv{text-align:right;font:500 14px var(--mono)}
+.crow.best .cn::after{content:"cheapest";font:700 11px var(--head);color:#fff;background:var(--ok);border-radius:3px;padding:1px 6px;margin-left:6px}
+.clegend{display:flex;gap:16px;flex-wrap:wrap;font:500 13px var(--head);color:var(--muted)}
+.clegend i{display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:2px}
+.bench p.cnote{font:500 15px/1.5 var(--head);margin:10px 0 0;max-width:none}
+@media(max-width:560px){.crow{grid-template-columns:96px minmax(0,1fr) 70px}}
+@media(prefers-reduced-motion:reduce){.ctrack span,.rpbar i,.flow .n,.flow .e{transition:none}details.flash{animation:none}}
+
+/* ---- redesign: hero paths, scenario lab ---- */
+.out{white-space:pre-wrap;overflow-wrap:anywhere}
+#keylab textarea{min-height:240px}
+.paths{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0 0 30px}
+.path{display:grid;gap:6px;text-decoration:none;color:var(--ink);background:#fff;border:1.5px solid var(--ink);border-top-width:6px;border-radius:4px;padding:16px 18px;transition:background .15s,color .15s}
+.path:nth-child(1){border-top-color:var(--ice)} .path:nth-child(2){border-top-color:var(--hot)} .path:nth-child(3){border-top-color:var(--ind)}
+.path b{font:800 21px/1.15 var(--head)}
+.path span{font:400 15px/1.45 var(--head);color:var(--muted)}
+.path:hover{background:var(--ink);color:#fff} .path:hover span{color:#B9C7D8}
+@media(max-width:860px){.paths{grid-template-columns:1fr}}
+
+.labbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:6px 0 14px;font-family:var(--head)}
+.labbar .lbl{font:700 14px var(--head)}
+.toolpick{display:flex;border:1.5px solid var(--ink);border-radius:4px;overflow:hidden;flex-wrap:wrap}
+.toolpick button{border:0;border-right:1.5px solid var(--ink);background:#fff;color:var(--ink);padding:8px 14px;font:600 14px var(--head);cursor:pointer}
+.toolpick button:last-child{border-right:0}
+.toolpick button[aria-pressed=true]{background:var(--ink);color:#fff}
+.labfilter{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px;font-family:var(--head)}
+.chip{border:1.5px solid var(--ink);background:#fff;color:var(--ink);border-radius:999px;padding:4px 13px;font:600 13.5px var(--head);cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:#fff}
+.labfilter input{border:1.5px solid var(--ink);border-radius:3px;padding:6px 10px;font:400 14.5px var(--head);background:#fff;min-width:200px}
+.labscore{margin-left:auto;font:600 14px var(--head);color:var(--muted)}
+.scgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin:0 0 24px}
+.sccard{text-align:left;background:#fff;color:var(--ink);border:1.5px solid var(--ink);border-top-width:6px;border-radius:4px;padding:12px 14px;cursor:pointer;font-family:var(--head);display:grid;gap:7px;align-content:start}
+.sccard[data-cat="Setup"]{border-top-color:var(--ice)} .sccard[data-cat="Security"]{border-top-color:var(--warm)}
+.sccard[data-cat="Data protection"]{border-top-color:var(--ind)} .sccard[data-cat="Cost"]{border-top-color:var(--hot)}
+.sccard[data-cat="Ingestion"]{border-top-color:var(--mag)} .sccard[data-cat="Operations"]{border-top-color:var(--ok)} .sccard[data-cat="IaC"]{border-top-color:var(--ink2)}
+.sccard .t{font:700 16px/1.25 var(--head)}
+.sccard .m{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font:600 12px var(--head);color:var(--muted)}
+.sccard .sc{margin-left:auto;font:700 12px var(--head)}
+.sccard:hover{background:#F4F7FA}
+.sccard[aria-current=true]{background:var(--ink);color:#fff} .sccard[aria-current=true] .m{color:#B9C7D8}
+.scdetail{background:#fff;border:1.5px solid var(--ink);border-radius:4px;padding:24px 28px;scroll-margin-top:16px;margin:0 0 20px}
+.scdetail .hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.scdetail h4{font:800 29px/1.1 var(--head);margin:8px 0 16px}
+.tcols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0 0 16px}
+@media(max-width:760px){.tcols{grid-template-columns:1fr}}
+.tcard{background:#F4F7FA;border-left:5px solid var(--hot);padding:10px 16px;font:400 16.5px/1.55 var(--body)}
+.tcard+.tcard{border-left-color:var(--ice)}
+.tcard b{display:block;font:700 13.5px var(--head);margin-bottom:3px}
+.scdetail h5{font:700 18px var(--head);margin:26px 0 8px}
+.steps{padding-left:1.3em;max-width:82ch;margin:12px 0}
+.steps li{margin:8px 0;font:400 16.5px/1.6 var(--body)}
+.codewrap{position:relative}
+.codewrap .copy{position:absolute;top:10px;right:12px;z-index:1;font:600 12px var(--head);background:#1F3350;color:#DDE7F2;border:1px solid #3B5273;border-radius:3px;padding:3px 10px;cursor:pointer}
+.codewrap .copy:hover{background:var(--hot);border-color:var(--hot);color:#fff}
+.scdetail pre.solo{margin:12px 0 0;max-height:560px}
+.scdetail ul.pit{max-width:80ch}
+.qc{border:1.5px solid var(--ink);border-radius:4px;padding:14px 16px;margin:0 0 12px;background:#fff}
+.qc .qq{font:700 17px/1.4 var(--head);margin:0 0 10px}
+.qc .opt{display:block;width:100%;text-align:left;border:1.5px solid var(--line);background:#fff;color:var(--ink);border-radius:4px;padding:9px 12px;margin:0 0 7px;font:500 15px/1.4 var(--head);cursor:pointer}
+.qc .opt:hover:not(:disabled){border-color:var(--ink)}
+.qc .opt:disabled{cursor:default}
+.qc .opt.right{background:var(--oksoft);border-color:var(--ok)}
+.qc .opt.wrong{background:var(--badsoft);border-color:var(--bad)}
+.qc .why{font:400 16px/1.55 var(--body);margin-top:8px;padding:9px 14px;background:#F4F7FA;border-left:5px solid var(--ice)}
+.qc .prev{font:600 12px var(--head);color:var(--muted);margin:-4px 0 8px}
+#randcard{margin:0 0 18px}
+#randcard .rh{display:flex;justify-content:space-between;gap:10px;align-items:center;margin:0 0 8px;font:600 13.5px var(--head);color:var(--muted)}
+</style>
+</head>
+<body>
+
+<nav class="rail" id="rail" aria-label="Sections">
+  <div class="brand">Amazon S3<small>beginner to architect</small></div>
+  <button class="rsearch" id="openpal" type="button">Search the guide <kbd>Ctrl K</kbd></button>
+  <div class="rprog" aria-live="polite"><div class="rpbar"><i id="rpfill"></i></div><div class="rptxt"><span id="rpn">0 studied</span><a href="#" id="rpnext">Start</a></div></div>
+  <div id="railnav"></div>
+  <div class="strip" aria-hidden="true"><i id="stripfill"></i></div>
+</nav>
+
+<main>
+<div class="wrap">
+
+<header class="hero" id="top">
+  <h1>S3 has no folders.</h1>
+  <p class="lead">It is one flat list of keys, each pointing at a blob of bytes. Everything else you will meet, from lifecycle to policies to data lakes, is configuration wrapped around that idea. Edit the keys below and see what S3 stores versus what the console shows you.</p>
+  <div class="paths">
+    <a class="path" href="#s-what"><b>I am new to S3</b><span>Start with what it is and why it exists, then buckets, keys and objects, with diagrams along the way.</span></a>
+    <a class="path" href="#s-lab"><b>I have a task to do</b><span>17 scenarios, each done in the Console, AWS CLI, CloudFormation, Terraform and Boto3.</span></a>
+    <a class="path" href="#s-qa"><b>I have an interview</b><span>57 answered questions, plus a drill mode that brings back the ones you miss.</span></a>
+  </div>
+
+  <div class="bench" id="keylab">
+    <h4>Key explorer: a flat keyspace, listed the way <code>ListObjectsV2</code> lists it</h4>
+    <p class="hint">Left: the keys that actually exist. Right: the response S3 gives for the Prefix and Delimiter you choose. The "folders" are <span style="color:var(--ind);font-weight:700">CommonPrefixes</span>, computed on the fly. Try an empty delimiter.</p>
+    <div class="row2">
+      <div>
+        <label for="keys">Keys in the bucket (one per line)</label>
+        <textarea id="keys" spellcheck="false"></textarea>
+      </div>
+      <div>
+        <div class="row3" style="margin-top:0">
+          <div><label for="kbucket">Bucket</label><input type="text" id="kbucket" value="sentinel-prod"></div>
+          <div><label for="kprefix">Prefix</label><input type="text" id="kprefix" value="raw/"></div>
+          <div><label for="kdelim">Delimiter</label><input type="text" id="kdelim" value="/"></div>
+        </div>
+        <label>Response</label>
+        <div class="out" id="kout" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ===================== LEVEL 0 ===================== -->
+<div class="levelhead" data-group="Orientation"><h2><b style="background:var(--hot)"></b>Orientation</h2><p>What the service is, where it lives, why it exists and who leans on it.</p></div>
+
+<section class="band" id="s-what" data-title="What, where, why, how">
+  <h3>What, where, why, how</h3>
+  <p><strong>What.</strong> Amazon S3 (Simple Storage Service) is AWS's object store. You send whole objects in with an HTTPS <code>PUT</code> and get them back with <code>GET</code>, addressed by a name. There are no disks to size, no servers to patch and no capacity to reserve. A single object can be anything from 0 bytes to 5 TiB.</p>
+  <p><strong>Where.</strong> It is a regional service. A bucket is created in one Region and its data stays there unless you replicate it. Bucket names, however, are unique across the whole AWS partition, which is why they end up looking like <code>company-env-purpose-123456</code>. You reach it over a public regional endpoint or, from inside a VPC, over a private endpoint.</p>
+  <p><strong>Why.</strong> Three reasons it became the default place to put data. First, storage is separated from compute: a Spark cluster, a Lambda and a laptop can all read the same bytes, and you can delete the cluster without losing data. Second, durability is designed at 99.999999999% (eleven nines) for most classes because data is stored redundantly across at least three Availability Zones. Third, it is the integration hub: Athena, Glue, EMR, Redshift, SageMaker, Bedrock, CloudFront, Lambda and most others read from or write to S3 natively.</p>
+  <p><strong>How.</strong> Underneath every tool there is one REST API. The console, the CLI, Boto3, Terraform and third-party libraries all build, sign and send the same HTTP requests. Learn the API verbs and every tool becomes a thin skin.</p>
+
+  <figure>
+    <div class="flow" data-flow="req"></div>
+    <figcaption>Every way in ends at the same place: a signed HTTPS request to a regional endpoint, then an authorization check, then the bucket. This is also the order to debug in: DNS and network, then credentials and signature, then policy.</figcaption>
+  </figure>
+
+  <h4>Numbers worth knowing cold</h4>
+  <div class="tw"><table>
+    <tr><th>Thing</th><th>Value</th><th>Why it matters</th></tr>
+    <tr><td>Object size</td><td>0 B to 5 TiB</td><td>A single PUT tops out at 5 GiB; above that you must use multipart.</td></tr>
+    <tr><td>Multipart</td><td>Parts of 5 MiB to 5 GiB, up to 10,000 parts</td><td>The last part may be smaller than 5 MiB.</td></tr>
+    <tr><td>Key length</td><td>Up to 1,024 bytes (UTF-8)</td><td>The "path" is part of the name, so deep paths eat into this.</td></tr>
+    <tr><td>Request rate</td><td>3,500 write and 5,500 read requests per second, per prefix</td><td>Spread hot workloads across prefixes; the limit scales with prefix count.</td></tr>
+    <tr><td>List page</td><td>1,000 keys per response</td><td>Always paginate. Never assume one call sees everything.</td></tr>
+    <tr><td>Object tags</td><td>Up to 10 per object</td><td>Tags drive lifecycle filters, replication filters and some IAM conditions.</td></tr>
+    <tr><td>Presigned URL life</td><td>Up to 7 days, less with temporary credentials</td><td>Expiry is also capped by the signing session.</td></tr>
+    <tr><td>Lifecycle rules</td><td>Up to 1,000 per bucket</td><td>Rules are evaluated asynchronously, roughly once a day.</td></tr>
+    <tr><td>Durability / availability</td><td>11 nines / 99.99% design for Standard</td><td>Durability is about not losing data; availability is about reaching it.</td></tr>
+  </table></div>
+  <div class="note warn"><strong>Check before quoting in an interview.</strong> Quotas and prices change. Treat this table as the shape of the service and confirm exact figures in the AWS S3 documentation and pricing pages.</div>
+</section>
+
+<section class="band" id="s-uses" data-title="Who uses it, for what">
+  <h3>Who uses it, for what</h3>
+  <ul>
+    <li><strong>Data lakes and lakehouses.</strong> Raw, cleaned and curated files in Parquet or Iceberg, queried in place by Athena, Spark or Redshift Spectrum.</li>
+    <li><strong>Backup and archive.</strong> Database dumps, compliance records, with Glacier tiers and Object Lock for immutability.</li>
+    <li><strong>Static sites and media.</strong> HTML, images and video behind CloudFront.</li>
+    <li><strong>ML and GenAI.</strong> Training sets, checkpoints, model artifacts, source documents for retrieval, evaluation sets and prompt logs.</li>
+    <li><strong>Logs and telemetry.</strong> CloudTrail, ALB, VPC flow logs and application logs landing for audit and analytics.</li>
+    <li><strong>Software and data distribution.</strong> Release artifacts, public datasets, cross-account data sharing.</li>
+  </ul>
+  <p>The common thread: large, durable, rarely-edited blobs that many different systems need to reach.</p>
+</section>
+
+<section class="band" id="s-types" data-title="Object vs block vs file">
+  <h3>Object vs block vs file</h3>
+  <p>Architects get asked this early, and the honest answer is about access semantics, not price.</p>
+  <div class="tw"><table>
+    <tr><th></th><th>Object (S3)</th><th>Block (EBS)</th><th>File (EFS / FSx)</th></tr>
+    <tr><td>Unit</td><td>Whole object by key</td><td>Fixed-size blocks on a volume</td><td>Files in directories</td></tr>
+    <tr><td>Access</td><td>HTTPS API</td><td>Attached to one instance, looks like a disk</td><td>NFS or SMB mount, shared</td></tr>
+    <tr><td>Edit in place</td><td>No. Rewrite the object</td><td>Yes, any block</td><td>Yes, any byte range</td></tr>
+    <tr><td>Latency</td><td>Tens of ms first byte (Express One Zone: single-digit ms)</td><td>Sub-ms to low ms</td><td>Low ms</td></tr>
+    <tr><td>Scale</td><td>Effectively unlimited</td><td>Volume-sized</td><td>Large, but a filesystem</td></tr>
+    <tr><td>Fits</td><td>Lakes, backups, media, artifacts</td><td>OS disks, databases</td><td>Shared app files, home directories</td></tr>
+  </table></div>
+  <div class="note"><strong>Why not run a database on S3?</strong> Databases update small ranges of pages constantly and need low-latency random writes. S3 only replaces whole objects. Modern table formats (Iceberg, Delta) work around this by writing immutable files plus a metadata log, which is why they fit S3.</div>
+</section>
+
+<!-- ===================== LEVEL 1 ===================== -->
+<div class="levelhead" data-group="Beginner"><h2><b style="background:var(--warm)"></b>Beginner: the object model</h2><p>Bucket, key, object, metadata and tags. Get these exact and the rest follows.</p></div>
+
+<section class="band" id="s-anatomy" data-title="Anatomy: bucket, key, object">
+  <h3>Anatomy: bucket, key, object</h3>
+  <figure>
+    <div class="flow" data-flow="hier"></div>
+    <figcaption>An object's identity is bucket + key (+ version ID when versioning is on). Everything else is attached to the object.</figcaption>
+  </figure>
+  <ul>
+    <li><strong>Bucket.</strong> The top-level container. It belongs to one account and one Region, has a globally unique name (3 to 63 characters, lowercase, digits, hyphens, dots) and cannot be renamed. Versioning, encryption defaults, lifecycle, replication, events and policies attach here.</li>
+    <li><strong>Key.</strong> The object's full name, such as <code>raw/2026/12/18/inventory.csv</code>. Case-sensitive. <code>Raw/x</code> and <code>raw/x</code> are different objects.</li>
+    <li><strong>Object.</strong> Key + bytes + metadata (+ tags, + version ID).</li>
+    <li><strong>Prefix.</strong> Any leading part of a key. <code>raw/2026/</code> is a prefix, not a thing that exists.</li>
+  </ul>
+  <figure>
+    <img src="assets/object-anatomy.jpg" alt="Diagram: a bucket, with an object made of data bytes plus metadata containing name, id and bucket_id, and a tag" width="1040" height="640" style="max-width:560px">
+    <figcaption>Object anatomy: data, system metadata (name, id, bucket id) and tags travel together. Image from "Predictive Architecture of Amazon S3" (in your S3 folder).</figcaption>
+  </figure>
+  <div class="note warn"><strong>"Create folder" in the console is a trick.</strong> It uploads a zero-byte object whose key ends in <code>/</code> so the console has something to show. An empty folder therefore exists, but only because that placeholder object does. Via the API and CLI you never need it; writing <code>a/b/c.txt</code> is enough.</div>
+  <p>Why this matters in practice: <em>lifecycle rules, IAM conditions, replication filters, listing and event filters all work on prefixes</em>. Your key design is your access design. A common shape is <code>{domain}/{dataset}/year=YYYY/month=MM/day=DD/part-0001.parquet</code>, which both humans and query engines (partition pruning) understand.</p>
+</section>
+
+<section class="band" id="s-meta" data-title="Metadata vs tags">
+  <h3>Metadata vs tags</h3>
+  <div class="tw"><table>
+    <tr><th></th><th>Metadata</th><th>Tags</th></tr>
+    <tr><td>Purpose</td><td>Describe the bytes (Content-Type, encoding, your own <code>x-amz-meta-*</code>)</td><td>Classify the object (retention=7y, team=ml)</td></tr>
+    <tr><td>Change after upload</td><td>Not in place. Copy the object over itself with new metadata</td><td>Yes, <code>PutObjectTagging</code> any time</td></tr>
+    <tr><td>Count</td><td>System-defined set + user keys (about 2 KB total for user metadata)</td><td>Up to 10 per object</td></tr>
+    <tr><td>Drives lifecycle</td><td>No</td><td>Yes, as a filter</td></tr>
+    <tr><td>Drives IAM / replication</td><td>No</td><td>Yes (<code>s3:ExistingObjectTag</code> conditions, replication filters)</td></tr>
+  </table></div>
+  <p>Rule of thumb: metadata describes <em>what this is</em> for whoever downloads it; tags decide <em>what S3 should do with it</em>. Neither replaces a real catalogue. If you need to search "all invoices for customer 42", put that in a database or the Glue catalogue and keep the S3 URI as a column.</p>
+  <figure>
+    <img src="assets/console-sidebar.jpg" alt="S3 console showing the Management tab with a Lifecycle rules table, and a left navigation with Buckets, Access Points, Batch Operations, Storage Lens" width="1024" height="520" style="max-width:700px">
+    <figcaption>Console map. Left rail: Buckets, Access Points, Batch Operations (bulk tagging, copying, restoring), Access Analyzer, Block Public Access settings, Storage Lens. Source: AWS Storage Blog, "Adding and removing object tags with Amazon S3 Batch Operations".</figcaption>
+  </figure>
+</section>
+
+<section class="band" id="s-first" data-title="Your first bucket (console walk)">
+  <h3>Your first bucket, in the console</h3>
+  <p>The defaults on a new bucket are safe now: ACLs disabled (bucket owner enforced), Block Public Access on, and server-side encryption with S3-managed keys applied to every new object. What you choose is the name, the Region, and whether to turn versioning on.</p>
+  <ol>
+    <li>S3 → <strong>General purpose buckets</strong> → <strong>Create bucket</strong>.</li>
+    <li>Name it (globally unique), pick the Region closest to your compute, keep ACLs disabled and Block Public Access on.</li>
+    <li>Enable <strong>Bucket Versioning</strong> if the data matters. Leave default encryption as SSE-S3, or choose SSE-KMS when you need key-level audit and control.</li>
+    <li>Open the bucket, upload a file, and add Content-Type, metadata and tags in the upload form.</li>
+    <li>Open the <strong>Management</strong> tab to set lifecycle rules (next sections).</li>
+  </ol>
+  <div class="figrow">
+    <figure><img src="assets/console-management-tab.jpg" alt="Console path Amazon S3, Buckets, a bucket, with the Management tab selected and a Create lifecycle rule button" width="1332" height="700"><figcaption>Where lifecycle lives: Buckets → your bucket → Management → Create lifecycle rule. Source: Analytics Vidhya, "Getting Started With AWS S3".</figcaption></figure>
+    <figure><img src="assets/create-bucket.jpg" alt="Console Management tab showing lifecycle rules and replication rules sections" width="800" height="373"><figcaption>The same tab also holds Replication rules, Inventory and Storage Lens settings. Source: DEV Community, "Create an Amazon S3 bucket, upload file, and Configure Lifecycle Management".</figcaption></figure>
+  </div>
+</section>
+
+<!-- ===================== LEVEL 2 ===================== -->
+<div class="levelhead" data-group="Core"><h2><b style="background:var(--mag)"></b>Core mechanics</h2><p>Storage classes, lifecycle, versioning, multipart upload and consistency: the parts interviews actually probe.</p></div>
+
+<section class="band" id="s-classes" data-title="Storage classes">
+  <h3>Storage classes: hot to cold</h3>
+  <figure><div class="flow" data-flow="tiers"></div><figcaption>Same bytes, same API. You trade a lower storage price for slower or costlier retrieval and a minimum billed duration.</figcaption></figure>
+  <p>A storage class is a per-object choice about price, resilience and retrieval. Four separate dials move together but are not the same: <em>storage price</em>, <em>retrieval fee</em>, <em>retrieval latency</em> and <em>minimum duration / minimum size</em>. Picking the cheapest storage price while ignoring the other three is the classic mistake.</p>
+  <figure>
+    <img src="assets/storage-tiers.jpg" alt="AWS slide: S3 Standard, Standard-IA, Glacier Instant Retrieval, Glacier Flexible Retrieval, Glacier Deep Archive on a hot to cold scale; the first three give millisecond access, the last two minutes to hours" width="1100" height="620">
+    <figcaption>"Storage class choice matters at scale." Standard through Glacier Instant Retrieval return data in milliseconds; Flexible Retrieval and Deep Archive need a restore first. Source: AWS Architecture Blog, "Let's Architect! Modern data architectures".</figcaption>
+  </figure>
+  <div class="tw"><table>
+    <tr><th>Class</th><th>Built for</th><th>First byte</th><th>Min duration</th><th>Watch out for</th></tr>
+    <tr><td>Standard</td><td>Active data</td><td>ms</td><td>none</td><td>Highest storage price</td></tr>
+    <tr><td>Intelligent-Tiering</td><td>Unknown or shifting access</td><td>ms (opt. archive tiers: async)</td><td>none</td><td>Per-object monitoring fee; objects under 128 KB are not auto-tiered</td></tr>
+    <tr><td>Standard-IA</td><td>Rare access, still instant</td><td>ms</td><td>30 days</td><td>Per-GB retrieval fee; billed as at least 128 KB per object</td></tr>
+    <tr><td>One Zone-IA</td><td>Rare access, re-creatable</td><td>ms</td><td>30 days</td><td>One AZ only. Lose the AZ, lose the data</td></tr>
+    <tr><td>Glacier Instant Retrieval</td><td>Archive read about once a quarter</td><td>ms</td><td>90 days</td><td>Higher retrieval fee than IA</td></tr>
+    <tr><td>Glacier Flexible Retrieval</td><td>Archive</td><td>minutes to hours</td><td>90 days</td><td>Must <code>RestoreObject</code> first; restored copy is temporary</td></tr>
+    <tr><td>Glacier Deep Archive</td><td>Compliance, 7-10 year hold</td><td>hours</td><td>180 days</td><td>Cheapest storage, slowest, longest minimum</td></tr>
+    <tr><td>Express One Zone</td><td>Latency-critical, very hot (directory buckets)</td><td>single-digit ms</td><td>none</td><td>Single AZ; different bucket type and API behaviour</td></tr>
+  </table></div>
+
+  <div class="bench" id="chooser">
+    <h4>Which class? Answer four questions</h4>
+    <p class="hint">A simplified decision tree; it encodes the rules above, not live prices.</p>
+    <div class="row2">
+      <div>
+        <label for="c-acc">How often is it read?</label>
+        <select id="c-acc"><option value="daily">Daily or continuously</option><option value="monthly">About monthly</option><option value="yearly">A few times a year or less</option><option value="unknown">I do not know / it varies</option></select>
+        <label for="c-ret" style="margin-top:12px">When you need it, how fast?</label>
+        <select id="c-ret"><option value="ms">Immediately (milliseconds)</option><option value="hrs">Hours is fine</option></select>
+      </div>
+      <div>
+        <label for="c-rec">Can you recreate it if one AZ is lost?</label>
+        <select id="c-rec"><option value="no">No, it is the only copy</option><option value="yes">Yes, or another copy exists</option></select>
+        <label for="c-life" style="margin-top:12px">How long will you keep it?</label>
+        <select id="c-life"><option value="7">A week or two</option><option value="45" selected>1 to 3 months</option><option value="120">3 to 6 months</option><option value="400">More than 6 months</option></select>
+      </div>
+    </div>
+    <div class="verdict allow" id="c-out" style="background:#fff;border:1.5px solid var(--ink);color:var(--ink)"></div>
+    <div id="c-why" style="font-size:15px"></div>
+  </div>
+</section>
+
+<section class="band" id="s-lifecycle" data-title="Lifecycle rules">
+  <h3>Lifecycle: automate hot to cold to gone</h3>
+  <figure><div class="flow" data-flow="life"></div><figcaption>One rule set across a prefix: age moves the object right, and orphaned multipart parts are cleaned up on a separate track.</figcaption></figure>
+  <p>A lifecycle configuration is a bucket-level list of rules. Each rule has a <strong>filter</strong> (prefix, tags, object size, or the whole bucket) and one or more <strong>actions</strong>:</p>
+  <ul>
+    <li><strong>Transition</strong> current versions to a colder class after N days <em>from creation</em>.</li>
+    <li><strong>Expire</strong> current versions after N days. In a versioned bucket this adds a delete marker; it does not erase history.</li>
+    <li><strong>Transition / expire noncurrent versions</strong>, optionally keeping the newest N.</li>
+    <li><strong>Remove expired delete markers</strong> once nothing sits behind them.</li>
+    <li><strong>Abort incomplete multipart uploads</strong> after N days (hidden parts cost money until aborted).</li>
+  </ul>
+  <p>Two details that catch people: the days in a transition chain are all measured from object creation, not "N days after entering the previous class"; and rules run asynchronously about once a day, so the move is not instant at midnight on day 30.</p>
+
+  <div class="bench" id="lcsim">
+    <h4>Lifecycle simulator: the <code>raw/</code> rule from the notes</h4>
+    <p class="hint">Rule: Standard → Standard-IA at day 30 → Glacier Flexible at day 90 → Deep Archive at day 180. Drag the age of the object.</p>
+    <label for="lc-day">Object age: <span id="lc-dv">0</span> days</label>
+    <input type="range" id="lc-day" min="0" max="400" value="0">
+    <div class="lbar" id="lc-bar"></div>
+    <label class="chk" style="margin-top:12px"><input type="checkbox" id="lc-small"> Object is under 128 KB (default behaviour skips transitions for tiny objects)</label>
+    <div class="kv" id="lc-kv"></div>
+  </div>
+
+  <figure>
+    <img src="assets/console-lifecycle-rules.jpg" alt="Console Lifecycle configuration page listing two enabled rules: ObjectsExpire and ObjectsExpireDeleteMarker, with columns for current version actions, noncurrent version actions, expired delete markers and incomplete multipart uploads" width="800" height="450">
+    <figcaption>A configured bucket. The four action columns map one-to-one to the action list above. Source: DEV Community, "Lifecycle Rule for Current and Noncurrent Versions in S3 Bucket".</figcaption>
+  </figure>
+  <div class="figrow">
+    <figure><img src="assets/console-lifecycle-empty.jpg" alt="Empty lifecycle rules table with columns for current version actions, noncurrent versions actions, expired object delete markers, incomplete multipart uploads" width="1864" height="934"><figcaption>An empty rule list. Source: Carmen's Graphics Blog, "The 5 Minute Hack to Saving Money with AWS S3".</figcaption></figure>
+    <figure><img src="assets/auto-delete.jpg" alt="Console after saving a rule called delete each day, with the note that lifecycle rules run once per day and the default minimum object size for transitions is 128K" width="800" height="425"><figcaption>After saving: "Lifecycle rules run once per day" and a default minimum object size of 128K for transitions. Source: DEV Community, "Auto-Delete Files in S3".</figcaption></figure>
+  </div>
+  <div class="note bad"><strong>One API call replaces the whole configuration.</strong> <code>put-bucket-lifecycle-configuration</code> overwrites every existing rule. Read the current config, merge, then write. In Terraform there is exactly one <code>aws_s3_bucket_lifecycle_configuration</code> per bucket, with all rules inside it.</div>
+  <figure>
+    <img src="assets/console-mpu-cleanup.jpg" alt="Console Management tab with a red box around Create lifecycle rule, used to delete incomplete multipart uploads" width="1069" height="497" style="max-width:640px">
+    <figcaption>Cleaning up abandoned multipart uploads is also a lifecycle rule. Source: AWS docs-style walkthrough, "Configuring an AWS bucket lifecycle configuration to delete incomplete multipart uploads".</figcaption>
+  </figure>
+</section>
+
+<section class="band" id="s-versioning" data-title="Versioning and delete markers">
+  <h3>Versioning and delete markers</h3>
+  <figure><div class="flow" data-flow="ver"></div><figcaption>Nothing is lost by a plain delete. Only a delete that names a version id removes data.</figcaption></figure>
+  <p>With versioning on, every PUT to an existing key creates a new <strong>version</strong> with its own ID instead of overwriting. A plain DELETE does not remove anything: it adds a <strong>delete marker</strong> that becomes the current version, so the key looks gone. Delete a specific <code>versionId</code> and that version is permanently removed. Versioning can be suspended but never turned fully off.</p>
+  <div class="bench" id="vsim">
+    <h4>Versioning simulator: key <code>raw/inventory.csv</code></h4>
+    <p class="hint">Click through: upload twice, delete, then remove the delete marker to bring the file back.</p>
+    <label class="chk"><input type="checkbox" id="v-on" checked> Versioning enabled</label>
+    <button class="btn hot" id="v-put">Upload (PUT)</button>
+    <button class="btn" id="v-del">Delete (no version ID)</button>
+    <button class="btn" id="v-reset">Reset</button>
+    <div class="vs" id="v-stack" aria-live="polite"></div>
+    <div class="out" id="v-get" style="min-height:0"></div>
+    <div class="kv" id="v-kv"></div>
+  </div>
+  <p>Cost consequence: every noncurrent version is billed as a full object. A bucket that is overwritten daily quietly grows without bound unless a noncurrent-version lifecycle rule exists. Pair versioning with <em>noncurrent version expiration</em> (for example keep the newest 5, delete the rest after 90 days).</p>
+  <p>Versioning is also the base for replication, Object Lock and most "undo" stories. MFA Delete adds a second factor to permanent deletes, but only the root user can enable it.</p>
+</section>
+
+<section class="band" id="s-multipart" data-title="Multipart upload">
+  <h3>Multipart upload</h3>
+  <p>Large objects are uploaded as independent parts, in parallel, then stitched. A failed part is retried alone. You pay for the parts you have uploaded even if you never complete, which is why the abort lifecycle rule exists.</p>
+  <figure>
+    <div class="flow" data-flow="mpu"></div>
+    <figcaption>Initiate returns an <code>UploadId</code>. Each part returns an ETag. Complete sends the ordered list of part numbers and ETags and S3 assembles the object.</figcaption>
+  </figure>
+  <ul>
+    <li>Use it from roughly 100 MB up; required above 5 GiB. Maximum object is <strong>5 TiB</strong>.</li>
+    <li><code>aws s3 cp</code> and Boto3's <code>upload_file</code> do it automatically; tune with <code>TransferConfig</code> (threshold, chunk size, concurrency).</li>
+    <li>The final ETag of a multipart object is <em>not</em> the MD5 of the file. For integrity use additional checksums (CRC32C, SHA-256).</li>
+  </ul>
+</section>
+
+<section class="band" id="s-consistency" data-title="Consistency">
+  <h3>Consistency model</h3>
+  <figure><div class="flow" data-flow="cons"></div><figcaption>Since December 2020 every read after a successful write sees that write. No "eventual" waits to code around.</figcaption></figure>
+  <p>S3 is <strong>strongly consistent</strong> for reads after writes, overwrites, deletes and listings. Once a PUT returns success, the next GET or LIST sees it. You do not add sleeps or retry loops to "wait for S3". Writes to one key are atomic: a reader gets the old object or the new one, never a torn one.</p>
+  <div class="note warn"><strong>What it does not give you.</strong> No transactions across keys, no locks, and concurrent writers to the same key are last-writer-wins. If two workers might both create the "same" file, use conditional writes (<code>If-None-Match</code>, <code>If-Match</code>) or put the coordination in a database such as DynamoDB.</div>
+</section>
+
+<!-- ===================== LEVEL 3 ===================== -->
+<div class="levelhead" data-group="Using S3"><h2><b style="background:var(--ind)"></b>Ways to use S3</h2><p>Console, CLI, SDK, IaC, presigned URLs and the integrations around them. The same task four ways.</p></div>
+
+<section class="band" id="s-ways" data-title="The ways in">
+  <h3>The ways in</h3>
+  <figure>
+    <div class="flow" data-flow="ways"></div>
+    <figcaption>Left: ways to <em>drive</em> S3. Right: ways to <em>reach or consume</em> what is stored. All of them speak the same API.</figcaption>
+  </figure>
+  <div class="tw"><table>
+    <tr><th>Way</th><th>Use it for</th><th>Not for</th></tr>
+    <tr><td>Console</td><td>Learning, one-off inspection, debugging a rule or policy</td><td>Anything repeatable; no audit trail of intent</td></tr>
+    <tr><td><code>aws s3</code> (high level)</td><td><code>ls cp mv rm sync</code>, quick moves, shell scripts. Handles multipart for you</td><td>Bucket configuration</td></tr>
+    <tr><td><code>aws s3api</code> (low level)</td><td>One call per API operation: versioning, lifecycle, policy, <code>head-object</code></td><td>Bulk file transfer</td></tr>
+    <tr><td>Boto3 / other SDKs</td><td>Application code, pipelines, services. Retries, signing, pagination included</td><td>Ad-hoc inspection</td></tr>
+    <tr><td>Terraform / CloudFormation / CDK</td><td>Creating and governing buckets across environments</td><td>Moving data</td></tr>
+    <tr><td>Presigned URLs</td><td>Let a browser or partner upload or download one object without AWS credentials</td><td>Long-lived sharing; anyone with the URL can use it</td></tr>
+    <tr><td>Access Points</td><td>Per-team or per-app entry to a shared bucket, each with its own policy and optional VPC restriction</td><td>Replacing IAM entirely</td></tr>
+    <tr><td>Mountpoint for S3 / FUSE</td><td>Read large datasets as a filesystem path for training or batch jobs</td><td>POSIX writes, locks, random edits</td></tr>
+    <tr><td>Athena / Spark / Redshift Spectrum</td><td>Query files in place with SQL</td><td>Millions of tiny CSVs (compact first)</td></tr>
+    <tr><td>Transfer Family / DataSync / Storage Gateway</td><td>SFTP partners, bulk on-prem migration, hybrid file shares</td><td>Cloud-native new code</td></tr>
+    <tr><td>CloudFront + static hosting</td><td>Websites, downloads, media delivery</td><td>Private data without Origin Access Control</td></tr>
+    <tr><td>Batch Operations</td><td>Run one action over millions of keys (tag, copy, restore, invoke Lambda)</td><td>A handful of objects</td></tr>
+  </table></div>
+  <p><strong>High-level vs low-level in one line.</strong> <code>aws s3</code> is for files (and <code>sync</code> compares and copies differences); <code>aws s3api</code> maps 1:1 to API operations and is how you configure buckets. Boto3 has no <code>sync</code>; you build it, or shell out.</p>
+</section>
+
+<section class="band" id="s-same" data-title="Same task, four ways">
+  <h3>Same task, four ways</h3>
+  <figure><div class="flow" data-flow="presign"></div><figcaption>The pattern behind most upload features: your server signs, the client talks to S3, S3 tells your backend.</figcaption></figure>
+  <p>The task: create a private, versioned, encrypted bucket with three lifecycle rules (archive <code>raw/</code>, expire <code>logs/</code>, abort stale multipart uploads). Compare how the same intent looks in each tool.</p>
+  <div class="bench" style="padding:0;border-radius:4px" id="codetabs">
+    <div class="tabs" role="tablist" aria-label="Tool"></div>
+    <div class="panels"></div>
+  </div>
+  <div class="note"><strong>Progression to aim for:</strong> do it once in the console to see the options, once in the CLI to learn the API names, then in Terraform so it is reviewable and repeatable. Boto3 is for the application's runtime calls, not for creating infrastructure.</div>
+</section>
+
+<section class="band" id="s-errors" data-title="Errors, DNS and retries">
+  <h3>Errors, DNS and retries</h3>
+  <figure><div class="flow" data-flow="err"></div><figcaption>Retries help only transient failures. Retrying a 403 just hammers a closed door.</figcaption></figure>
+  <p>The lab in your notes hit <code>AWS_IO_DNS_INVALID_NAME</code> on a delete and then succeeded on the second try. That is a networking failure, not a permissions or bucket failure. The skill is classifying before reacting.</p>
+  <div class="tw"><table>
+    <tr><th>Symptom</th><th>Layer</th><th>Retry?</th><th>Fix</th></tr>
+    <tr><td>DNS invalid name / could not resolve</td><td>Network</td><td>Yes, backoff</td><td><code>nslookup s3.us-east-1.amazonaws.com</code>, resolver, proxy, endpoint config, explicit <code>--region</code></td></tr>
+    <tr><td>EndpointConnectionError, connect/read timeout</td><td>Network</td><td>Yes</td><td>Route, security group, NACL, NAT or gateway endpoint</td></tr>
+    <tr><td>InvalidAccessKeyId, SignatureDoesNotMatch</td><td>Credentials</td><td>No</td><td>Credential chain, clock skew, region used for signing, proxy rewriting</td></tr>
+    <tr><td>AccessDenied (403)</td><td>Authorization</td><td>No</td><td>IAM, bucket policy, SCP, VPC endpoint policy, KMS permission, Block Public Access</td></tr>
+    <tr><td>NoSuchBucket, NoSuchKey (404)</td><td>Resource</td><td>No</td><td>Name, Region, exact key including case and prefix</td></tr>
+    <tr><td>SlowDown / 503</td><td>Throttling</td><td>Yes, backoff + jitter</td><td>Spread across prefixes, lower concurrency</td></tr>
+    <tr><td>GET fails on an object that exists</td><td>Storage class</td><td>After restore</td><td>Glacier Flexible / Deep Archive need <code>restore-object</code></td></tr>
+  </table></div>
+  <p>The SDKs already retry transient errors with exponential backoff and jitter; configure the mode instead of writing your own loop, and avoid stacking retry layers. Your code's job is mapping failures into domain errors so callers know what to do.</p>
+  <pre class="solo" id="code-prod"></pre>
+</section>
+
+<!-- ===================== LEVEL 4 ===================== -->
+<div class="levelhead" data-group="Security"><h2><b style="background:var(--ice)"></b>Security and networking</h2><p>Who can do what, how data is encrypted, how traffic reaches S3, and how to make data immutable.</p></div>
+
+<section class="band" id="s-access" data-title="Access control: who gets in">
+  <h3>Access control: how a request is decided</h3>
+  <figure><div class="flow" data-flow="accf"></div><figcaption>Order matters mentally: deny beats everything, guardrails cap everything, and only then does an allow count.</figcaption></figure>
+  <p>Several policy layers can apply to one request. They are not a pipeline you pick from; AWS evaluates all of them together:</p>
+  <ol>
+    <li><strong>Explicit Deny anywhere wins.</strong> Always.</li>
+    <li><strong>Guardrails must permit it:</strong> Organization SCPs, permission boundaries, session policies, and VPC endpoint policies.</li>
+    <li><strong>Same account:</strong> an Allow in <em>either</em> the identity (IAM) policy <em>or</em> the bucket policy is enough.</li>
+    <li><strong>Cross account:</strong> you need an Allow in <em>both</em>: the caller's identity policy and the bucket's resource policy.</li>
+    <li>If the object uses SSE-KMS, the caller also needs <code>kms:Decrypt</code> (or <code>GenerateDataKey</code> to write) on the key. Missing KMS rights look like AccessDenied on S3.</li>
+  </ol>
+  <div class="bench" id="acc">
+    <h4>Access simulator: can this caller <code>GetObject</code>?</h4>
+    <p class="hint">Flip the switches and read the trace.</p>
+    <div class="row2">
+      <div>
+        <label for="a-rel">Caller account vs bucket account</label>
+        <select id="a-rel"><option value="same">Same account</option><option value="cross">Different account</option></select>
+        <label class="chk"><input type="checkbox" id="a-id" checked> Caller's IAM policy allows s3:GetObject</label>
+        <label class="chk"><input type="checkbox" id="a-bp"> Bucket policy allows the caller</label>
+        <label class="chk"><input type="checkbox" id="a-deny"> An explicit Deny matches (any policy)</label>
+      </div>
+      <div>
+        <label class="chk"><input type="checkbox" id="a-guard" checked> SCP, boundary and VPC endpoint policy all permit it</label>
+        <label class="chk"><input type="checkbox" id="a-kms"> Object is encrypted with SSE-KMS</label>
+        <label class="chk"><input type="checkbox" id="a-kmsok" checked> Caller may use that KMS key</label>
+      </div>
+    </div>
+    <div class="verdict" id="a-out"></div>
+    <ol class="trace" id="a-trace"></ol>
+  </div>
+  <h4>Policy shapes worth recognising</h4>
+  <pre class="solo" id="code-pol"></pre>
+  <p><code>s3:ListBucket</code> targets the <em>bucket</em> ARN; <code>s3:GetObject</code> and <code>PutObject</code> target <em>object</em> ARNs (<code>bucket/*</code>). Mixing them up is the most common "why is this denied" bug.</p>
+  <p><strong>Public access.</strong> Keep all four Block Public Access settings on, at account level and per bucket. For publishing a site, put CloudFront in front with Origin Access Control and keep the bucket private. Use IAM Access Analyzer for S3 to find buckets reachable from outside the account or organization.</p>
+  <p><strong>Prefer roles over keys.</strong> EC2 instance profiles, ECS task roles, Lambda execution roles and EKS workload identity hand out short-lived credentials. Long-lived access keys in code are how buckets leak.</p>
+</section>
+
+<section class="band" id="s-encrypt" data-title="Encryption">
+  <h3>Encryption</h3>
+  <figure><div class="flow" data-flow="enc"></div><figcaption>S3 asks KMS for a data key per object, stores the wrapped copy beside the ciphertext, and KMS is called on every read.</figcaption></figure>
+  <div class="tw"><table>
+    <tr><th>Option</th><th>Who holds the key</th><th>Choose when</th></tr>
+    <tr><td>SSE-S3 (AES-256)</td><td>S3 manages it</td><td>Default. Meets "encrypted at rest" with no operations</td></tr>
+    <tr><td>SSE-KMS</td><td>Your KMS key; key policy and CloudTrail audit</td><td>You need per-key access control, rotation, audit, or cross-account control</td></tr>
+    <tr><td>DSSE-KMS</td><td>KMS, two layers</td><td>Specific compliance requirements</td></tr>
+    <tr><td>SSE-C</td><td>You send the key on every request</td><td>Rare; you own all key handling</td></tr>
+    <tr><td>Client-side</td><td>Your application</td><td>S3 must never see plaintext</td></tr>
+  </table></div>
+  <p>SSE-KMS adds a KMS API call per object operation, with its own cost and request quota. Turn on <strong>S3 Bucket Keys</strong> to cut those calls sharply. In transit, require TLS with a bucket policy that denies when <code>aws:SecureTransport</code> is false.</p>
+</section>
+
+<section class="band" id="s-network" data-title="Networking and DNS">
+  <h3>Networking and DNS</h3>
+  <figure><div class="flow" data-flow="net"></div><figcaption>The gateway endpoint keeps S3 traffic on the AWS network and off the NAT bill.</figcaption></figure>
+  <p>A request first resolves <code>bucket.s3.region.amazonaws.com</code> through DNS to an IP, then opens TLS. By default that goes over the public internet path, which for a private subnet means an Internet Gateway or a NAT Gateway (and NAT charges per GB).</p>
+  <div class="tw"><table>
+    <tr><th></th><th>Gateway endpoint</th><th>Interface endpoint (PrivateLink)</th></tr>
+    <tr><td>How it works</td><td>Route-table entry to the S3 prefix list</td><td>Private IPs (ENIs) in your subnets</td></tr>
+    <tr><td>Reachable from</td><td>Inside that VPC only</td><td>VPC, plus on-premises over Direct Connect or VPN, and peered networks</td></tr>
+    <tr><td>Cost</td><td>No hourly charge</td><td>Hourly plus per-GB</td></tr>
+    <tr><td>Control</td><td>Endpoint policy</td><td>Endpoint policy + security groups</td></tr>
+  </table></div>
+  <p>Default answer for compute in a private subnet that reads S3: add a <strong>gateway endpoint</strong>. It removes NAT data-processing cost for that traffic and lets you write a bucket policy that only accepts requests through your endpoint (<code>aws:SourceVpce</code>).</p>
+</section>
+
+<section class="band" id="s-lock" data-title="Object Lock and protection from deletion">
+  <h3>Object Lock and protection from deletion</h3>
+  <figure><div class="flow" data-flow="repl"></div><figcaption>Replication copies new objects to another bucket: other Region for disaster recovery, same Region for compliance copies.</figcaption></figure>
+  <figure><div class="flow" data-flow="lock"></div><figcaption>Each layer covers a failure the previous one does not: mistakes, malicious admins, regulators, account compromise.</figcaption></figure>
+  <p>Object Lock (needs versioning) makes object versions immutable for a retention period. <strong>Governance</strong> mode lets specially permitted users override; <strong>Compliance</strong> mode lets nobody, including root, shorten or remove it. <strong>Legal hold</strong> blocks deletion until it is lifted, with no end date. Use Compliance only after you are sure of the retention length, because you cannot undo it.</p>
+  <p>Layers that stop accidental deletion, from cheap to strict: versioning; least-privilege IAM (no <code>s3:DeleteObjectVersion</code> for apps); bucket policy denying delete actions; replication to a second account; Object Lock; AWS Backup for S3; and in Terraform, <code>prevent_destroy</code> on the bucket.</p>
+</section>
+
+<!-- ===================== LEVEL 5 ===================== -->
+<div class="levelhead" data-group="Architect"><h2><b style="background:linear-gradient(var(--hot),var(--ice))"></b>Architect level</h2><p>Eight reusable patterns, then scale, cost and a review checklist.</p></div>
+
+<section class="band" id="s-patterns" data-title="Eight patterns">
+  <h3>Eight patterns</h3>
+  <p>Pick one; the diagram, the reasoning and the failure modes below it update.</p>
+  <div class="bench" id="pat" style="padding:0">
+    <div class="tabs" role="tablist" aria-label="Pattern"></div>
+    <div class="panels" style="padding:18px"></div>
+  </div>
+</section>
+
+<section class="band" id="s-scale" data-title="Scale, performance, cost">
+  <h3>Scale, performance, cost</h3>
+  <h4>Performance</h4>
+  <ul>
+    <li>Parallelise: many requests, multipart for big objects, byte-range GETs for large reads.</li>
+    <li>Keep compute in the same Region as the bucket. Cross-Region reads are slower and billed.</li>
+    <li>Avoid millions of tiny files. Compact into 128 MB to 1 GB Parquet files. Small objects hurt request cost, listing time, and query-engine scans.</li>
+    <li>Use S3 Inventory (a scheduled report) instead of <code>LIST</code> for audits over millions of keys, and Batch Operations for bulk changes.</li>
+    <li>Use CloudFront or Transfer Acceleration for global readers or writers.</li>
+  </ul>
+  <h4>Cost: the bill is not just storage</h4>
+  <figure><div class="flow" data-flow="cost"></div><figcaption>Where the money goes. The levers are in the right-hand column.</figcaption></figure>
+  <div class="bench" id="cost">
+    <h4>Monthly cost estimator: same data, six storage classes</h4>
+    <p class="hint">Drag the sliders. Bars show storage, requests and retrieval for each class, so you can see where the cheap-storage classes start to cost you. Illustrative US East list prices, ignores minimum duration and minimum size, so check the AWS pricing page before quoting a number.</p>
+    <div class="row2" style="gap:6px 28px">
+      <div><label for="k-gb">Stored: <b id="k-gbv"></b></label><input type="range" id="k-gb" min="0" max="100" value="43"></div>
+      <div><label for="k-put">Writes and lists per month: <b id="k-putv"></b></label><input type="range" id="k-put" min="0" max="100" value="55"></div>
+      <div><label for="k-get">Reads per month: <b id="k-getv"></b></label><input type="range" id="k-get" min="0" max="100" value="65"></div>
+      <div><label for="k-ret">Share of data read back each month: <b id="k-retv"></b></label><input type="range" id="k-ret" min="0" max="100" value="5"></div>
+      <div><label for="k-egr">Data sent to the internet: <b id="k-egrv"></b></label><input type="range" id="k-egr" min="0" max="100" value="20"></div>
+    </div>
+    <div class="cbars" id="cbars"></div>
+    <div class="clegend"><span><i style="background:var(--hot)"></i>Storage</span><span><i style="background:var(--ice)"></i>Requests</span><span><i style="background:var(--ind)"></i>Retrieval</span></div>
+    <p class="cnote" id="cnote"></p>
+  </div>
+  <ul>
+    <li>Find the truth before tiering: Storage Class Analysis and Storage Lens show real access patterns.</li>
+    <li>Add the three "free money" rules to every bucket: abort incomplete multipart uploads, expire noncurrent versions, remove expired delete markers.</li>
+    <li>Do not move small or short-lived objects to IA or Glacier: minimum size and minimum duration cancel the saving.</li>
+    <li>Gateway endpoint instead of NAT for S3 traffic. Bucket Keys with SSE-KMS.</li>
+  </ul>
+  <h4>Observability</h4>
+  <p>CloudTrail for who did what (management events by default; object-level data events must be enabled and cost extra). CloudWatch metrics and alarms. Storage Lens for usage and cost views. S3 Inventory for object-level audit. Server access logs or CloudTrail data events when you must prove who read an object.</p>
+</section>
+
+<section class="band" id="s-checklist" data-title="Architecture review checklist">
+  <h3>Architecture review checklist</h3>
+  <div class="tw"><table>
+    <tr><th>Area</th><th>Ask</th></tr>
+    <tr><td>Placement</td><td>Right Region? Bucket-per-environment and per-sensitivity? Account separation for prod and for backups?</td></tr>
+    <tr><td>Access</td><td>Block Public Access on? Roles not keys? Least privilege by prefix? Cross-account via bucket policy or Access Points? Org-level SCP guardrails?</td></tr>
+    <tr><td>Data protection</td><td>Versioning? Replication and to which account? Object Lock where regulation demands? A restore actually rehearsed?</td></tr>
+    <tr><td>Encryption</td><td>SSE-S3 or SSE-KMS and why? Key policy reviewed? TLS enforced?</td></tr>
+    <tr><td>Lifecycle and cost</td><td>Rules per prefix/tag? Noncurrent versions bounded? Multipart abort? Min-duration and min-size respected?</td></tr>
+    <tr><td>Ingestion</td><td>Presigned or proxied? Checksums? Idempotent consumers? Quarantine path? DLQ?</td></tr>
+    <tr><td>Networking</td><td>Gateway endpoint for private compute? Endpoint policy? DNS resolver path from on-prem?</td></tr>
+    <tr><td>Operations</td><td>Terraform with remote state? CloudTrail data events where needed? Alarms on 4xx/5xx, replication lag, policy changes?</td></tr>
+  </table></div>
+</section>
+
+<!-- ===================== SCENARIO LAB ===================== -->
+<div class="levelhead" data-group="Scenario lab"><h2><b style="background:var(--warm)"></b>Scenario lab</h2><p>Real tasks, each solved every way: console clicks, AWS CLI, CloudFormation, Terraform and Boto3. Pick a task, pick your tool, then test yourself.</p></div>
+
+<section class="band" id="s-lab" data-title="17 scenarios, 5 tools">
+  <h3>Pick a task</h3>
+  <div class="labbar"><span class="lbl">Show every scenario in</span><div class="toolpick" id="toolpick" role="group" aria-label="Preferred tool"></div><button class="btn hot" id="randq" type="button">Quiz me on a random scenario</button></div>
+  <div class="bench" id="randcard" hidden></div>
+  <div class="labfilter"><div id="catchips" role="group" aria-label="Category" style="display:flex;gap:8px;flex-wrap:wrap"></div><input type="search" id="labsearch" placeholder="Search scenarios" aria-label="Search scenarios"><span class="labscore" id="labscore" aria-live="polite"></span></div>
+  <div class="scgrid" id="scgrid"></div>
+  <article class="scdetail" id="scdetail" aria-live="polite"></article>
+</section>
+
+<!-- ===================== INTERVIEW ===================== -->
+<div class="levelhead" data-group="Interview"><h2><b style="background:var(--ink)"></b>Interview answers</h2><p>Answers to every question in the ChatGPT notes: the 40 graded questions, the 8 lab questions, the quiz and the 5 design problems. Filter by level or search.</p></div>
+
+<section class="band" id="s-qa" data-title="Question bank">
+  <h3>Question bank</h3>
+  <div class="bench" id="drill">
+    <h4>Drill mode: answer from memory, then check</h4>
+    <p class="hint">Missed questions come back more often. Each square below is one question: grey unseen, orange missed, green known. Click a square to jump to it. Progress is saved in this browser.</p>
+    <div class="dlevel" role="group" aria-label="Drill level"><button class="btn" data-dl="all" aria-pressed="true">All levels</button><button class="btn" data-dl="b" aria-pressed="false">Beginner</button><button class="btn" data-dl="i" aria-pressed="false">Intermediate</button><button class="btn" data-dl="a" aria-pressed="false">Advanced</button><button class="btn" data-dl="x" aria-pressed="false">Architect</button></div>
+    <div class="dcard"><div class="dq" id="dq"></div><div class="da" id="da" hidden></div>
+      <div class="dact"><button class="btn hot" id="dshow">Show answer</button><button class="btn" id="dknew" hidden>I knew it</button><button class="btn" id="dmiss" hidden>I missed it</button><button class="btn" id="dskip">Skip</button></div></div>
+    <div class="dmap" id="dmap" aria-label="Question map"></div>
+    <div class="dstat" id="dstat"></div>
+  </div>
+  <div class="filters" role="group" aria-label="Filter questions">
+    <button class="btn" data-lv="all" aria-pressed="true">All</button>
+    <button class="btn" data-lv="b" aria-pressed="false">Beginner</button>
+    <button class="btn" data-lv="i" aria-pressed="false">Intermediate</button>
+    <button class="btn" data-lv="a" aria-pressed="false">Advanced</button>
+    <button class="btn" data-lv="x" aria-pressed="false">Architect</button>
+    <input type="search" id="qsearch" placeholder="Search answers" aria-label="Search questions">
+    <button class="btn" id="qopen">Expand all</button>
+  </div>
+  <div id="qa"></div>
+</section>
+
+<!-- ===================== META ===================== -->
+<div class="levelhead" data-group="Notes"><h2><b style="background:var(--muted)"></b>About these notes</h2><p>What I corrected in the source, and how to organise your study files.</p></div>
+
+<section class="band" id="s-fixes" data-title="Corrections to the source notes">
+  <h3>Corrections to the ChatGPT notes</h3>
+  <p>I read all 6,650 lines of <code>1.text</code>. The material is largely sound; these are the points to fix or watch so you do not repeat them in an interview.</p>
+  <ul>
+    <li><strong>Maximum object size is 5 TiB, not 48.8 TiB.</strong> 10,000 parts × 5 GiB ≈ 48.8 TiB is the arithmetic ceiling of multipart, but S3 caps a single object at 5 TiB.</li>
+    <li><strong>Several code listings are cut off mid-function</strong> (the retry helper in the DNS section and the <code>S3Service</code> class in the Boto3 section end early; the FastAPI sample reads <code>result["message"]</code> that the service never returns). Use the complete version in <a href="#s-errors">Errors, DNS and retries</a>.</li>
+    <li><strong>Python snippets lost their line breaks</strong> in the pasted chat (for example <code>import boto3s3 = boto3.client(...)</code>). Retype or use the versions here before running anything.</li>
+    <li><strong>"Create folder" makes a zero-byte object</strong>; the notes call it a pure logical prefix. Both ideas are true, but only the first explains why an empty "folder" shows up.</li>
+    <li><strong>Lifecycle transition constraints are stricter than the rule table implies.</strong> Moving to Standard-IA or One Zone-IA requires at least 30 days of age, and tiny objects are skipped by default. The 30/90/180 chain in the notes is valid because each step respects the previous class's minimum.</li>
+    <li><strong>Tags and metadata:</strong> the notes are right that metadata cannot be edited in place; the exact route is a self-copy with <code>MetadataDirective=REPLACE</code>.</li>
+    <li><strong>Quota and price statements</strong> (request rates, free tiers, per-GB fees) were marked "verify" in the notes and remain so here.</li>
+    <li>Links in the notes carry <code>utm_source=chatgpt.com</code>; strip that and use the AWS documentation URLs below.</li>
+  </ul>
+</section>
+
+<section class="band" id="s-stack" data-title="HTML or React for these notes">
+  <h3>HTML or React for these notes?</h3>
+  <p><strong>Recommendation: stay with plain HTML, one self-contained file per topic.</strong> That matches your MLOps guide, opens offline by double-click, diffs cleanly in git, and has nothing to build or upgrade. React earns its place only when the pieces start sharing state.</p>
+  <div class="tw"><table>
+    <tr><th>You want</th><th>Use</th></tr>
+    <tr><td>One guide per topic (S3, IAM, VPC, Terraform) you read top to bottom</td><td>Plain HTML + a little vanilla JS</td></tr>
+    <tr><td>Things not piling up: one place to find them, consistent look</td><td>A static <code>Cloud/index.html</code> hub that links every guide, plus one shared <code>guide.css</code> and <code>guide.js</code> that each page imports. No framework needed</td></tr>
+    <tr><td>Cross-topic search, one progress dashboard, spaced-repetition quiz state, a shared component library</td><td>Vite + React + TypeScript, content in MDX, still built to static files</td></tr>
+    <tr><td>Hosting it for others, live data, auth</td><td>Then a framework (Next.js) makes sense. Not for personal study</td></tr>
+  </table></div>
+  <p>A reasonable trigger to switch: roughly eight to ten guides, or the first time you catch yourself copying the same JavaScript widget between files for the third time. Until then the hub-plus-shared-assets route costs an afternoon and keeps everything diffable. This page already shows the pieces that would move into the shared files: the diagram renderer, tabs, the progress ticks in the left rail, and the Q&amp;A filter.</p>
+</section>
+
+<footer>
+  <strong>Official references (primary source for limits and syntax)</strong>
+  <ol>
+    <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html">Amazon S3 User Guide</a></li>
+    <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage-class-intro.html">Storage classes</a></li>
+    <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lifecycle-mgmt.html">Lifecycle management</a></li>
+    <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html">Versioning</a></li>
+    <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html">Multipart upload</a></li>
+    <li><a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/security.html">Security</a></li>
+    <li><a href="https://docs.aws.amazon.com/cli/latest/reference/s3/">AWS CLI: s3</a> · <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3.html">Boto3: S3</a></li>
+    <li><a href="https://registry.terraform.io/providers/hashicorp/aws/latest/docs">Terraform AWS provider</a></li>
+  </ol>
+  <p>Screenshots are from the pages named in each caption, saved by you in <code>Cloud/AWS/S3</code> for personal study. Interactive simulators teach the rules; they do not call AWS.</p>
+</footer>
+
+</div>
+</main>
+
+<dialog id="pal" aria-label="Search the guide">
+  <input type="search" id="palq" placeholder="Search sections and all interview answers" autocomplete="off" aria-label="Search">
+  <ul id="palres" role="listbox"></ul>
+  <p class="palhint">Up and down move, Enter opens, Esc closes. Press j or k anywhere to step through sections.</p>
+</dialog>
+
+<script src="scenarios.js"></script>
+<script>
+"use strict";
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- key explorer ---------- */
+(function(){
+  const keys=$('#keys'), pf=$('#kprefix'), dl=$('#kdelim'), bk=$('#kbucket'), out=$('#kout');
+  keys.value=["raw/2026/12/18/inventory.csv","raw/2026/12/18/demand.xlsx","raw/2026/12/19/inventory.csv","raw/notes.txt","processed/inventory.parquet","models/forecasting/v3/model.pkl","logs/app.log","readme.txt"].join("\n");
+  function run(){
+    const all=keys.value.split("\n").map(s=>s.trim()).filter(Boolean).sort();
+    const p=pf.value, d=dl.value;
+    const contents=[], cps=new Set();
+    all.forEach(k=>{
+      if(!k.startsWith(p)) return;
+      const rest=k.slice(p.length);
+      const i=d?rest.indexOf(d):-1;
+      if(i>=0) cps.add(p+rest.slice(0,i+d.length)); else contents.push(k);
+    });
+    let h=`<span class="mut">GET /?list-type=2&amp;prefix=${esc(encodeURIComponent(p))}&amp;delimiter=${esc(encodeURIComponent(d))}  Host: ${esc(bk.value)}.s3...</span>\n\n`;
+    h+=`<span class="cp">CommonPrefixes</span>  (${cps.size})\n`;
+    [...cps].forEach(c=>h+=`  <span class="cp">${esc(c)}</span>\n`);
+    h+=`<span class="pfx">Contents</span>  (${contents.length})\n`;
+    contents.forEach(c=>h+=`  ${esc(p)?'<span class="mut">'+esc(p)+'</span>':''}${esc(c.slice(p.length))}\n`);
+    if(!cps.size&&!contents.length) h+=`\n<span class="mut">Nothing matches this prefix.</span>`;
+    if(!d) h+=`\n<span class="mut">No delimiter: S3 returns every key under the prefix. No "folders" appear because none exist.</span>`;
+    out.innerHTML=h;
+  }
+  [keys,pf,dl,bk].forEach(e=>e.addEventListener('input',run)); run();
+})();
+
+/* ---------- flow renderer ---------- */
+const FLOWS={
+ req:{label:'Request path from client to bucket',w:158,gx:40,cols:[
+  [{id:'c1',t:'Console',s:'browser UI',k:'client'},{id:'c2',t:'AWS CLI',s:'aws s3 / s3api',k:'client'},{id:'c3',t:'SDK (Boto3)',s:'app code',k:'client'},{id:'c4',t:'REST / HTTP',s:'any language',k:'client'}],
+  [{id:'sig',t:'Sign + TLS',s:'SigV4 over HTTPS',k:'sec',r:1.5}],
+  [{id:'dns',t:'DNS → endpoint',s:'bucket.s3.region',k:'mute',r:1.5}],
+  [{id:'auth',t:'Authorize',s:'IAM·policy·BPA·KMS',k:'sec',r:1.5}],
+  [{id:'bkt',t:'Bucket → objects',s:'data plane',k:'s3',r:1.5}]],
+  edges:[['c1','sig'],['c2','sig'],['c3','sig'],['c4','sig'],['sig','dns'],['dns','auth'],['auth','bkt']]},
+ hier:{label:'Account to bucket to object',w:150,gx:34,cols:[
+  [{id:'acct',t:'AWS account',s:'owner · billing',k:'mute',r:2}],
+  [{id:'reg',t:'Region',s:'e.g. ap-south-1',k:'mute',r:2}],
+  [{id:'bkt',t:'Bucket',s:'name·policy·config',k:'s3',r:2}],
+  [{id:'obj',t:'Object',s:'bucket + key (+ver)',k:'s3',r:2}],
+  [{id:'key',t:'Key',s:'raw/2026/inv.csv',k:'data'},{id:'dat',t:'Data',s:'bytes, up to 5 TiB',k:'data'},{id:'met',t:'Metadata',s:'Content-Type·x-amz-meta',k:'data'},{id:'tag',t:'Tags',s:'up to 10 pairs',k:'data'},{id:'ver',t:'VersionId',s:'if versioning on',k:'data'}]],
+  edges:[['acct','reg'],['reg','bkt'],['bkt','obj'],['obj','key'],['obj','dat'],['obj','met'],['obj','tag'],['obj','ver']]},
+ mpu:{label:'Multipart upload flow',w:160,gx:40,cols:[
+  [{id:'f',t:'Large file',s:'20 GB',k:'client',r:1}],
+  [{id:'i',t:'Initiate',s:'returns UploadId',k:'sec',r:1}],
+  [{id:'p1',t:'UploadPart 1',s:'→ ETag',k:'s3'},{id:'p2',t:'UploadPart 2',s:'→ ETag',k:'s3'},{id:'p3',t:'UploadPart N',s:'→ ETag',k:'s3'}],
+  [{id:'c',t:'Complete',s:'part list + ETags',k:'sec',r:1}],
+  [{id:'o',t:'Object',s:'one key, one version',k:'data',r:1}],],
+  edges:[['f','i'],['i','p1'],['i','p2'],['i','p3'],['p1','c'],['p2','c'],['p3','c'],['c','o']]},
+ ways:{label:'Ways to drive and consume S3',w:178,gx:50,cols:[
+  [{id:'w1',t:'Console',s:'learn · debug',k:'client'},{id:'w2',t:'AWS CLI',s:'ops · scripts',k:'client'},{id:'w3',t:'SDKs',s:'applications',k:'client'},{id:'w4',t:'Terraform / CFN',s:'infra as code',k:'client'},{id:'w5',t:'Presigned URLs',s:'temporary access',k:'client'}],
+  [{id:'api',t:'S3 REST API',s:'HTTPS + SigV4',k:'s3',r:2}],
+  [{id:'x1',t:'Athena / Spark',s:'query in place',k:'compute'},{id:'x2',t:'Mountpoint / FUSE',s:'read as a path',k:'compute'},{id:'x3',t:'Transfer Family',s:'SFTP / FTPS',k:'compute'},{id:'x4',t:'DataSync / Gateway',s:'migrate · hybrid',k:'compute'},{id:'x5',t:'CloudFront',s:'web delivery',k:'compute'}]],
+  edges:[['w1','api'],['w2','api'],['w3','api'],['w4','api'],['w5','api'],['api','x1'],['api','x2'],['api','x3'],['api','x4'],['api','x5']]},
+ cost:{label:'Components of S3 cost',w:170,gx:50,cols:[
+  [{id:'t',t:'Total S3 bill',s:'',k:'s3',r:2}],
+  [{id:'a',t:'Storage (GB-month)',s:'by class',k:'mute'},{id:'b',t:'Requests',s:'PUT·COPY·LIST·GET',k:'mute'},{id:'c',t:'Retrieval + transition',s:'IA · Glacier',k:'mute'},{id:'d',t:'Data transfer',s:'out · cross-Region',k:'mute'},{id:'e',t:'KMS · replication',s:'monitoring fees',k:'mute'}],
+  [{id:'a2',t:'Lifecycle + classes',s:'right tier, expire',k:'sec'},{id:'b2',t:'Fewer, larger objects',s:'compact files',k:'sec'},{id:'c2',t:'Respect minimums',s:'size and duration',k:'sec'},{id:'d2',t:'Same Region + CDN',s:'gateway endpoint',k:'sec'},{id:'e2',t:'Bucket Keys',s:'scoped replication',k:'sec'}]],
+  edges:[['t','a'],['t','b'],['t','c'],['t','d'],['t','e'],['a','a2'],['b','b2'],['c','c2'],['d','d2'],['e','e2']]},
+ tiers:{label:'Storage classes from hot to cold',w:140,gx:34,cols:[
+  [{id:'s',t:'Standard',s:'ms · no minimum',k:'hot'}],
+  [{id:'ia',t:'Standard-IA',s:'ms · 30d min',k:'warm'}],
+  [{id:'gi',t:'Glacier Instant',s:'ms · 90d min',k:'mag'}],
+  [{id:'gf',t:'Glacier Flexible',s:'min–hrs · 90d min',k:'ind'}],
+  [{id:'da',t:'Deep Archive',s:'hours · 180d min',k:'ice'}]],
+  edges:[['s','ia','cooler'],['ia','gi'],['gi','gf'],['gf','da']]},
+ life:{label:'A lifecycle timeline for one prefix',w:140,gx:40,cols:[
+  [{id:'up',t:'Object created',s:'day 0',k:'client'},{id:'mp',t:'Failed multipart',s:'orphan parts',k:'mute',r:1.4}],
+  [{id:'st',t:'Standard',s:'hot',k:'hot'}],
+  [{id:'ia',t:'Standard-IA',s:'after 30d',k:'warm'}],
+  [{id:'gf',t:'Glacier Flexible',s:'after 90d',k:'ind'}],
+  [{id:'da',t:'Deep Archive',s:'after 180d',k:'ice'}],
+  [{id:'ex',t:'Expired',s:'after 730d',k:'sec'},{id:'ab',t:'Aborted',s:'after 7d',k:'sec',r:1.4}]],
+  edges:[['up','st'],['st','ia','30d'],['ia','gf','90d'],['gf','da','180d'],['da','ex','730d'],['mp','ab','7d','d']]},
+ ver:{label:'What each action does in a versioned bucket',w:210,gx:60,cols:[
+  [{id:'a1',t:'PUT report.csv',s:'first time',k:'client',r:0},{id:'a2',t:'PUT report.csv again',s:'overwrite',k:'client',r:1},{id:'a3',t:'DELETE report.csv',s:'no version id',k:'client',r:2},{id:'a4',t:'DELETE ?versionId=v1',s:'permanent',k:'client',r:3}],
+  [{id:'b1',t:'v1 is current',s:'versionId created',k:'s3',r:0},{id:'b2',t:'v2 current, v1 noncurrent',s:'v1 still stored + billed',k:'s3',r:1},{id:'b3',t:'Delete marker is current',s:'GET → 404, versions kept',k:'warm',r:2},{id:'b4',t:'That version is gone',s:'no undo (unless Lock)',k:'hot',r:3}]],
+  edges:[['a1','b1'],['a2','b2'],['a3','b3'],['a4','b4']]},
+ accf:{label:'How S3 decides a request',w:150,gx:36,cols:[
+  [{id:'rq',t:'Request',s:'signed principal',k:'client'}],
+  [{id:'d1',t:'Explicit Deny?',s:'any policy, any layer',k:'sec'}],
+  [{id:'d2',t:'Guardrails allow?',s:'SCP · boundary · BPA',k:'sec'},{id:'dn',t:'DENIED',s:'default is deny',k:'hot',r:1.5}],
+  [{id:'d3',t:'An Allow exists?',s:'identity or bucket policy',k:'sec'}],
+  [{id:'ok',t:'ALLOWED',s:'+ KMS key must allow',k:'ice'}]],
+  edges:[['rq','d1'],['d1','d2','no'],['d2','d3','yes'],['d3','ok','yes'],['d1','dn','yes','d'],['d2','dn','no','d'],['d3','dn','no','d']]},
+ enc:{label:'SSE-KMS: who holds which key',w:178,gx:116,cols:[
+  [{id:'cl',t:'Your app',s:'PUT + SSE-KMS header',k:'client',r:.5}],
+  [{id:'s3',t:'S3',s:'encrypts on write',k:'s3',r:.5}],
+  [{id:'km',t:'AWS KMS',s:'key policy + grants',k:'sec',r:0},{id:'ob',t:'Stored object',s:'ciphertext + wrapped key',k:'data',r:1}]],
+  edges:[['cl','s3','TLS'],['s3','km','GenerateDataKey'],['s3','ob','ciphertext'],['km','s3','data key','d']]},
+ net:{label:'Private path to S3',w:150,gx:84,cols:[
+  [{id:'ap',t:'App in private subnet',s:'EC2 · ECS · Lambda VPC',k:'compute',r:.5}],
+  [{id:'gw',t:'Gateway endpoint',s:'route table entry · free',k:'sec',r:0},{id:'nt',t:'NAT gateway',s:'per-GB processing fee',k:'mute',r:1}],
+  [{id:'ig',t:'Internet gateway',s:'public internet',k:'mute',r:1}],
+  [{id:'s3',t:'S3',s:'regional service',k:'s3',r:.5}]],
+  edges:[['ap','gw','prefix list'],['gw','s3','AWS network'],['ap','nt','default route','d'],['nt','ig','d'],['ig','s3','d']]},
+ repl:{label:'Replication',w:176,gx:84,cols:[
+  [{id:'sr',t:'Source bucket',s:'versioning ON',k:'s3',r:.5}],
+  [{id:'ru',t:'Replication rule',s:'filter · IAM role · KMS',k:'sec',r:.5}],
+  [{id:'cr',t:'Bucket, other Region',s:'CRR: DR · latency',k:'ice',r:0},{id:'sa',t:'Bucket, same Region',s:'SRR: logs · compliance',k:'ind',r:1}]],
+  edges:[['sr','ru','new objects'],['ru','cr','async · RTC 15m'],['ru','sa']]},
+ presign:{label:'Direct browser upload with a presigned URL',w:178,gx:104,cols:[
+  [{id:'br',t:'Browser / mobile',s:'no AWS credentials',k:'client',r:.6}],
+  [{id:'ap',t:'Your API',s:'authenticates the user',k:'compute',r:0}],
+  [{id:'s3',t:'S3 bucket',s:'receives the bytes',k:'s3',r:1.2}],
+  [{id:'ev',t:'Event → worker',s:'validate · scan · index',k:'data',r:1.2}]],
+  edges:[['br','ap','1 ask for a URL'],['ap','br','2 presigned URL','d'],['br','s3','3 PUT directly'],['s3','ev','4 ObjectCreated']]},
+ lock:{label:'Layers that stop deletion',w:150,gx:34,cols:[
+  [{id:'l0',t:'IAM / SCP deny',s:'no delete permission',k:'sec'}],
+  [{id:'l1',t:'Versioning',s:'delete = marker',k:'warm'}],
+  [{id:'l2',t:'Object Lock: governance',s:'bypass with permission',k:'mag'}],
+  [{id:'l3',t:'Compliance / legal hold',s:'no one, even root',k:'ind'}],
+  [{id:'l4',t:'Replica, other account',s:'survives account loss',k:'ice'}]],
+  edges:[['l0','l1','stronger'],['l1','l2'],['l2','l3'],['l3','l4']]},
+ cons:{label:'Strong read-after-write consistency',w:200,gx:56,cols:[
+  [{id:'w',t:'Writer',s:'PUT · overwrite · DELETE',k:'client',r:1}],
+  [{id:'s3',t:'S3 commits',s:'across AZs, then acks 200',k:'s3',r:1}],
+  [{id:'r1',t:'GET right after PUT',s:'returns the new bytes',k:'ice',r:0},{id:'r2',t:'LIST right after PUT',s:'includes the new key',k:'ice',r:1},{id:'r3',t:'GET right after DELETE',s:'404 immediately',k:'ice',r:2}]],
+  edges:[['w','s3'],['s3','r1'],['s3','r2'],['s3','r3']]},
+ err:{label:'Classify the error, then decide',w:176,gx:44,cols:[
+  [{id:'ca',t:'S3 call fails',s:'exception raised',k:'client',r:1}],
+  [{id:'cl',t:'Read the code',s:'status · Error.Code',k:'sec',r:1}],
+  [{id:'rt',t:'Retry with backoff',s:'503 SlowDown · 5xx · timeout',k:'warm',r:0},{id:'ff',t:'Fail fast',s:'403 · 404 · 400 · bad creds',k:'hot',r:1},{id:'dn',t:'Fix the path',s:'DNS · Region · endpoint · proxy',k:'ind',r:2}]],
+  edges:[['ca','cl'],['cl','rt','transient'],['cl','ff','caller error'],['cl','dn','network']]}
+};
+/* flow enhancement: packets travel the edges, hover/tab traces a box's full path */
+const REDUCED=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const flowIO='IntersectionObserver' in window?new IntersectionObserver(es=>es.forEach(e=>{const v=e.target;if(v._userPaused)return;try{e.isIntersecting?v.unpauseAnimations():v.pauseAnimations();}catch(_){}}),{threshold:0}):null;
+function enhanceFlow(el,spec){
+  const svg=el.querySelector('svg');if(!svg)return;
+  const up={},down={};
+  spec.edges.forEach(([f,t])=>{(down[f]=down[f]||[]).push(t);(up[t]=up[t]||[]).push(f);});
+  const walk=(id,m)=>{const seen=new Set([id]),q=[id];while(q.length){const x=q.pop();(m[x]||[]).forEach(y=>{if(!seen.has(y)){seen.add(y);q.push(y);}});}return seen;};
+  const clear=()=>{svg.classList.remove('focus');svg.querySelectorAll('.hl').forEach(n=>n.classList.remove('hl'));};
+  const focus=id=>{const keep=new Set([...walk(id,up),...walk(id,down)]);svg.classList.add('focus');
+    svg.querySelectorAll('.n').forEach(n=>n.classList.toggle('hl',keep.has(n.dataset.id)));
+    svg.querySelectorAll('.e').forEach(e=>e.classList.toggle('hl',keep.has(e.dataset.f)&&keep.has(e.dataset.t)));};
+  svg.querySelectorAll('.n').forEach(n=>{n.setAttribute('tabindex','0');
+    n.addEventListener('mouseenter',()=>focus(n.dataset.id));n.addEventListener('focus',()=>focus(n.dataset.id));
+    n.addEventListener('mouseleave',clear);n.addEventListener('blur',clear);});
+  const bar=document.createElement('div');bar.className='ftool';bar.innerHTML='<span>Hover or tab to a box to light up its whole path</span>';
+  if(!REDUCED){
+    const b=document.createElement('button');b.type='button';b.textContent='Pause flow';b.setAttribute('aria-pressed','false');
+    b.onclick=()=>{const p=b.getAttribute('aria-pressed')==='false';svg._userPaused=p;b.setAttribute('aria-pressed',String(p));b.textContent=p?'Play flow':'Pause flow';try{p?svg.pauseAnimations():svg.unpauseAnimations();}catch(_){}};
+    bar.appendChild(b);flowIO&&flowIO.observe(svg);
+  }
+  el.insertBefore(bar,svg);
+}
+function renderFlow(el,spec){
+  const W=spec.w||160,H=spec.h||54,GX=spec.gx||46,GY=26,P=14,nodes={};let maxR=0;
+  spec.cols.forEach((col,ci)=>col.forEach((n,i)=>{const r=n.r!=null?n.r:i;nodes[n.id]={...n,ci,r,x:P+ci*(W+GX),y:P+r*(H+GY)};maxR=Math.max(maxR,r);}));
+  const width=P*2+spec.cols.length*W+(spec.cols.length-1)*GX, height=P*2+maxR*(H+GY)+H;
+  const uid='m'+Math.random().toString(36).slice(2,8);
+  let s=`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(spec.label||'diagram')}"><defs><marker id="${uid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#0E1A2B"/></marker></defs>`;
+  const PW=.9,PT=(spec.cols.length-1)*PW+1.7,pk=[];let ei=0;
+  spec.edges.forEach(([f,t,lab,sty])=>{
+    const a=nodes[f],b=nodes[t];let x1,y1,x2,y2,d;const eid=uid+'e'+(ei++);
+    if(b.ci!==a.ci){const fw=b.ci>a.ci;x1=fw?a.x+W:a.x;x2=fw?b.x:b.x+W;y1=a.y+H/2;y2=b.y+H/2;const m=(x1+x2)/2;d=`M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}`;}
+    else{const dn=b.r>a.r;x1=x2=a.x+W/2;y1=dn?a.y+H:a.y;y2=dn?b.y:b.y+H;d=`M${x1} ${y1}L${x2} ${y2}`;}
+    s+=`<g class="e" data-f="${f}" data-t="${t}"><path id="${eid}" class="${sty==='d'?'d':''}" d="${d}" marker-end="url(#${uid})"/>`;
+    if(!REDUCED){const s0=a.ci*PW/PT,e0=Math.min(.98,s0+PW/PT),k=n=>n.toFixed(3);
+      pk.push(`<circle class="pk" r="4.5" opacity="0"><animateMotion dur="${PT}s" repeatCount="indefinite" calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;${k(s0)};${k(e0)};1"><mpath href="#${eid}"/></animateMotion><animate attributeName="opacity" dur="${PT}s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;${k(s0)};${k(s0+.01)};${k(e0-.01)};${k(e0)};1"/></circle>`);}
+    if(lab){const mx=(x1+x2)/2,my=(y1+y2)/2,w=lab.length*5.9+10;s+=`<rect x="${mx-w/2}" y="${my-9}" width="${w}" height="16" rx="3"/><text x="${mx}" y="${my+3}" text-anchor="middle">${esc(lab)}</text>`;}
+    s+='</g>';
+  });
+  s+=pk.join('');
+  Object.values(nodes).forEach(n=>{
+    s+=`<g class="n k-${n.k||'mute'}" data-id="${n.id}"><rect x="${n.x}" y="${n.y}" width="${W}" height="${H}" rx="4"/><text class="l" x="${n.x+W/2}" y="${n.y+(n.s?H/2-4:H/2+5)}" text-anchor="middle">${esc(n.t)}</text>`;
+    if(n.s) s+=`<text class="s" x="${n.x+W/2}" y="${n.y+H/2+14}" text-anchor="middle">${esc(n.s)}</text>`;
+    s+='</g>';
+  });
+  el.innerHTML=s+'</svg>';
+  enhanceFlow(el,spec);
+}
+$$('[data-flow]').forEach(el=>renderFlow(el,FLOWS[el.dataset.flow]));
+
+/* ---------- storage class chooser ---------- */
+(function(){
+  const g=id=>$('#'+id).value, out=$('#c-out'), why=$('#c-why');
+  function run(){
+    const acc=g('c-acc'),ret=g('c-ret'),rec=g('c-rec'),life=+g('c-life');
+    let r,w;
+    if(acc==='unknown'){r='S3 Intelligent-Tiering';w='Access is unpredictable, so let S3 move objects between tiers. You pay a small per-object monitoring fee and get no retrieval fees. Objects under 128 KB are not tiered.';}
+    else if(acc==='daily'){r='S3 Standard';w='Frequent access wants no retrieval fees and no minimums. If it is extremely latency-sensitive and lives in one AZ, look at Express One Zone.';}
+    else if(acc==='monthly'){
+      if(life<30){r='S3 Standard';w='Shorter than 30 days: Standard-IA would still bill the full 30-day minimum, wiping out the saving.';}
+      else if(rec==='yes'){r='S3 One Zone-IA';w='Infrequent, instant, and you can recreate it. One Zone-IA is cheaper than Standard-IA because it keeps one AZ only. 30-day minimum applies.';}
+      else{r='S3 Standard-IA';w='Infrequent but must stay instantly readable, across multiple AZs. Mind the retrieval fee, 30-day minimum and 128 KB billing minimum.';}
+    } else {
+      if(ret==='ms'){ if(life<90){r='S3 Standard-IA';w='You need milliseconds but Glacier Instant Retrieval has a 90-day minimum. For shorter lifetimes Standard-IA fits better.';} else {r='S3 Glacier Instant Retrieval';w='Rarely read, still instant. Lower storage price than IA, higher retrieval fee, 90-day minimum.';} }
+      else if(life>=180){r='S3 Glacier Deep Archive';w='Hours to retrieve is acceptable and you keep it 180+ days: cheapest storage. Restore before reading.';}
+      else if(life>=90){r='S3 Glacier Flexible Retrieval';w='Archive with minutes-to-hours restore and a 90-day minimum. Restore before reading.';}
+      else {r='S3 Standard-IA';w='Under 90 days the Glacier minimums would be wasted; Standard-IA is the cheaper honest choice.';}
+    }
+    out.textContent=r; why.textContent=w;
+  }
+  $$('#chooser select').forEach(s=>s.addEventListener('change',run)); run();
+})();
+
+/* ---------- lifecycle simulator ---------- */
+(function(){
+  const ST=[{n:'S3 Standard',a:0,b:30,c:'var(--hot)',min:0,ret:'milliseconds'},{n:'Standard-IA',a:30,b:90,c:'var(--warm)',min:30,ret:'milliseconds, per-GB retrieval fee'},{n:'Glacier Flexible Retrieval',a:90,b:180,c:'var(--ind)',min:90,ret:'minutes to hours; restore first'},{n:'Glacier Deep Archive',a:180,b:400,c:'var(--ice)',min:180,ret:'hours; restore first'}];
+  const bar=$('#lc-bar'),rng=$('#lc-day'),dv=$('#lc-dv'),kv=$('#lc-kv'),small=$('#lc-small');
+  bar.innerHTML=ST.map(s=>`<span style="width:${(s.b-s.a)/4}%;background:${s.c};${s.c.includes('warm')?'color:#0E1A2B':''}">${s.n.replace('Glacier ','').replace('S3 ','')}</span>`).join('')+'<i class="mk" id="lc-mk" data-d="0"></i>';
+  const mk=$('#lc-mk');
+  function run(){
+    const d=+rng.value; dv.textContent=d; mk.style.left=(d/4)+'%'; mk.dataset.d=d;
+    let st=ST.find(s=>d>=s.a&&d<s.b)||ST[3]; if(small.checked) st=ST[0];
+    const inCls=d-st.a, early=st.min>0&&inCls<st.min;
+    let nxt=ST[ST.indexOf(st)+1]; if(small.checked) nxt=null;
+    kv.innerHTML=`<b>Current class</b><span>${st.n}</span><b>Retrieval</b><span>${st.ret}</span><b>Next step</b><span>${nxt?`${nxt.n} at day ${nxt.a} (${nxt.a-d} days from now)`:(small.checked?'None: objects under 128 KB are not transitioned by default':'Final tier')}</span><b>If deleted today</b><span>${early?`<span style="color:var(--bad);font-weight:700">Early-deletion charge:</span> you are billed as if it stayed ${st.min-inClsFix(inCls)} more day(s) (minimum ${st.min} days in this class).`:'No early-deletion charge.'}</span>`;
+  }
+  const inClsFix=x=>Math.max(0,x);
+  rng.addEventListener('input',run); small.addEventListener('change',run); run();
+})();
+
+/* ---------- versioning simulator ---------- */
+(function(){
+  let vs=[],n=0; const st=$('#v-stack'),get=$('#v-get'),kv=$('#v-kv'),on=$('#v-on');
+  const id=()=>'3sL'+Math.random().toString(36).slice(2,7).toUpperCase();
+  function draw(){
+    st.innerHTML=vs.length?vs.map((v,i)=>`<div class="v ${v.m?'mk':''}">${i===0?'<span class="tag">current</span>':''}<span>${v.m?'DELETE MARKER':esc(v.body)}</span><span style="color:var(--muted)">${esc(v.id)}</span><button class="x" data-i="${i}">delete this version permanently</button></div>`).join(''):'<div class="hint" style="margin:0">No versions. The key does not exist.</div>';
+    const top=vs[0];
+    get.textContent=!top?'GET raw/inventory.csv  →  404 NoSuchKey':top.m?'GET raw/inventory.csv  →  404 NoSuchKey (x-amz-delete-marker: true). Older versions still exist underneath.':`GET raw/inventory.csv  →  200 OK  "${top.body}"`;
+    const billed=vs.filter(v=>!v.m).length;
+    kv.innerHTML=`<b>Versions billed</b><span>${billed} full object${billed===1?'':'s'} (markers are free)</span>`;
+  }
+  $('#v-put').onclick=()=>{n++;const body='inventory.csv, upload #'+n;vs=on.checked?[{id:id(),body},...vs]:[{id:'null',body}];draw();};
+  $('#v-del').onclick=()=>{if(on.checked)vs=[{id:id(),m:true},...vs];else vs=[];draw();};
+  $('#v-reset').onclick=()=>{vs=[];n=0;draw();};
+  st.addEventListener('click',e=>{const b=e.target.closest('.x');if(!b)return;vs.splice(+b.dataset.i,1);draw();});
+  draw();
+})();
+
+/* ---------- access simulator ---------- */
+(function(){
+  const g=id=>$('#'+id),v=id=>g(id).checked,out=g('a-out'),tr=g('a-trace');
+  function run(){
+    const cross=g('a-rel').value==='cross',idA=v('a-id'),bpA=v('a-bp'),deny=v('a-deny'),guard=v('a-guard'),kms=v('a-kms'),kmsok=v('a-kmsok');
+    const t=[];let ok=true,why='';
+    t.push(deny?'Explicit Deny found: this overrides every Allow.':'No explicit Deny.');
+    if(deny){ok=false;why='Explicit deny';}
+    if(ok){t.push(guard?'Guardrails (SCP, boundary, endpoint policy) permit the action.':'A guardrail does not permit it: implicit deny from the SCP, permissions boundary or VPC endpoint policy.');if(!guard){ok=false;why='Blocked by a guardrail';}}
+    if(ok){
+      if(cross){t.push(`Cross-account: needs Allow in <em>both</em> identity policy (${idA?'yes':'no'}) and bucket policy (${bpA?'yes':'no'}).`);if(!(idA&&bpA)){ok=false;why='Cross-account needs both';}}
+      else{t.push(`Same account: Allow in <em>either</em> identity policy (${idA?'yes':'no'}) or bucket policy (${bpA?'yes':'no'}) is enough.`);if(!(idA||bpA)){ok=false;why='No Allow anywhere (implicit deny)';}}
+    }
+    if(ok&&kms){t.push(kmsok?'SSE-KMS object: caller can use the key, so decrypt succeeds.':'SSE-KMS object: caller lacks kms:Decrypt on the key. S3 reports AccessDenied.');if(!kmsok){ok=false;why='KMS key permission missing';}}
+    out.className='verdict '+(ok?'allow':'deny');out.textContent=ok?'Allowed':'Denied: '+why;
+    tr.innerHTML=t.map(x=>`<li>${x}</li>`).join('');
+  }
+  $$('#acc input,#acc select').forEach(e=>e.addEventListener('change',run));run();
+})();
+
+/* ---------- code ---------- */
+const CODE={
+ console:`1. S3 > General purpose buckets > Create bucket
+   Name: sentinel-prod-data-2026   Region: ap-south-1
+   Object Ownership: Bucket owner enforced (ACLs disabled)
+   Block Public Access: all four ON
+   Bucket Versioning: Enable
+   Default encryption: SSE-S3 (Bucket Key on)
+2. Open bucket > Management > Lifecycle rules > Create lifecycle rule
+   Rule 1  archive-raw-data        Prefix raw/
+           Transition current versions: Standard-IA @30, Glacier Flexible @90, Deep Archive @180
+   Rule 2  delete-old-logs         Prefix logs/
+           Expire current versions @365
+   Rule 3  cleanup-multipart       Whole bucket
+           Delete incomplete multipart uploads @7 days
+3. Create folders raw/, processed/, models/, logs/ (these are just key prefixes)`,
+ cli:`aws s3api create-bucket --bucket sentinel-prod-data-2026 --region ap-south-1 \\
+  --create-bucket-configuration LocationConstraint=ap-south-1
+
+aws s3api put-public-access-block --bucket sentinel-prod-data-2026 \\
+  --public-access-block-configuration \\
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+
+aws s3api put-bucket-versioning --bucket sentinel-prod-data-2026 \\
+  --versioning-configuration Status=Enabled
+
+aws s3api put-bucket-encryption --bucket sentinel-prod-data-2026 \\
+  --server-side-encryption-configuration \\
+  '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"},"BucketKeyEnabled":true}]}'
+
+# lifecycle.json holds the rules. This call REPLACES any existing configuration.
+aws s3api put-bucket-lifecycle-configuration --bucket sentinel-prod-data-2026 \\
+  --lifecycle-configuration file://lifecycle.json
+
+# lifecycle.json
+{"Rules":[
+ {"ID":"archive-raw-data","Status":"Enabled","Filter":{"Prefix":"raw/"},
+  "Transitions":[{"Days":30,"StorageClass":"STANDARD_IA"},
+                 {"Days":90,"StorageClass":"GLACIER"},
+                 {"Days":180,"StorageClass":"DEEP_ARCHIVE"}]},
+ {"ID":"delete-old-logs","Status":"Enabled","Filter":{"Prefix":"logs/"},"Expiration":{"Days":365}},
+ {"ID":"cleanup-multipart","Status":"Enabled","Filter":{},
+  "AbortIncompleteMultipartUpload":{"DaysAfterInitiation":7}}]}`,
+ boto3:`import boto3
+
+s3 = boto3.client("s3", region_name="ap-south-1")
+B = "sentinel-prod-data-2026"
+
+s3.create_bucket(Bucket=B, CreateBucketConfiguration={"LocationConstraint": "ap-south-1"})
+s3.put_public_access_block(Bucket=B, PublicAccessBlockConfiguration={
+    "BlockPublicAcls": True, "IgnorePublicAcls": True,
+    "BlockPublicPolicy": True, "RestrictPublicBuckets": True})
+s3.put_bucket_versioning(Bucket=B, VersioningConfiguration={"Status": "Enabled"})
+s3.put_bucket_encryption(Bucket=B, ServerSideEncryptionConfiguration={"Rules": [
+    {"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}, "BucketKeyEnabled": True}]})
+
+s3.put_bucket_lifecycle_configuration(Bucket=B, LifecycleConfiguration={"Rules": [
+    {"ID": "archive-raw-data", "Status": "Enabled", "Filter": {"Prefix": "raw/"},
+     "Transitions": [{"Days": 30, "StorageClass": "STANDARD_IA"},
+                     {"Days": 90, "StorageClass": "GLACIER"},
+                     {"Days": 180, "StorageClass": "DEEP_ARCHIVE"}]},
+    {"ID": "delete-old-logs", "Status": "Enabled", "Filter": {"Prefix": "logs/"},
+     "Expiration": {"Days": 365}},
+    {"ID": "cleanup-multipart", "Status": "Enabled", "Filter": {},
+     "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7}}]})
+# Replaces the whole lifecycle config; get_bucket_lifecycle_configuration first if rules exist.`,
+ tf:`terraform {
+  required_providers { aws = { source = "hashicorp/aws", version = "~> 6.0" } }
+}
+provider "aws" { region = "ap-south-1" }
+
+resource "aws_s3_bucket" "this" {
+  bucket = var.bucket_name
+  tags   = { Project = "SENTINEL", ManagedBy = "Terraform" }
+  # lifecycle { prevent_destroy = true }   # enable for production data
+}
+resource "aws_s3_bucket_public_access_block" "this" {
+  bucket = aws_s3_bucket.this.id
+  block_public_acls = true  ignore_public_acls = true
+  block_public_policy = true  restrict_public_buckets = true
+}
+resource "aws_s3_bucket_versioning" "this" {
+  bucket = aws_s3_bucket.this.id
+  versioning_configuration { status = "Enabled" }
+}
+resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
+  bucket = aws_s3_bucket.this.id
+  rule {
+    apply_server_side_encryption_by_default { sse_algorithm = "AES256" }
+    bucket_key_enabled = true
+  }
+}
+resource "aws_s3_bucket_lifecycle_configuration" "this" {   # ONE per bucket
+  bucket     = aws_s3_bucket.this.id
+  depends_on = [aws_s3_bucket_versioning.this]
+  rule {
+    id = "archive-raw-data"  status = "Enabled"
+    filter { prefix = "raw/" }
+    transition { days = 30  storage_class = "STANDARD_IA" }
+    transition { days = 90  storage_class = "GLACIER" }
+    transition { days = 180 storage_class = "DEEP_ARCHIVE" }
+  }
+  rule {
+    id = "delete-old-logs"  status = "Enabled"
+    filter { prefix = "logs/" }
+    expiration { days = 365 }
+  }
+  rule {
+    id = "cleanup-multipart"  status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
+  }
+}`,
+ prod:`import logging
+import boto3
+from botocore.config import Config
+from botocore.exceptions import ClientError, BotoCoreError, EndpointConnectionError
+
+log = logging.getLogger("s3")
+
+class StorageError(Exception): ...
+class NotFound(StorageError): ...
+class Forbidden(StorageError): ...
+class Transient(StorageError): ...          # caller may retry later
+
+class S3Service:
+    def __init__(self, bucket: str, region: str = "us-east-1"):
+        self.bucket = bucket
+        # The SDK already retries throttling and connection errors with backoff + jitter.
+        cfg = Config(retries={"mode": "standard", "total_max_attempts": 5},
+                     connect_timeout=5, read_timeout=30)
+        self.s3 = boto3.client("s3", region_name=region, config=cfg)
+
+    def upload(self, path: str, key: str, extra: dict | None = None) -> str:
+        try:
+            self.s3.upload_file(path, self.bucket, key, ExtraArgs=extra or {})  # multipart if large
+            log.info("uploaded bucket=%s key=%s", self.bucket, key)           # never log presigned URLs
+            return key
+        except FileNotFoundError:
+            raise
+        except ClientError as e:
+            code = e.response["Error"]["Code"]
+            if code in ("NoSuchBucket", "NoSuchKey", "404"):      raise NotFound(code) from e
+            if code in ("AccessDenied", "InvalidAccessKeyId",
+                        "SignatureDoesNotMatch"):                  raise Forbidden(code) from e
+            if code in ("SlowDown", "RequestTimeout", "InternalError", "ServiceUnavailable"):
+                raise Transient(code) from e                       # SDK retries were exhausted
+            raise StorageError(code) from e
+        except (EndpointConnectionError, BotoCoreError) as e:      # DNS, connect, read timeout
+            raise Transient(str(type(e).__name__)) from e
+
+    def list_keys(self, prefix: str = ""):
+        pg = self.s3.get_paginator("list_objects_v2")               # 1,000 keys per page
+        for page in pg.paginate(Bucket=self.bucket, Prefix=prefix):
+            for o in page.get("Contents", []):
+                yield o["Key"], o["Size"]
+
+    def presign_get(self, key: str, seconds: int = 900) -> str:
+        return self.s3.generate_presigned_url(
+            "get_object", Params={"Bucket": self.bucket, "Key": key}, ExpiresIn=seconds)`,
+ pol:`// 1) Identity policy: read raw/, write processed/, nothing else
+{"Version":"2012-10-17","Statement":[
+ {"Effect":"Allow","Action":"s3:ListBucket","Resource":"arn:aws:s3:::sentinel-prod",
+  "Condition":{"StringLike":{"s3:prefix":["raw/*","processed/*"]}}},
+ {"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::sentinel-prod/raw/*"},
+ {"Effect":"Allow","Action":"s3:PutObject","Resource":"arn:aws:s3:::sentinel-prod/processed/*"}]}
+
+// 2) Bucket policy: let one role in ANOTHER account read (the caller also needs its own IAM allow)
+{"Version":"2012-10-17","Statement":[
+ {"Sid":"CrossAccountRead","Effect":"Allow",
+  "Principal":{"AWS":"arn:aws:iam::222222222222:role/AnalyticsRole"},
+  "Action":"s3:GetObject","Resource":"arn:aws:s3:::sentinel-prod/processed/*"}]}
+
+// 3) Bucket policy: refuse plain HTTP and anything not coming through our VPC endpoint
+{"Version":"2012-10-17","Statement":[
+ {"Sid":"TLSOnly","Effect":"Deny","Principal":"*","Action":"s3:*",
+  "Resource":["arn:aws:s3:::sentinel-prod","arn:aws:s3:::sentinel-prod/*"],
+  "Condition":{"Bool":{"aws:SecureTransport":"false"}}},
+ {"Sid":"OnlyViaEndpoint","Effect":"Deny","Principal":"*","Action":"s3:*",
+  "Resource":["arn:aws:s3:::sentinel-prod","arn:aws:s3:::sentinel-prod/*"],
+  "Condition":{"StringNotEquals":{"aws:SourceVpce":"vpce-0abc1234def567890"}}}]}`
+};
+$('#code-prod').textContent=CODE.prod; $('#code-pol').textContent=CODE.pol;
+
+/* ---------- generic tabs ---------- */
+function mkTabs(root,items){
+  const tl=$('.tabs',root),pn=$('.panels',root);
+  items.forEach((it,i)=>{
+    const b=document.createElement('button');b.type='button';b.role='tab';b.textContent=it.name;b.setAttribute('aria-selected',i===0);b.id=root.id+'-t'+i;
+    const p=document.createElement('div');p.role='tabpanel';p.hidden=i!==0;p.setAttribute('aria-labelledby',b.id);
+    it.render(p);
+    b.onclick=()=>{$$('button',tl).forEach(x=>x.setAttribute('aria-selected',x===b));$$(':scope > div',pn).forEach(x=>x.hidden=x!==p);};
+    tl.appendChild(b);pn.appendChild(p);
+  });
+}
+mkTabs($('#codetabs'),[
+ {name:'Console',render:p=>{const pre=document.createElement('pre');pre.textContent=CODE.console;p.appendChild(pre);}},
+ {name:'AWS CLI',render:p=>{const pre=document.createElement('pre');pre.textContent=CODE.cli;p.appendChild(pre);}},
+ {name:'Boto3',render:p=>{const pre=document.createElement('pre');pre.textContent=CODE.boto3;p.appendChild(pre);}},
+ {name:'Terraform',render:p=>{const pre=document.createElement('pre');pre.textContent=CODE.tf;p.appendChild(pre);}}
+]);
+
+/* ---------- patterns ---------- */
+const PAT=[
+ {name:'Data lake',flow:{label:'Data lake medallion',w:128,gx:30,cols:[
+   [{id:'s1',t:'ERP / SAP',s:'files · CDC',k:'client'},{id:'s2',t:'APIs / SaaS',s:'batch pulls',k:'client'},{id:'s3',t:'Streams',s:'events',k:'client'}],
+   [{id:'ing',t:'Ingest',s:'DMS·Glue·Firehose',k:'compute',r:1}],
+   [{id:'br',t:'raw / bronze',s:'as landed',k:'hot',r:1}],
+   [{id:'etl',t:'Transform',s:'Glue·Spark',k:'compute',r:1}],
+   [{id:'sv',t:'silver',s:'clean Parquet',k:'warm',r:0.5},{id:'gd',t:'gold',s:'business marts',k:'warm',r:1.5}],
+   [{id:'at',t:'Athena',s:'SQL on S3',k:'store',r:0.5},{id:'bi',t:'Redshift / BI',s:'dashboards',k:'store',r:1.5}]],
+   edges:[['s1','ing'],['s2','ing'],['s3','ing'],['ing','br'],['br','etl'],['etl','sv'],['etl','gd'],['sv','at'],['gd','bi']]},
+  why:'S3 is the system of record; engines come and go. Immutable raw layer means you can always rebuild silver and gold.',
+  use:['Prefix per layer and domain; partition keys in the path (<code>year=/month=/day=</code>).','Parquet or Iceberg for analytics; compact small files.','Glue Data Catalog + Lake Formation for table-level permissions.','Lifecycle: raw to IA after 30-90 days, expire temp and staging.'],
+  fail:'Millions of small files; no catalogue so nobody trusts the data; silver overwritten in place so history is lost (use versioning or snapshotted tables).'},
+ {name:'Event-driven',flow:{label:'Event-driven ingestion',w:140,gx:34,cols:[
+   [{id:'p',t:'Producer',s:'app / partner',k:'client',r:0.5}],
+   [{id:'raw',t:'S3 raw',s:'ObjectCreated',k:'s3',r:0.5}],
+   [{id:'eb',t:'EventBridge',s:'rule: prefix raw/',k:'sec',r:0.5}],
+   [{id:'q',t:'SQS queue',s:'buffer + retry',k:'store',r:0},{id:'dlq',t:'Dead-letter queue',s:'poison messages',k:'sec',r:1}],
+   [{id:'wk',t:'Lambda / ECS',s:'idempotent worker',k:'compute',r:0.5}],
+   [{id:'out',t:'S3 processed',s:'Parquet',k:'s3',r:0},{id:'db',t:'DynamoDB',s:'dedupe + status',k:'data',r:1}]],
+   edges:[['p','raw','PUT'],['raw','eb','event'],['eb','q'],['q','dlq','after N fails','d'],['q','wk','poll'],['wk','out','write'],['wk','db','check']]},
+  why:'Uploads trigger processing with no polling and no always-on server. The queue absorbs bursts and gives retries for free.',
+  use:['Events are delivered <strong>at least once</strong>: make the worker idempotent (key = bucket + key + versionId or ETag).','Write output to a different bucket or prefix to avoid recursive triggers.','Filter by prefix and suffix so only the right objects trigger work.','Alarm on DLQ depth and age of oldest message.'],
+  fail:'Duplicate events double-processing; Lambda timeouts on large files (use ECS or chunking); output written back to the trigger prefix causing an infinite loop.'},
+ {name:'Direct upload',flow:{label:'Presigned direct upload',w:150,gx:50,cols:[
+   [{id:'br',t:'Browser',s:'user',k:'client',r:0}],
+   [{id:'api',t:'API (FastAPI)',s:'auth + validate',k:'compute',r:1}],
+   [{id:'s3',t:'S3 bucket',s:'private',k:'s3',r:0}],
+   [{id:'pr',t:'Processor',s:'on ObjectCreated',k:'compute',r:0}]],
+   edges:[['br','api','1 ask ⇄ 2 URL'],['br','s3','3 PUT file'],['api','s3','signs with its role','d'],['s3','pr','4 event']]},
+  why:'Large files bypass your API entirely, so the API stays small and cheap. The URL is the temporary capability.',
+  use:['Short expiry (minutes), unique server-generated key, constrain Content-Type and size (presigned POST can enforce size).','For files over ~100 MB use presigned multipart: one URL per part.','Validate content after upload, not just the extension. Quarantine until scanned.','Enable CORS on the bucket for browser uploads. Never log the full URL.'],
+  fail:'Predictable keys let users overwrite each other; URLs leaked in logs; no post-upload validation.'},
+ {name:'Static site',flow:{label:'Static website via CloudFront',w:160,gx:50,cols:[
+   [{id:'u',t:'Users',s:'browsers',k:'client',r:0},{id:'r53',t:'Route 53',s:'alias to CloudFront',k:'mute',r:1}],
+   [{id:'cf',t:'CloudFront',s:'CDN + HTTPS (ACM)',k:'sec',r:0.5}],
+   [{id:'s3',t:'S3 (private)',s:'origin via OAC only',k:'s3',r:0.5}]],
+   edges:[['u','cf','HTTPS'],['r53','cf','DNS'],['cf','s3','signed origin request']]},
+  why:'Edge caching, TLS and custom domains with the bucket kept private. Cost and latency are far better than serving from S3 directly.',
+  use:['Origin Access Control plus a bucket policy that trusts only that distribution.','Versioned file names (<code>app.3f9a.js</code>) so you can cache forever and invalidate rarely.','Block Public Access stays on.','SPA: map 403/404 to <code>index.html</code> in CloudFront.'],
+  fail:'Making the bucket public "to make it work"; stale cache after deploy with no invalidation or hashed names.'},
+ {name:'Archive tiers',flow:{label:'Backup and archive tiering',w:128,gx:30,cols:[
+   [{id:'a',t:'Backups / logs',s:'daily writes',k:'client',r:0.5}],
+   [{id:'st',t:'Standard',s:'0 to 30 d',k:'hot',r:0.5}],
+   [{id:'ia',t:'Standard-IA',s:'30 to 90 d',k:'warm',r:0.5}],
+   [{id:'gf',t:'Glacier Flexible',s:'90 to 180 d',k:'ind',r:0.5},{id:'ol',t:'Object Lock',s:'compliance hold',k:'sec',r:1.5}],
+   [{id:'da',t:'Deep Archive',s:'180 d +',k:'ice',r:0.5}],
+   [{id:'ex',t:'Expire',s:'end of retention',k:'mute',r:0.5}]],
+   edges:[['a','st'],['st','ia','lifecycle'],['ia','gf'],['gf','da'],['da','ex'],['ol','gf','protects','d']]},
+  why:'Pay for access you actually need. Old data is rarely read, so the lifecycle slides it to cheaper tiers on a schedule.',
+  use:['Match transitions to the minimum durations (30, 90, 180 days).','Large objects only; tiny ones cost more in fees than they save.','Rehearse a restore. Know the restore time and the bill.','Object Lock in Compliance mode for regulated records; separate backup account.'],
+  fail:'Early-deletion charges; surprise retrieval bill from a full restore; compliance lock set longer than intended.'},
+ {name:'Disaster recovery',flow:{label:'Cross-Region replication',w:150,gx:40,cols:[
+   [{id:'app',t:'Application',s:'writes',k:'client',r:0.5}],
+   [{id:'src',t:'Source bucket',s:'Region A · versioned',k:'s3',r:0.5}],
+   [{id:'rule',t:'Replication rule',s:'prefix/tag · IAM role',k:'sec',r:0.5}],
+   [{id:'dst',t:'Replica bucket',s:'Region B · other acct',k:'s3',r:0.5},{id:'kms',t:'KMS key (Region B)',s:'re-encrypt on copy',k:'sec',r:1.7}]],
+   edges:[['app','src'],['src','rule'],['rule','dst','async · RTC 15 min'],['kms','dst','encrypt','d']]},
+  why:'Survive a Region outage or a compromised account. Replication is asynchronous, so define RPO and RTO first.',
+  use:['Versioning required on both sides; replication needs an IAM role.','New objects only by default; use Batch Replication for existing objects.','S3 Replication Time Control gives a 15-minute target; add metrics and alarms on lag.','Replicating is not a backup: corruption and permitted deletes can copy over. Add Object Lock and a separate account.','Multi-Region Access Points for one global endpoint with failover.'],
+  fail:'KMS key policy missing in destination Region; replicas not tested; assuming delete markers or existing objects replicate the way you expect.'},
+ {name:'ML / RAG store',flow:{label:'S3 in an ML and RAG system',w:130,gx:30,cols:[
+   [{id:'d',t:'Documents',s:'PDF·HTML·video',k:'client',r:0.5}],
+   [{id:'raw',t:'S3 raw',s:'originals',k:'hot',r:0.5}],
+   [{id:'pc',t:'Parse + chunk',s:'Lambda / Batch',k:'compute',r:0.5}],
+   [{id:'em',t:'Embed',s:'model endpoint',k:'compute',r:0.5}],
+   [{id:'vx',t:'Vector index',s:'OpenSearch·pgvector',k:'data',r:0},{id:'ar',t:'S3 artifacts',s:'chunks·evals·models',k:'warm',r:1.5}]],
+   edges:[['d','raw'],['raw','pc'],['pc','em'],['em','vx','vectors'],['pc','ar','chunks','d'],['em','ar','backup','d']]},
+  why:'S3 holds everything that must be durable and reproducible: originals, extracted text, datasets, checkpoints. The vector database only holds what is needed for similarity search and can be rebuilt from S3.',
+  use:['Keep source-of-truth documents and the chunking output in S3 so re-embedding with a new model is a re-run, not a re-ingest.','Layout: <code>datasets/{name}/v{n}/</code>, <code>models/{name}/{version}/</code>, <code>checkpoints/{run}/step-N</code>.','S3 is storage, not a model registry. Keep version, metrics and approval in a registry that points at S3 URIs.','PII: Macie, KMS per sensitivity, retention rules on prompt and response logs.'],
+  fail:'Overwriting a dataset in place so an experiment cannot be reproduced; 200 GB checkpoint upload failing without multipart and retries; vectors stored with no way to trace back to the source object.'},
+ {name:'Shared bucket',flow:{label:'Access Points for team isolation',w:170,gx:50,cols:[
+   [{id:'a',t:'Analytics role',s:'account B',k:'client',r:0},{id:'m',t:'ML role',s:'account C',k:'client',r:1}],
+   [{id:'ap1',t:'Access Point: analytics',s:'policy: prefix analytics/',k:'sec',r:0},{id:'ap2',t:'Access Point: ml',s:'policy: prefix ml/',k:'sec',r:1}],
+   [{id:'b',t:'Shared bucket',s:'account A · delegates to APs',k:'s3',r:0.5}]],
+   edges:[['a','ap1'],['m','ap2'],['ap1','b','analytics/*'],['ap2','b','ml/*']]},
+  why:'One bucket policy that delegates to access points scales better than one giant bucket policy listing every team. Each team gets its own ARN, policy and optionally a VPC restriction.',
+  use:['Bucket policy: allow actions when the request comes via an access point owned by this account.','Per-tenant isolation can also use prefixes + IAM conditions on principal tags (ABAC).','Strict tenants (legal separation): separate buckets, separate KMS keys.','Review with IAM Access Analyzer.'],
+  fail:'Bucket policy growing past the 20 KB limit; overly broad <code>Principal: *</code>; forgetting that cross-account also needs the caller\'s own IAM allow.'}
+];
+(function(){
+  const root=$('#pat');
+  mkTabs(root,PAT.map(p=>({name:p.name,render:el=>{
+    const f=document.createElement('div');f.className='flow';f.style.margin='0 0 14px';el.appendChild(f);renderFlow(f,p.flow);
+    const d=document.createElement('div');d.innerHTML=`<p style="max-width:68ch;font-family:var(--body)"><strong class="sans">Why it works.</strong> ${p.why}</p><p class="sans" style="margin:10px 0 4px"><strong>Design notes</strong></p><ul style="font-family:var(--body);font-size:16.5px;max-width:70ch">${p.use.map(x=>`<li>${x}</li>`).join('')}</ul><div class="note bad" style="margin-bottom:0"><strong>How it fails:</strong> ${p.fail}</div>`;
+    el.appendChild(d);
+  }})));
+})();
+
+/* ---------- Q&A ---------- */
+const QA=[
+['Beginner · 40 graded questions'],
+['b','What is Amazon S3?','<p>A managed object store reached over an HTTPS API. You PUT and GET whole objects by key; AWS handles capacity, replication across Availability Zones and durability (designed for eleven nines in most classes). It is regional, effectively unlimited, and billed on what you use.</p>'],
+['b','What is object storage?','<p>Data kept as whole, addressable objects (bytes + metadata) in a flat namespace, reached by API rather than mounted as a disk or filesystem. You cannot edit a byte range in place; you write a new object. That is what lets it scale and stay cheap.</p>'],
+['b','What is a bucket?','<p>The top-level container for objects. Owned by one account, created in one Region, with a globally unique name. Policies, versioning, encryption defaults, lifecycle, replication and events are configured per bucket. The name cannot be changed.</p>'],
+['b','What is an object?','<p>Key + data + metadata (+ tags, + version ID). Size from 0 bytes to 5 TiB. Identity is bucket + key + version ID.</p>'],
+['b','What is an object key?','<p>The full unique name of an object within a bucket, up to 1,024 bytes of UTF-8, case-sensitive. <code>raw/a.csv</code> is one key, not a file inside a folder.</p>'],
+['b','Does S3 have physical folders?','<p>No. The namespace is flat. The console and CLI show folders by grouping keys on a delimiter (<code>/</code>); <code>ListObjectsV2</code> returns those groups as CommonPrefixes. "Create folder" in the console uploads a zero-byte object ending in <code>/</code>.</p>'],
+['b','What is metadata?','<p>Data about the object. System metadata (Content-Type, Content-Length, ETag, Last-Modified, storage class) and user metadata you set as <code>x-amz-meta-*</code>. It cannot be changed in place; you copy the object to itself with replaced metadata.</p>'],
+['b','What is an S3 storage class?','<p>A per-object setting that trades storage price against retrieval speed, retrieval fees, resilience and minimum duration or size: Standard, Intelligent-Tiering, Standard-IA, One Zone-IA, Glacier Instant, Glacier Flexible, Glacier Deep Archive, Express One Zone.</p>'],
+['b','What is a lifecycle policy?','<p>A list of bucket rules that automatically transition objects to colder classes, expire them, manage noncurrent versions, and abort stale multipart uploads. Filters by prefix, tag or size. Evaluated asynchronously about once a day.</p>'],
+['b','What is S3 versioning?','<p>The bucket keeps every version of a key. Overwrites create new versions; plain deletes add a delete marker. States: unversioned, enabled, suspended (you cannot return to unversioned). Enables undo, replication and Object Lock; costs storage for every retained version.</p>'],
+
+['i','Difference between S3 Standard and Standard-IA?','<p>Both give millisecond access and multi-AZ durability. IA has a lower storage price but charges per GB retrieved, has a 30-day minimum storage duration and bills objects as at least 128 KB. Use Standard for active data, IA for data read rarely but needed immediately.</p>'],
+['i','What is Intelligent-Tiering?','<p>S3 watches each object and moves it between Frequent, Infrequent (after 30 days without access) and Archive Instant (after 90) tiers automatically, with optional asynchronous Archive and Deep Archive tiers. No retrieval fees and no minimum duration, but a per-object monitoring fee, and objects under 128 KB are not tiered. Best for unknown or changing access.</p>'],
+['i','What is minimum storage duration?','<p>A billing floor per class: 30 days (IA, One Zone-IA), 90 (Glacier Instant and Flexible), 180 (Deep Archive). Delete or overwrite earlier and you are charged for the remaining days. It is a charge, not a retention lock.</p>'],
+['i','What happens when you delete an object in a versioned bucket?','<p>A delete marker becomes the current version. GET returns 404, but earlier versions remain and are still billed. Deleting with a specific version ID permanently removes that version.</p>'],
+['i','What is a delete marker?','<p>A zero-byte placeholder version that hides a key. Removing the marker (delete its version ID) makes the previous version current again, which is how you undelete.</p>'],
+['i','What is multipart upload?','<p>Upload in independent parts (5 MiB to 5 GiB, up to 10,000), in parallel, then Complete. Faster, resumable per part, required over 5 GiB. Max object 5 TiB. Abandoned uploads cost money until aborted, so add an abort lifecycle rule.</p>'],
+['i','What is an S3 presigned URL?','<p>A URL carrying a SigV4 signature for one operation on one object with an expiry. Whoever holds it can perform that operation with the signer\'s permissions, no AWS credentials needed. Up to 7 days with IAM user keys; shorter with temporary credentials. Treat it as a secret.</p>'],
+['i','What is the difference between metadata and tags?','<p>Metadata describes the object and is fixed at upload (change by copy). Tags classify it, are editable any time, limited to 10, and can drive lifecycle filters, replication filters, IAM conditions and cost allocation.</p>'],
+['i','What is the difference between AWS CLI and Boto3?','<p>Same API underneath, same credential chain. The CLI is for operations and scripts (<code>aws s3</code> for files, <code>s3api</code> for 1:1 API calls). Boto3 is for application code, with managed transfers, paginators and configurable retries. Boto3 has no built-in <code>sync</code>.</p>'],
+['i','How does S3 lifecycle expiration work?','<p>When a current version reaches the rule age it is expired. Unversioned bucket: permanently deleted. Versioned bucket: a delete marker is added; separate noncurrent-version rules delete old versions, and another action cleans up orphaned delete markers. Rules run asynchronously, so timing is approximate (within about a day), and billing stops once the object is actually removed.</p>'],
+
+['a','Explain S3 consistency.','<p>Strong read-after-write for new objects, overwrites and deletes, and strongly consistent listings. A successful PUT is immediately visible to GET and LIST. Per-key operations are atomic. No multi-key transactions or locks; concurrent writes are last-writer-wins unless you use conditional writes or external coordination.</p>'],
+['a','Explain S3 replication.','<p>Asynchronous copy of eligible objects to a destination bucket (SRR same Region, CRR cross-Region, possibly another account). Requires versioning on both buckets and an IAM role; filter by prefix or tag; new objects only unless you run Batch Replication; delete markers are optional. Replication Time Control targets 15 minutes. Handle KMS-encrypted objects with destination key permissions. It is not a backup.</p>'],
+['a','Explain IAM vs bucket policies.','<p>IAM policies attach to identities; bucket policies attach to the bucket and can name principals from other accounts. Same account: an Allow in either is enough. Cross-account: both must allow. Explicit Deny always wins. SCPs, permission boundaries, session policies and VPC endpoint policies can further restrict. Use bucket policies for cross-account, TLS and network conditions; IAM for what each workload can do.</p>'],
+['a','Explain SSE-S3 vs SSE-KMS.','<ul><li>SSE-S3: S3 owns and rotates keys; zero setup; default for all new objects.</li><li>SSE-KMS: your KMS key; key policy, CloudTrail audit of each use, grants, rotation; extra KMS cost and request quotas (mitigate with Bucket Keys); callers need KMS permissions too.</li></ul><p>Choose KMS when you must control or audit key use or share data across accounts under your key.</p>'],
+['a','How do VPC endpoints work?','<p>Gateway endpoint: a route-table target for S3 inside one VPC; free; not reachable from on-premises or other Regions. Interface endpoint (PrivateLink): private IPs in your subnets, reachable from on-prem over VPN or Direct Connect; hourly and per-GB cost. Both support endpoint policies, and bucket policies can require <code>aws:SourceVpce</code>.</p>'],
+['a','How do S3 event notifications work?','<p>S3 emits events (ObjectCreated, ObjectRemoved, restore, lifecycle, replication) to SNS, SQS, Lambda or EventBridge, filtered by prefix and suffix (EventBridge offers richer filtering). Delivery is at least once with no strict ordering, so consumers must be idempotent and tolerate duplicates and reordering.</p>'],
+['a','Explain multipart upload internals.','<p><code>CreateMultipartUpload</code> returns an UploadId. <code>UploadPart</code> sends numbered parts and returns an ETag per part (parts can arrive in any order, in parallel, and be re-sent). <code>CompleteMultipartUpload</code> lists part numbers and ETags and S3 concatenates them into one object. Until completed or aborted, stored parts are billed. The final ETag is a hash of hashes with a part count, not an MD5; use additional checksums for integrity.</p>'],
+['a','How do you optimize S3 costs?','<ul><li>Measure: Storage Lens, Storage Class Analysis, Cost Explorer.</li><li>Lifecycle and the right class; Intelligent-Tiering for unknown patterns.</li><li>Abort incomplete multipart uploads; expire noncurrent versions.</li><li>Compact tiny files; respect minimum size and duration.</li><li>Same-Region compute, gateway endpoint instead of NAT, CloudFront for egress.</li><li>Bucket Keys for KMS; scope replication; compress and use Parquet.</li></ul>'],
+['a','How do you prevent accidental deletion?','<p>Layered: versioning; least-privilege IAM without <code>DeleteObjectVersion</code> for apps; bucket policy deny on delete; MFA Delete (root-only); Object Lock; replication to a separate account; AWS Backup; SCPs; Terraform <code>prevent_destroy</code>; CloudTrail and alarms on policy and versioning changes.</p>'],
+['a','How do you design an enterprise data lake?','<p>Zones (raw, cleaned, curated) as prefixes or separate buckets and accounts; partitioned Parquet/Iceberg; Glue catalogue and Lake Formation for governance; KMS per domain; lifecycle per zone; ingestion via DMS/Glue/Firehose; consumption via Athena, Redshift, EMR; IaC for everything; data quality checks and lineage; cost and access reviews.</p>'],
+
+['x','Design a highly available data lake using S3.','<p>S3 Standard is already multi-AZ. Add versioning and CRR (with RTC) to a second Region and account, replicate or multi-Region-key the KMS keys, keep the Glue catalogue rebuildable from IaC, use Multi-Region Access Points if clients need one endpoint, and define RPO/RTO and rehearse failover. Avoid One Zone classes for the system of record.</p>'],
+['x','Design an event-driven document ingestion platform.','<p>Presigned upload to a raw bucket → EventBridge rule (prefix) → SQS → Lambda/ECS worker. Worker is idempotent (dedupe key bucket+key+versionId in DynamoDB with a conditional write), validates and scans, writes processed output to a separate prefix or bucket, sends failures to a quarantine prefix and a DLQ. Alarms on DLQ depth and processing lag; lifecycle on raw and quarantine.</p>'],
+['x','How would you implement secure multi-tenant S3 access?','<p>Default: shared bucket, prefix per tenant, access through per-tenant roles or Access Points, with ABAC (principal tag must equal the prefix tenant). Use per-tenant KMS keys when separation must be cryptographic, and separate buckets or accounts for regulated tenants. Enforce TLS and VPC conditions, enable CloudTrail data events, test cross-tenant access with Access Analyzer and negative tests.</p>'],
+['x','How would you manage millions of objects?','<p>Design prefixes for parallelism (limits are per prefix); never LIST for audits, use S3 Inventory; use Batch Operations for bulk changes; compact small objects; lifecycle by tag or prefix; paginate everything; parallelise with bounded concurrency and backoff.</p>'],
+['x','How would you implement lifecycle policies across multiple data domains?','<p>Standard tag and prefix conventions per domain (<code>retention=</code>, <code>tier=</code>); one lifecycle configuration per bucket generated from a per-domain rule list in a Terraform module; baseline rules everywhere (abort MPU, noncurrent expiry); validate against Storage Class Analysis before enabling; test with Inventory and a non-prod bucket; code-review every change because the config is replaced as a whole.</p>'],
+['x','How would you design cross-region disaster recovery?','<p>Set RPO/RTO. CRR with RTC into a different account, versioning on, Object Lock for ransomware resilience, destination KMS key, replication metrics and alarms, Multi-Region Access Point with failover, infrastructure in IaC for both Regions, scheduled restore and failover drills with a written runbook.</p>'],
+['x','How would you handle duplicate S3 events?','<p>Assume at-least-once. Derive an idempotency key (bucket, key, versionId or ETag), record "in progress / done" with a DynamoDB conditional write, make outputs deterministic (same input writes same output key so a retry overwrites), and treat reprocessing as harmless.</p>'],
+['x','How would you build a reliable S3 ingestion service?','<p>Presigned or multipart upload with client-computed checksums; verify the checksum server-side; retry with backoff and jitter on transient errors only; quarantine unknown or invalid files; queue with DLQ; idempotent processing; metrics (success, latency, retries, 4xx/5xx); structured logs with request IDs and no presigned URLs.</p>'],
+['x','How would you protect sensitive data in an AI platform?','<p>Classify and separate by sensitivity; Block Public Access; SSE-KMS with tight key policies; VPC endpoint and <code>aws:PrincipalOrgID</code> data-perimeter conditions; Macie scans for PII; short retention on prompts and outputs; CloudTrail data events; redact before logging; least-privilege roles per pipeline stage; no sensitive data in object keys or tags.</p>'],
+['x','How would you build a cost-optimized ML artifact repository?','<p>Standard for the latest model and active datasets; key layout <code>models/{name}/{version}/</code>; versioning plus noncurrent rules; Intelligent-Tiering or Glacier Instant Retrieval for older versions needed rarely but instantly; delete intermediate checkpoints; multipart and parallel transfers; compute in the same Region; a registry (MLflow/SageMaker) holds metadata and points at S3 URIs.</p>'],
+
+['Lab questions from the notes (8)'],
+['i','What happens internally when you upload an object?','<p>The client signs the request (SigV4) and opens TLS to the regional endpoint. S3 authenticates and evaluates IAM, bucket policy, Block Public Access and KMS permissions, then writes the bytes redundantly across at least three AZs, records metadata, applies default encryption, creates a version if enabled, and only then returns 200 with an ETag. Events, replication and lifecycle scheduling follow asynchronously.</p>'],
+['b','How does S3 represent folders?','<p>As key prefixes. The listing API groups keys by delimiter into CommonPrefixes; the console renders them as folders.</p>'],
+['i','How do lifecycle rules work?','<p>Each rule filters objects (prefix/tag/size) and applies actions based on age since creation (or since becoming noncurrent). S3 evaluates rules roughly daily and runs eligible actions asynchronously. Transitions must respect class minimums; transitions are skipped for objects under 128 KB by default.</p>'],
+['b','Difference between transition and expiration?','<p>Transition moves the object to a different storage class (data kept, cost changes). Expiration removes it (or in a versioned bucket, adds a delete marker to the current version).</p>'],
+['b','What happens when versioning is enabled?','<p>Overwrites create new versions, deletes create delete markers, each version has an ID, history is retained and billed, and you gain recovery, replication and Object Lock options. Versioning can be suspended but never removed.</p>'],
+['i','How do you prevent accidental public access?','<p>Block Public Access at account and bucket level, ACLs disabled via Object Ownership, no wildcard principals in bucket policies, SCP to forbid disabling BPA, Access Analyzer for S3, AWS Config rules, and CloudFront with Origin Access Control for web content.</p>'],
+['a','How would you provision 20 S3 buckets consistently?','<p>One Terraform module with secure defaults (BPA, versioning, encryption, lifecycle baseline, TLS-only policy) and a <code>for_each</code> over a map of bucket configs. Naming convention from variables, outputs for ARNs, policy checks (tflint/checkov/OPA) in CI.</p>'],
+['a','How do you manage infrastructure changes across Dev, QA and Production?','<p>Separate AWS accounts per environment, the same versioned module promoted through them with environment tfvars, remote state in a versioned encrypted S3 bucket with locking, PR-based plan review, approval gates before prod apply, and <code>prevent_destroy</code> on data buckets.</p>'],
+
+['Troubleshooting quiz from the notes (4)'],
+['b','1. What does DNS do?','<p><strong>Maps domain names to IP addresses.</strong> It does not encrypt files or authenticate IAM users.</p>'],
+['b','2. Which exception is relevant when Boto3 cannot connect to an AWS endpoint?','<p><strong>EndpointConnectionError</strong> (botocore). A DNS failure often surfaces this way.</p>'],
+['b','3. What is exponential backoff?','<p><strong>Increasing retry delays</strong> (1 s, 2 s, 4 s ...), ideally with random jitter, so retries do not stampede a recovering service.</p>'],
+['b','4. What handles AWS service errors such as AccessDenied in Boto3?','<p><strong>ClientError</strong>; inspect <code>e.response["Error"]["Code"]</code> to classify.</p>'],
+
+['Advanced design problems from the notes (5)'],
+['x','Problem 1: 50 million small JSON files','<ul><li>Stop listing: use S3 Inventory for the file list.</li><li>Compact into larger JSONL/Parquet files (128 MB+), keyed by date partitions; keep originals only if legally needed.</li><li>Fewer objects means fewer PUT/GET requests, cheaper lifecycle transitions and far faster Athena scans.</li><li>Partition by the column queries filter on; avoid over-partitioning.</li></ul>'],
+['x','Problem 2: 200 GB model checkpoints','<ul><li>Multipart with 64-256 MB parts and high concurrency (or the CRT-based transfer in the CLI/SDK), retries per part.</li><li>Resume by listing uploaded parts; abort lifecycle for leftovers.</li><li>Integrity: additional checksum (CRC32C/SHA-256) per part and whole object.</li><li>Class: Standard while training, then Intelligent-Tiering or IA/Glacier Instant for old checkpoints; delete intermediates.</li></ul>'],
+['x','Problem 3: Multi-tenant SaaS documents','<p>Prefix-per-tenant with ABAC or Access Points as the default; buckets or KMS keys per tenant for strict isolation. Enforce with IAM conditions and tests, not convention. Tenant-specific retention via a tag (<code>tenant</code>, <code>retention</code>) plus lifecycle rules, and per-tenant cost via tags and S3 Storage Lens.</p>'],
+['x','Problem 4: Regulatory retention for a pharma company','<p>Versioning + Object Lock. Governance mode while designing and testing; Compliance mode for the final mandated period once the retention is confirmed (it cannot be shortened, even by root). Legal hold for investigations. Deny delete actions in policy, CloudTrail data events and Inventory for audit, restricted KMS keys, replicate to an isolated account.</p>'],
+['x','Problem 5: Disaster recovery for business-critical datasets','<p>Define RPO/RTO. Use CRR (RTC if minutes matter) to another Region and account with versioning and Object Lock; replicate KMS keys or use Multi-Region keys; Multi-Region Access Point for failover; periodic restore tests; monitor replication lag and failures; runbook and IaC to bring up consumers in the DR Region. SRR serves compliance copies in the same Region, not Region failure.</p>']
+];
+(function(){
+  const host=$('#qa');let html='',n=0;
+  QA.forEach(r=>{
+    if(r.length===1){html+=`<h4 class="qgroup">${esc(r[0])}</h4>`;return;}
+    const lv={b:'Beginner',i:'Intermediate',a:'Advanced',x:'Architect'}[r[0]];
+    html+=`<details data-lv="${r[0]}"><summary><span class="lv ${r[0]}">${lv}</span><span>${esc(r[1])}</span></summary><div class="ans">${r[2]}</div></details>`;
+  });
+  host.innerHTML=html;
+  const btns=$$('.filters [data-lv]'),qs=$('#qsearch');let lvl='all';
+  function apply(){
+    const t=qs.value.trim().toLowerCase();
+    $$('details',host).forEach(d=>{const okL=lvl==='all'||d.dataset.lv===lvl;const okT=!t||d.textContent.toLowerCase().includes(t);d.style.display=okL&&okT?'':'none';});
+    $$('.qgroup',host).forEach(h=>{let el=h.nextElementSibling,any=false;while(el&&!el.classList.contains('qgroup')){if(el.style.display!=='none')any=true;el=el.nextElementSibling;}h.style.display=any?'':'none';});
+  }
+  btns.forEach(b=>b.onclick=()=>{lvl=b.dataset.lv;btns.forEach(x=>x.setAttribute('aria-pressed',x===b));apply();});
+  qs.addEventListener('input',apply);
+  let open=false;$('#qopen').onclick=e=>{open=!open;$$('details',host).forEach(d=>d.open=open);e.target.textContent=open?'Collapse all':'Expand all';};
+})();
+
+/* ---------- rail: nav, progress, scroll strip ---------- */
+(function(){
+  const store='s3guide.done.v1';let done={};try{done=JSON.parse(localStorage.getItem(store)||'{}');}catch(e){}
+  const nav=$('#railnav');let html='',grp='';
+  const items=[];
+  $$('.levelhead,section.band').forEach(el=>{
+    if(el.classList.contains('levelhead')){grp=el.dataset.group;html+=(html?'</ul>':'')+`<h4>${esc(grp)}</h4><ul>`;}
+    else{items.push(el);html+=`<li><a href="#${el.id}" data-id="${el.id}"><span class="tick"></span>${esc(el.dataset.title)}</a></li>`;}
+  });
+  nav.innerHTML=html+'</ul>';
+  items.forEach(sec=>{
+    const b=document.createElement('button');b.className='done-btn';b.type='button';b.textContent='Mark as studied';b.setAttribute('aria-pressed',!!done[sec.id]);
+    b.onclick=()=>{done[sec.id]=!done[sec.id];b.setAttribute('aria-pressed',!!done[sec.id]);sync();try{localStorage.setItem(store,JSON.stringify(done));}catch(e){}};
+    if(sec.id!=='s-qa'&&sec.id!=='s-lab') sec.appendChild(b);
+  });
+  function sync(){$$('a[data-id]',nav).forEach(a=>a.classList.toggle('done',!!done[a.dataset.id]));window.__progress&&window.__progress(done);}
+  sync();window.__progress&&window.__progress(done);
+  const links=$$('a[data-id]',nav);
+  const fill=$('#stripfill'),rail=$('#rail');
+  function strip(){const h=document.documentElement,p=h.scrollTop/(h.scrollHeight-h.clientHeight||1);fill.style.height=(p*100)+'%';fill.style.setProperty('--rh',rail.clientHeight+'px');}
+  addEventListener('scroll',strip,{passive:true});strip();
+})();
+
+/* ======================= dynamic layer ======================= */
+const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const typing=t=>t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable);
+const reRx=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const hi=(txt,toks)=>{let h=esc(txt);toks.forEach(t=>{if(t)h=h.replace(new RegExp('('+reRx(esc(t))+')','gi'),'<mark>$1</mark>');});return h;};
+
+/* progress in the rail */
+window.__progress=function(done){
+  const ids=$$('section.band').map(s=>s.id).filter(i=>i!=='s-qa'&&i!=='s-lab');
+  const n=ids.filter(i=>done[i]).length;
+  $('#rpfill').style.width=(n/ids.length*100)+'%';
+  $('#rpn').textContent=n+' of '+ids.length+' studied';
+  const nx=ids.find(i=>!done[i]),a=$('#rpnext');
+  if(nx){a.setAttribute('href','#'+nx);a.textContent=n?'Continue':'Start';}else{a.removeAttribute('href');a.textContent='All studied';}
+};
+window.__progress(lsGet('s3guide.done.v1',{}));
+
+/* key explorer presets */
+(function(){
+  const lab=$('#keylab'),hint=$('.hint',lab);if(!lab||!hint)return;
+  const pf=$('#kprefix'),dl=$('#kdelim');
+  const bar=document.createElement('div');bar.className='presets';
+  [['Top level',['','/']],['Inside raw/',['raw/','/']],['Down to a day',['raw/2026/12/','/']],['No delimiter',['raw/','']]].forEach(([n,[p,d]])=>{
+    const b=document.createElement('button');b.type='button';b.className='btn';b.textContent=n;
+    b.onclick=()=>{pf.value=p;dl.value=d;pf.dispatchEvent(new Event('input'));};bar.appendChild(b);
+  });
+  hint.after(bar);
+})();
+
+/* lifecycle autoplay */
+(function(){
+  const rng=$('#lc-day');if(!rng)return;
+  const b=document.createElement('button');b.type='button';b.className='btn';b.textContent='Play 0 to 400 days';b.style.marginTop='10px';
+  rng.after(b);let t=null;
+  const stop=()=>{clearInterval(t);t=null;b.textContent='Play 0 to 400 days';};
+  b.onclick=()=>{
+    if(t){stop();return;}
+    if(+rng.value>=400)rng.value=0;
+    b.textContent='Pause';
+    t=setInterval(()=>{rng.value=Math.min(400,+rng.value+2);rng.dispatchEvent(new Event('input'));if(+rng.value>=400)stop();},45);
+  };
+  rng.addEventListener('pointerdown',stop);
+})();
+
+/* cost estimator */
+(function(){
+  const P=[
+    {n:'Standard',s:.023,p:.005,g:.0004,r:0},{n:'Standard-IA',s:.0125,p:.01,g:.001,r:.01},
+    {n:'One Zone-IA',s:.01,p:.01,g:.001,r:.01},{n:'Glacier Instant',s:.004,p:.02,g:.01,r:.03},
+    {n:'Glacier Flexible',s:.0036,p:.03,g:.0004,r:.01},{n:'Deep Archive',s:.00099,p:.05,g:.0004,r:.02}];
+  const el=id=>$('#'+id),log=(v,max)=>Math.pow(10,v/100*max);
+  const num=n=>n>=1e9?(n/1e9).toFixed(1)+' billion':n>=1e6?(n/1e6).toFixed(1)+' million':n>=1e3?Math.round(n/1e3)+' thousand':String(Math.round(n));
+  const gbf=g=>g>=1e6?(g/1e6).toFixed(1)+' PB':g>=1e3?(g/1e3).toFixed(1)+' TB':Math.round(g)+' GB';
+  const usd=x=>'$'+(x>=100?Math.round(x).toLocaleString():x.toFixed(2));
+  const bars=el('cbars');
+  bars.innerHTML=P.map((c,i)=>`<div class="crow" id="cr${i}"><span class="cn">${c.n}</span><div class="ctrack"><span style="background:var(--hot)"></span><span style="background:var(--ice)"></span><span style="background:var(--ind)"></span></div><span class="cv"></span></div>`).join('');
+  function run(){
+    const gb=log(+el('k-gb').value,6),pu=log(+el('k-put').value,9),ge=log(+el('k-get').value,9),rt=+el('k-ret').value,eg=+el('k-egr').value?log(+el('k-egr').value,5):0;
+    el('k-gbv').textContent=gbf(gb);el('k-putv').textContent=num(pu);el('k-getv').textContent=num(ge);el('k-retv').textContent=rt+'%';el('k-egrv').textContent=eg?gbf(eg):'none';
+    const rows=P.map(c=>({c,st:gb*c.s,rq:pu/1000*c.p+ge/1000*c.g,rv:gb*rt/100*c.r}));
+    rows.forEach(r=>r.t=r.st+r.rq+r.rv);
+    const mx=Math.max(...rows.map(r=>r.t))||1,best=rows.reduce((a,b)=>b.t<a.t?b:a);
+    rows.forEach((r,i)=>{const row=el('cr'+i),sp=$$('.ctrack span',row);
+      [r.st,r.rq,r.rv].forEach((v,j)=>sp[j].style.width=(v/mx*100)+'%');
+      $('.cv',row).textContent=usd(r.t);row.classList.toggle('best',r===best);});
+    const std=rows[0],egc=Math.max(0,eg-100)*.09;
+    let m=best===std?'Standard is cheapest for this profile: the requests and retrieval you pay on colder classes outweigh their cheaper storage.':
+      `${best.c.n} is cheapest at ${usd(best.t)} a month, ${Math.round((1-best.t/std.t)*100)}% under Standard (${usd(std.t)}).`;
+    if(['Glacier Flexible','Deep Archive'].includes(best.c.n)) m+=' Archive classes also need a restore step before you can read, so only choose them for data you almost never touch.';
+    else if(best!==std) m+=' Remember the 30 or 90 day minimum billed duration and the 128 KB minimum object size, which this estimate ignores.';
+    if(egc) m+=` Internet egress adds about ${usd(egc)} on every class, the same for all.`;
+    el('cnote').textContent=m;
+  }
+  $$('#cost input').forEach(i=>i.addEventListener('input',run));run();
+})();
+
+/* drill mode */
+(function(){
+  const KEY='s3guide.drill.v1';let st=lsGet(KEY,{});
+  const qs=QA.filter(r=>r.length>1).map(r=>({id:r[1],lv:r[0],a:r[2]}));
+  const LV={b:'Beginner',i:'Intermediate',a:'Advanced',x:'Architect'};
+  let lvl='all',cur=null,shown=false;
+  const dq=$('#dq'),da=$('#da'),show=$('#dshow'),knew=$('#dknew'),miss=$('#dmiss'),skip=$('#dskip'),map=$('#dmap'),stat=$('#dstat');
+  const pool=()=>qs.filter(x=>lvl==='all'||x.lv===lvl);
+  function pick(){
+    const p=pool().filter(x=>x!==cur);if(!p.length)return cur;
+    const w=p.map(x=>st[x.id]==='m'?4:st[x.id]==='k'?.5:3),sum=w.reduce((a,b)=>a+b,0);let r=Math.random()*sum;
+    for(let i=0;i<p.length;i++){r-=w[i];if(r<=0)return p[i];}return p[p.length-1];
+  }
+  function draw(){
+    dq.innerHTML=`<span class="lv ${cur.lv}">${LV[cur.lv]}</span>${esc(cur.id)}`;
+    da.hidden=!shown;if(shown)da.innerHTML=cur.a;
+    show.hidden=shown;knew.hidden=!shown;miss.hidden=!shown;
+    const inP=new Set(pool());
+    map.innerHTML=qs.map((x,i)=>`<button type="button" data-i="${i}" class="${st[x.id]||''} ${x===cur?'cur':''} ${inP.has(x)?'':'off'}" title="${esc(x.id)}" aria-label="${esc(x.id)}"></button>`).join('');
+    const k=qs.filter(x=>st[x.id]==='k').length,m=qs.filter(x=>st[x.id]==='m').length;
+    stat.innerHTML=`Known ${k} of ${qs.length}. Missed ${m}. Unseen ${qs.length-k-m}.<button type="button" id="dreset">Reset progress</button>`;
+    $('#dreset').onclick=()=>{st={};lsSet(KEY,st);next();};
+  }
+  function set(x){cur=x;shown=false;draw();}
+  function next(){set(pick());}
+  function rec(v){st[cur.id]=v;lsSet(KEY,st);next();}
+  show.onclick=()=>{shown=true;draw();knew.focus({preventScroll:true});};
+  knew.onclick=()=>rec('k');miss.onclick=()=>rec('m');skip.onclick=next;
+  map.onclick=e=>{const b=e.target.closest('button[data-i]');if(b)set(qs[+b.dataset.i]);};
+  $$('#drill [data-dl]').forEach(b=>b.onclick=()=>{lvl=b.dataset.dl;$$('#drill [data-dl]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));next();});
+  next();
+})();
+
+/* command palette */
+(function(){
+  const dlg=$('#pal'),q=$('#palq'),ul=$('#palres');if(!dlg||!dlg.showModal)return;
+  let idx=null,res=[],sel=0;
+  const LV={b:'Beginner',i:'Intermediate',a:'Advanced',x:'Architect'};
+  function build(){
+    idx=[];
+    $$('section.band').forEach(s=>{let p=s.previousElementSibling;while(p&&!p.classList.contains('levelhead'))p=p.previousElementSibling;
+      idx.push({k:'s',tag:p?p.dataset.group:'Section',title:s.dataset.title,text:s.textContent.replace(/\s+/g,' ').trim(),el:s});});
+    $$('#qa details').forEach(d=>{const sm=d.querySelector('summary');
+      idx.push({k:'q',tag:LV[d.dataset.lv],title:sm.lastElementChild.textContent,text:d.querySelector('.ans').textContent.replace(/\s+/g,' ').trim(),el:d});});
+    idx.forEach(x=>{x.lt=x.title.toLowerCase();x.lx=x.text.toLowerCase();});
+  }
+  function search(){
+    const toks=q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    if(!toks.length){res=idx.filter(x=>x.k==='s').map(x=>({x,sc:0,toks}));}
+    else res=idx.map(x=>{let sc=0;for(const t of toks){const a=x.lt.includes(t),b=x.lx.includes(t);if(!a&&!b)return null;sc+=(a?10:0)+1;}return {x,sc:sc+(x.k==='s'?2:0),toks};}).filter(Boolean).sort((a,b)=>b.sc-a.sc).slice(0,14);
+    sel=0;draw();
+  }
+  function snip(x,toks){if(!toks.length)return '';const i=x.lx.indexOf(toks[0]);if(i<0)return '';const a=Math.max(0,i-50);return (a?'…':'')+x.text.slice(a,a+130)+'…';}
+  function draw(){
+    if(!res.length){ul.innerHTML='<li class="palempty">Nothing matches. Try a shorter word, such as "lifecycle" or "kms".</li>';return;}
+    ul.innerHTML=res.map((r,i)=>`<li role="option" data-i="${i}" aria-selected="${i===sel}"><span class="ptag">${esc(r.x.tag)}</span><span class="ptitle">${hi(r.x.title,r.toks)}</span>${snip(r.x,r.toks)&&r.x.k==='q'||r.toks.length&&r.x.k==='s'?`<span class="psnip">${hi(snip(r.x,r.toks),r.toks)}</span>`:''}</li>`).join('');
+    const s=ul.children[sel];s&&s.scrollIntoView({block:'nearest'});
+  }
+  function go(r){
+    dlg.close();const x=r.x;
+    if(x.k==='s'){x.el.scrollIntoView({behavior:REDUCED?'auto':'smooth',block:'start'});history.replaceState(null,'','#'+x.el.id);return;}
+    const all=$('.filters [data-lv=all]'),qs=$('#qsearch');
+    if(qs.value){qs.value='';qs.dispatchEvent(new Event('input'));}
+    if(all&&all.getAttribute('aria-pressed')!=='true')all.click();
+    x.el.open=true;x.el.scrollIntoView({behavior:REDUCED?'auto':'smooth',block:'center'});
+    x.el.classList.remove('flash');void x.el.offsetWidth;x.el.classList.add('flash');
+  }
+  function open(){if(!idx)build();q.value='';search();dlg.showModal();q.focus();}
+  q.addEventListener('input',search);
+  q.addEventListener('keydown',e=>{
+    if(e.key==='ArrowDown'){e.preventDefault();sel=Math.min(res.length-1,sel+1);draw();}
+    else if(e.key==='ArrowUp'){e.preventDefault();sel=Math.max(0,sel-1);draw();}
+    else if(e.key==='Enter'&&res[sel]){e.preventDefault();go(res[sel]);}
+  });
+  ul.addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(li)go(res[+li.dataset.i]);});
+  ul.addEventListener('mousemove',e=>{const li=e.target.closest('li[data-i]');if(li&&+li.dataset.i!==sel){sel=+li.dataset.i;$$('li',ul).forEach((n,i)=>n.setAttribute('aria-selected',String(i===sel)));}});
+  dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close();});
+  $('#openpal').onclick=open;
+  document.addEventListener('keydown',e=>{
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();dlg.open?dlg.close():open();return;}
+    if(dlg.open||typing(e.target)||e.ctrlKey||e.metaKey||e.altKey)return;
+    if(e.key==='/'){e.preventDefault();open();return;}
+    if(e.key==='j'||e.key==='k'){
+      const secs=$$('section.band'),tops=secs.map(s=>s.getBoundingClientRect().top);let t=null;
+      if(e.key==='j'){const i=tops.findIndex(v=>v>40);if(i>=0)t=secs[i];}
+      else{for(let i=tops.length-1;i>=0;i--)if(tops[i]<-40){t=secs[i];break;}}
+      if(t)t.scrollIntoView({behavior:REDUCED?'auto':'smooth',block:'start'});
+    }
+  });
+})();
+
+/* ======================= scenario lab ======================= */
+(function(){
+  if(typeof SCEN==='undefined'||!$('#scgrid'))return;
+  const KEY='s3guide.sc.v1',PK='s3guide.tool.v1',LVN={b:'Beginner',i:'Intermediate',a:'Advanced'};
+  let res=lsGet(KEY,{}),pref=lsGet(PK,'cli');if(typeof pref!=='string'||!TOOLS[pref])pref='cli';
+  let cat='All',term='',cur=null;
+  const grid=$('#scgrid'),det=$('#scdetail'),chips=$('#catchips'),tp=$('#toolpick'),score=$('#labscore'),rc=$('#randcard');
+  const nQ=SCEN.reduce((n,s)=>n+s.quiz.length,0);
+  const got=s=>(res[s.id]||[]).filter(x=>x===true).length;
+
+  tp.innerHTML=Object.entries(TOOLS).map(([k,v])=>`<button type="button" data-t="${k}" aria-pressed="${k===pref}">${v}</button>`).join('');
+  chips.innerHTML=['All',...CATS].map(c=>`<button type="button" class="chip" data-c="${c}" aria-pressed="${c==='All'}">${c}</button>`).join('');
+
+  function cards(){
+    const t=term.toLowerCase();
+    const list=SCEN.filter(s=>(cat==='All'||s.cat===cat)&&(!t||(s.title+' '+s.ticket+' '+s.cat).toLowerCase().includes(t)));
+    grid.innerHTML=list.length?list.map(s=>`<button type="button" class="sccard" data-id="${s.id}" data-cat="${s.cat}" aria-current="${!!cur&&cur.id===s.id}"><span class="t">${esc(s.title)}</span><span class="m"><span>${s.cat}</span><span>${LVN[s.lvl]}</span><span class="sc">${got(s)}/${s.quiz.length}</span></span></button>`).join(''):'<p>No scenario matches. Clear the search or pick All.</p>';
+    const g=SCEN.reduce((n,s)=>n+got(s),0);score.textContent=`Quiz: ${g} of ${nQ} answered correctly`;
+  }
+
+  function code(c){return `<div class="codewrap"><button type="button" class="copy">Copy</button><pre class="solo">${esc(c.replace(/§\{/g,()=>'${'))}</pre></div>`;}
+  function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+
+  function qCard(s,qi,cb){
+    const it=s.quiz[qi],d=document.createElement('div');d.className='qc';
+    const was=(res[s.id]||[])[qi];
+    d.innerHTML=`<p class="qq">${esc(it.q)}</p>${was!=null?`<p class="prev">Last time: ${was?'correct':'missed'}</p>`:''}`+shuffle(it.o.map((o,i)=>i)).map(i=>`<button type="button" class="opt" data-i="${i}">${esc(it.o[i])}</button>`).join('')+'<div class="why" hidden></div>';
+    d.addEventListener('click',e=>{
+      const b=e.target.closest('.opt');if(!b||b.disabled)return;
+      const ok=+b.dataset.i===it.a;res[s.id]=res[s.id]||[];res[s.id][qi]=ok;lsSet(KEY,res);
+      $$('.opt',d).forEach(x=>{x.disabled=true;if(+x.dataset.i===it.a)x.classList.add('right');});
+      if(!ok)b.classList.add('wrong');
+      const w=$('.why',d);w.hidden=false;w.innerHTML=`<b>${ok?'Correct.':'Not quite.'}</b> ${esc(it.w)}`;
+      cards();cb&&cb(ok);
+    });
+    return d;
+  }
+
+  function open(id,scroll){
+    const s=SCEN.find(x=>x.id===id);if(!s)return;cur=s;cards();
+    const tools=Object.keys(TOOLS).filter(k=>s.impl[k]);
+    let t=tools.includes(pref)?pref:tools[0];
+    det.innerHTML=`<div class="hd"><span class="lv ${s.lvl}">${LVN[s.lvl]}</span><span class="ptag">${s.cat}</span></div><h4>${esc(s.title)}</h4>
+      <div class="tcols"><div class="tcard"><b>The situation</b>${esc(s.ticket)}</div><div class="tcard"><b>What you are building</b>${esc(s.goal)}</div></div>
+      <div class="flow" id="scflow"></div>
+      ${(s.imgs||[]).length?`<div class="figrow">${s.imgs.map(([f,c])=>`<figure><img src="assets/${f}" alt="${esc(c)}" loading="lazy"><figcaption>${esc(c)}</figcaption></figure>`).join('')}</div>`:''}
+      <h5>Do it</h5>
+      <div class="tabs" role="tablist" id="sctabs">${tools.map(k=>`<button type="button" role="tab" data-t="${k}" aria-selected="${k===t}">${TOOLS[k]}</button>`).join('')}</div>
+      <div id="scimpl"></div>
+      <h5>Check that it worked</h5>${s.verify.includes('\n')||s.verify.startsWith('aws')||s.verify.startsWith('curl')||s.verify.startsWith('#')?code(s.verify):`<p>${esc(s.verify)}</p>`}
+      <h5>Where it goes wrong</h5><ul class="pit">${s.pit.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+      <h5>Test yourself</h5><div id="scquiz"></div>`;
+    renderFlow($('#scflow',det),s.flow);
+    function show(k){
+      const v=s.impl[k];
+      $('#scimpl',det).innerHTML=Array.isArray(v)?`<ol class="steps">${v.map(x=>`<li>${x}</li>`).join('')}</ol>`:code(v);
+      $$('#sctabs button',det).forEach(b=>b.setAttribute('aria-selected',String(b.dataset.t===k)));
+    }
+    show(t);
+    $('#sctabs',det).onclick=e=>{const b=e.target.closest('button[data-t]');if(!b)return;pref=b.dataset.t;lsSet(PK,pref);syncPick();show(pref);};
+    const qh=$('#scquiz',det);s.quiz.forEach((_,i)=>qh.appendChild(qCard(s,i)));
+    if(scroll)history.replaceState(null,'','#sc-'+id);
+    if(scroll)det.scrollIntoView({behavior:REDUCED?'auto':'smooth',block:'start'});
+  }
+  det.addEventListener('click',e=>{const c=e.target.closest('.copy');if(!c)return;const txt=c.nextElementSibling.textContent;
+    (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>{c.textContent='Copied';setTimeout(()=>c.textContent='Copy',1400);},()=>{c.textContent='Press Ctrl+C';});});
+
+  function syncPick(){$$('button',tp).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.t===pref)));}
+  tp.onclick=e=>{const b=e.target.closest('button[data-t]');if(!b)return;pref=b.dataset.t;lsSet(PK,pref);syncPick();if(cur)open(cur.id,false);};
+  chips.onclick=e=>{const b=e.target.closest('.chip');if(!b)return;cat=b.dataset.c;$$('.chip',chips).forEach(x=>x.setAttribute('aria-pressed',String(x===b)));cards();};
+  $('#labsearch').addEventListener('input',e=>{term=e.target.value.trim();cards();});
+  grid.onclick=e=>{const b=e.target.closest('.sccard');if(b)open(b.dataset.id,true);};
+
+  function rand(){
+    const pool=[];SCEN.forEach(s=>s.quiz.forEach((_,i)=>{if((res[s.id]||[])[i]!==true)pool.push([s,i]);}));
+    const all=pool.length?pool:SCEN.flatMap(s=>s.quiz.map((_,i)=>[s,i]));
+    const [s,i]=all[Math.floor(Math.random()*all.length)];
+    rc.hidden=false;rc.innerHTML=`<div class="rh"><span>From: ${esc(s.title)}</span><span><button type="button" class="btn" id="rnext">Another question</button><button type="button" class="btn" id="ropen">Open this scenario</button></span></div>`;
+    rc.appendChild(qCard(s,i));
+    $('#rnext').onclick=rand;$('#ropen').onclick=()=>open(s.id,true);
+  }
+  $('#randq').onclick=rand;
+
+  cards();
+  const h=location.hash.match(/^#sc-(.+)$/);
+  open(h&&SCEN.some(s=>s.id===h[1])?h[1]:SCEN[0].id,!!h);
+})();
+
+/* scroll-spy that is correct at the top of the page and keeps the rail in view */
+(function(){
+  const nav=$('#railnav'),rail=$('#rail'),links=$$('a[data-id]',nav),secs=links.map(a=>document.getElementById(a.dataset.id));
+  let last=null;
+  function spy(){
+    let c=null;for(const s of secs){if(s&&s.getBoundingClientRect().top<=innerHeight*.3)c=s;else break;}
+    links.forEach(a=>a.classList.toggle('on',!!c&&a.dataset.id===c.id));
+    if(c&&c!==last){last=c;const on=$('a.on',nav);if(on&&getComputedStyle(rail).position==='fixed'){const r=on.getBoundingClientRect(),rr=rail.getBoundingClientRect();
+      if(r.top<rr.top+90)rail.scrollTop-=rr.top+90-r.top;else if(r.bottom>rr.bottom-30)rail.scrollTop+=r.bottom-rr.bottom+30;}}
+  }
+  addEventListener('scroll',spy,{passive:true});spy();
+})();
+</script>
+</body>
+</html>
