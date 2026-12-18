@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Understanding a complex architecture dynamically | Autograd, inside out</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+</head><body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><a class="brand" href="index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="3" fill="#48566B"/><circle cx="19" cy="5" r="3" fill="#222832"/><circle cx="19" cy="19" r="3" fill="#DE3412"/><path d="M7.5 10.5 16.5 6M7.5 13.5 16.5 18" stroke="#222832" stroke-width="1.6"/></svg>Autograd, inside out</a>
+<span class="version">PyTorch 2.15</span>
+<nav aria-label="Site"><a href="index.html">Course map</a><a href="11-lab.html">Laboratory</a><a href="code/">Code</a>
+<a href="https://docs.pytorch.org/docs/2.15/notes/autograd.html">Autograd notes</a></nav></header>
+<div class="shell">
+<aside class="sidebar" aria-label="Parts"><h2>Parts</h2><ol><li><a href="01-fundamentals.html">1. Graph fundamentals</a></li><li><a href="02-pytorch-internals.html">2. PyTorch internals</a></li><li><a href="03-dynamic-graphs.html">3. Dynamic graphs</a></li><li><a href="04-lifecycle-memory.html">4. Lifecycle and memory</a></li><li><a href="05-architecture-analysis.html" aria-current="page">5. Analysing an architecture</a></li><li><a href="06-visualization.html">6. Visualising graphs</a></li><li><a href="07-experiments.html">7. Graphs in experiments</a></li><li><a href="08-transformers.html">8. Transformers</a></li><li><a href="09-observability.html">9. Observability</a></li><li><a href="10-production.html">10. Production performance</a></li><li><a href="11-lab.html">11. Laboratory</a></li><li><a href="12-synthesis.html">12. Synthesis</a></li></ol></aside>
+<main id="content"><article class="prose">
+<div class="crumb">Part 5 of 12</div>
+<h1>Understanding a complex architecture dynamically</h1>
+<p class="lede">A method for taking apart a network you designed but do not yet understand. First study each component in isolation, then
+the components in interaction, then the places where they share parameters or inputs. The subject is a hybrid model with an embedding,
+a convolution block, self-attention, cross-attention to a second branch, residuals, LayerNorm, feed-forward layers, an auxiliary head and an
+output head. Every number below comes from one run of <code>p05_architecture_analysis.py</code>.</p>
+
+<h2 id="the-model-under-study">The model under study</h2>
+<pre class="mermaid">flowchart LR
+  T["tokens (B, L)"] --> E["embed + pos<br/>(B, L, D)"] --> C["ConvBlock<br/>LN, depthwise conv, GELU,<br/>pointwise conv, + residual"]
+  C --> AUX["aux_head<br/>(mean over L)"] --> LA(["aux loss × 0.3"])
+  C --> B0["blocks.0<br/>pre-LN self-attn + FFN"] --> B1["blocks.1"] --> X["cross<br/>Q from tokens,<br/>K, V from context"]
+  CTX["ctx (B, M, F)"] --> CE["ctx_encoder<br/>MLP to D"] --> X
+  X --> N["LayerNorm"] --> H["head<br/>(mean over L)"] --> LM(["main loss"])
+</pre>
+<div class="codehead"><span>models.py</span><a href="code/models.py">view file</a></div><pre><code class="language-python">class ConvBlock(nn.Module):
+    &quot;&quot;&quot;(B, L, D) -&gt; depthwise-separable Conv1d over the sequence + residual.&quot;&quot;&quot;
+    def __init__(self, d, k=5):
+        super().__init__()
+        self.norm = nn.LayerNorm(d)
+        self.dw = nn.Conv1d(d, d, k, padding=k // 2, groups=d)
+        self.pw = nn.Conv1d(d, d, 1)
+
+    def forward(self, x):
+        h = self.norm(x).transpose(1, 2)          # (B, D, L) for Conv1d
+        h = self.pw(F.gelu(self.dw(h))).transpose(1, 2)
+        return x + h                               # residual
+
+
+class FeedForward(nn.Module):
+    def __init__(self, d, mult=4):
+        super().__init__()
+        self.net = nn.Sequential(nn.Linear(d, mult * d), nn.GELU(), nn.Linear(mult * d, d))
+
+    def forward(self, x):
+        return self.net(x)
+
+
+class SelfAttentionBlock(nn.Module):
+    &quot;&quot;&quot;Pre-LN Transformer block: x + MHA(LN x), then x + FFN(LN x).&quot;&quot;&quot;
+    def __init__(self, d, heads):
+        super().__init__()
+        self.ln1, self.ln2 = nn.LayerNorm(d), nn.LayerNorm(d)
+        self.attn = nn.MultiheadAttention(d, heads, batch_first=True)
+        self.ffn = FeedForward(d)
+
+    def forward(self, x):
+        h = self.ln1(x)
+        x = x + self.attn(h, h, h, need_weights=False)[0]
+        return x + self.ffn(self.ln2(x))
+
+
+class CrossAttentionBlock(nn.Module):
+    &quot;&quot;&quot;Queries from the token stream, keys/values from the context branch.&quot;&quot;&quot;
+    def __init__(self, d, heads):
+        super().__init__()
+        self.ln_q, self.ln_kv = nn.LayerNorm(d), nn.LayerNorm(d)
+        self.attn = nn.MultiheadAttention(d, heads, batch_first=True)
+
+    def forward(self, x, ctx):
+        return x + self.attn(self.ln_q(x), self.ln_kv(ctx), self.ln_kv(ctx), need_weights=False)[0]
+
+
+class HybridNet(nn.Module):
+    &quot;&quot;&quot;tokens (B,L) ─ embed ─ conv ─ 2x self-attn ─ cross-attn(ctx) ─ norm ─ head   (main loss)
+                                  └──────────────── aux_head                       (aux loss)
+       ctx (B,M,F) ─ ctx_encoder ─────────────────┘
+    &quot;&quot;&quot;
+    def __init__(self, vocab=1000, d=64, heads=4, n_classes=10, ctx_feat=16):
+        super().__init__()
+        self.embed = nn.Embedding(vocab, d)
+        self.pos = nn.Parameter(torch.zeros(1, 512, d))
+        self.conv = ConvBlock(d)
+        self.blocks = nn.Sequential(SelfAttentionBlock(d, heads), SelfAttentionBlock(d, heads))
+        self.ctx_encoder = nn.Sequential(nn.Linear(ctx_feat, d), nn.GELU(), nn.Linear(d, d))
+        self.cross = CrossAttentionBlock(d, heads)
+        self.norm = nn.LayerNorm(d)
+        self.head = nn.Linear(d, n_classes)
+        self.aux_head = nn.Linear(d, n_classes)
+
+    def forward(self, tokens, ctx):
+        x = self.embed(tokens) + self.pos[:, : tokens.shape[1]]
+        x = self.conv(x)
+        aux_logits = self.aux_head(x.mean(1))          # deep supervision branch
+        x = self.blocks(x)
+        x = self.cross(x, self.ctx_encoder(ctx))
+        return self.head(self.norm(x).mean(1)), aux_logits
+
+
+def hybrid_batch(B=8, L=32, M=6, vocab=1000, ctx_feat=16, n_classes=10, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    return (torch.randint(0, vocab, (B, L), generator=g), torch.randn(B, M, ctx_feat, generator=g),
+            torch.randint(0, n_classes, (B,), generator=g))</code></pre>
+
+<h2 id="the-method">The method</h2>
+<pre class="mermaid">flowchart TB
+  S1["1. Census<br/>named_modules, parameter counts,<br/>one forward with shape hooks"] --> S2["2. Component isolation<br/>per module: shapes, grad_fn, saved bytes,<br/>latency, activation stats, gradient gain"]
+  S2 --> S3["3. Dependency structure<br/>which inputs reach which outputs<br/>(Jacobian sparsity probes)"]
+  S3 --> S4["4. Gradient flow<br/>norms per depth, with and without<br/>residual / normalisation"]
+  S4 --> S5["5. Shared dependencies<br/>per-loss gradients on shared params,<br/>cosine conflict"]
+  S5 --> S6["6. Attribution<br/>ablation over seeds, held-out data"]
+  S6 -.revise design.-> S1
+</pre>
+
+<h2 id="a-component-level-analysis">A. Component-level analysis</h2>
+<p>For each property you want to know about a module, there is one reliable way to observe it:</p>
+<table>
+<thead><tr><th>Property</th><th>How to observe it</th><th>Tool</th></tr></thead>
+<tbody>
+<tr><td>Input / output tensors and shapes</td><td>Forward pre-hook and forward hook</td><td><code>register_forward_pre_hook</code>, <code>register_forward_hook</code></td></tr>
+<tr><td>Shape transformations inside</td><td>Symbolic trace, or the shapes column of a profile</td><td><code>torch.fx</code>, <code>profiler(record_shapes=True)</code></td></tr>
+<tr><td>Parameters</td><td>Own vs recursive counts; <code>requires_grad</code> per parameter</td><td><code>parameters(recurse=False)</code></td></tr>
+<tr><td><code>requires_grad</code>, <code>grad_fn</code> of the output</td><td>Forward hook on the output</td><td>Inspector columns</td></tr>
+<tr><td>Forward ops and backward ops</td><td>Walk <code>grad_fn</code> from the module output down to its inputs' Nodes</td><td><code>graph_utils.print_tree</code></td></tr>
+<tr><td>Gradient magnitude</td><td>\(\lVert\bar y\rVert\) arriving, \(\lVert\bar x\rVert\) leaving, \(\lVert\nabla_\theta\rVert\) for its parameters</td><td>Full backward hooks; <code>p.grad</code> after backward</td></tr>
+<tr><td>Memory</td><td>Bytes saved for backward while the module is the innermost one running</td><td><code>saved_tensors_hooks</code> + a module stack</td></tr>
+<tr><td>Execution time</td><td>Pre-hook to hook (forward), backward pre-hook to hook (backward)</td><td><code>time.perf_counter</code> (+ <code>cuda.synchronize</code>), or the profiler</td></tr>
+<tr><td>Numerical stability</td><td>Non-finite counts, activation range, gain \(\lVert\bar x\rVert/\lVert\bar y\rVert\)</td><td>Hook statistics, <code>detect_anomaly</code></td></tr>
+</tbody></table>
+<p>All of this is collected by <code>GraphInspector</code>, which Part 9 builds and explains line by line. Here it is used as a tool:</p>
+<div class="codehead"><span>p05_architecture_analysis.py</span><a href="code/p05_architecture_analysis.py">view file</a></div><pre><code class="language-python">names = [&quot;embed&quot;, &quot;conv&quot;, &quot;blocks.0&quot;, &quot;blocks.0.attn&quot;, &quot;blocks.0.ffn&quot;, &quot;blocks.1&quot;, &quot;ctx_encoder&quot;, &quot;cross&quot;,
+         &quot;norm&quot;, &quot;head&quot;, &quot;aux_head&quot;]
+with GraphInspector(model, names=names) as gi:
+    with gi.capture():
+        logits, aux = model(tokens, ctx)
+        loss = F.cross_entropy(logits, y) + 0.3 * F.cross_entropy(aux, y)
+        loss.backward()
+    gi.end_step(loss=loss.item())
+print(gi.table(cols=(&quot;type&quot;, &quot;in_shape&quot;, &quot;out_shape&quot;, &quot;n_params&quot;, &quot;fwd_ms&quot;, &quot;bwd_ms&quot;, &quot;saved_bytes&quot;)))
+print()
+print(gi.table(cols=(&quot;grad_fn&quot;, &quot;grad_out_norm&quot;, &quot;grad_in_norm&quot;, &quot;grad_norm&quot;, &quot;grad_to_param&quot;)))</code></pre>
+<details class="output" open><summary>Captured output of p05_architecture_analysis.py, PyTorch 2.15.0 (CPU)</summary><pre>== A. Component-level: one instrumented step ==
+module         | type | in_shape | out_shape | n_params | fwd_ms | bwd_ms | saved_bytes
+---------------------------------------------------------------------------------------
+embed          | Embedding | [8, 32] | [8, 32, 64] | 62K | 0.263 | 0.0756 | 2048
+conv           | ConvBlock | [8, 32, 64] | [8, 32, 64] | 4672 | 4.45 | 7.02 | 258K
+blocks.0       | SelfAttentionBlock | [8, 32, 64] | [8, 32, 64] | 49K | 4.27 | 2.84 | 132K
+blocks.0.attn  | MultiheadAttention | [[8, 32, 64], [8, 32, 64], [8, 32, 64]] | [[8, 32, 64]] | 16K | 1.66 | 1.04 | 516K
+blocks.0.ffn   | FeedForward | [8, 32, 64] | [8, 32, 64] | 32K | 0.854 | 0.717 | 576K
+blocks.1       | SelfAttentionBlock | [8, 32, 64] | [8, 32, 64] | 49K | 1.52 | 2.92 | 1096K
+ctx_encoder    | Sequential | [8, 6, 16] | [8, 6, 64] | 5248 | 0.52 | 0.0537 | 27K
+cross          | CrossAttentionBlock | [[8, 32, 64], [8, 6, 64]] | [8, 32, 64] | 16K | 1.16 | 2.27 | 399K
+norm           | LayerNorm | [8, 32, 64] | [8, 32, 64] | 128 | 0.104 | 0.353 | 66K
+head           | Linear | [8, 64] | [8, 10] | 650 | 0.091 | 0.583 | 2048
+aux_head       | Linear | [8, 64] | [8, 10] | 650 | 0.333 | 0.14 | 2048
+
+module         | grad_fn | grad_out_norm | grad_in_norm | grad_norm | grad_to_param
+-----------------------------------------------------------------------------------
+embed          | EmbeddingBackward0 | 0.0417 | None | 0.0427 | 0.000169
+conv           | AddBackward0 | 0.0407 | 0.0417 | 0.471 | 0.0449
+blocks.0       | AddBackward0 | 0.0342 | 0.0395 | 0.718 | 0.0382
+blocks.0.attn  | TransposeBackward0 | 0.0353 | 0.0146 | 0.426 | 0.0392
+blocks.0.ffn   | UnsafeViewBackward0 | 0.0342 | 0.00677 | 0.569 | 0.0547
+blocks.1       | AddBackward0 | 0.031 | 0.0342 | 0.674 | 0.0358
+ctx_encoder    | UnsafeViewBackward0 | 0.146 | None | 0.747 | 0.112
+cross          | AddBackward0 | 0.0309 | 0.149 | 0.903 | 0.0577
+norm           | NativeLayerNormBackward0 | 0.0339 | 0.0309 | 0.241 | 0.0301
+head           | AddmmBackward0 | 0.337 | 0.192 | 1.15 | 0.629
+aux_head       | AddmmBackward0 | 0.0998 | 0.0566 | 0.22 | 0.119</pre></details>
+<h3 id="how-to-read-the-two-tables">How to read the two tables</h3>
+<ul>
+<li><strong>Shapes.</strong> Every component except the heads preserves \((B, L, D) = (8, 32, 64)\). Cross-attention takes two inputs of different length (\(L = 32\) queries, \(M = 6\) context tokens) and returns the query shape.</li>
+<li><strong>Saved bytes</strong> are attributed to the <em>innermost</em> tracked module. <code>blocks.0</code> shows only 132 KiB because its <code>attn</code> and <code>ffn</code> children were tracked separately (516 + 576 KiB); <code>blocks.1</code>, tracked as a whole, shows their sum: 1096 KiB. The FFN saves more than attention here, because its hidden layer is \(4D\) wide while \(L\) is only 32. At \(L = 1024\) that reverses (Part 8).</li>
+<li><strong>Latency</strong> on the first step includes one-off allocation and dispatch warm-up. Compare components only after warm-up and over medians (Part 7 does this).</li>
+<li><strong><code>grad_fn</code> of the output</strong> tells you the last op of the module: <code>AddBackward0</code> for every residual block, <code>NativeLayerNormBackward0</code>, <code>EmbeddingBackward0</code>. <code>TransposeBackward0</code> on the MHA output is the batch-first layout transpose inside <code>nn.MultiheadAttention</code>.</li>
+<li><strong>Gradient gain</strong> \(\lVert\bar x\rVert / \lVert\bar y\rVert\) (<code>grad_in_norm</code> over <code>grad_out_norm</code>) isolates what a component does to the backward signal. Attention alone: 0.0146 / 0.0353 = 0.41. FFN alone: 0.20. The whole residual block: 0.0395 / 0.0342 = 1.15. The sublayers attenuate the gradient, and the residual edge restores it. This is the component-level view of B2 below.</li>
+<li><strong><code>grad_to_param</code></strong> \(\lVert\nabla\theta\rVert/\lVert\theta\rVert\) predicts relative update size. The embedding's \(1.6\times10^{-4}\) is more than 200 times smaller than the blocks', because each step touches only the rows of tokens present in the batch. The head's 0.63 is large because it sits next to the loss. Under Adam these differences are normalised away; under SGD they decide which layers learn.</li>
+</ul>
+<details class="output" open><summary>Captured output of p05_architecture_analysis.py, PyTorch 2.15.0 (CPU)</summary><pre>activation stats (mean / std / frac_zero):
+  embed      mean=-0.000 std=0.997 min=-3.82 max=+3.74
+  conv       mean=-0.014 std=1.021 min=-3.90 max=+3.86
+  blocks.0   mean=+0.004 std=1.049 min=-3.76 max=+4.00
+  blocks.1   mean=+0.011 std=1.074 min=-3.88 max=+4.45
+  cross      mean=+0.023 std=1.104 min=-4.08 max=+4.69
+  norm       mean=+0.000 std=1.000 min=-4.23 max=+3.89
+
+autograd node census of the full step: {&#x27;AccumulateGrad&#x27;: 48, &#x27;ViewBackward0&#x27;: 31, &#x27;TransposeBackward0&#x27;: 21, &#x27;UnsafeViewBackward0&#x27;: 16, &#x27;TBackward0&#x27;: 15, &#x27;AddBackward0&#x27;: 12, &#x27;AddmmBackward0&#x27;: 10, &#x27;NativeLayerNormBackward0&#x27;: 9, &#x27;CloneBackward0&#x27;: 7, &#x27;SelectBackward0&#x27;: 6, &#x27;MmBackward0&#x27;: 5, &#x27;GeluBackward0&#x27;: 4, &#x27;PermuteBackward0&#x27;: 3, &#x27;ScaledDotProductFlashAttentionForCpuBackward0&#x27;: 3, &#x27;ConvolutionBackward0&#x27;: 2, &#x27;SplitBackward0&#x27;: 2, &#x27;SqueezeBackward1&#x27;: 2, &#x27;UnsqueezeBackward0&#x27;: 2, &#x27;SumBackward0&#x27;: 1, &#x27;MeanBackward1&#x27;: 1, &#x27;EmbeddingBackward0&#x27;: 1, &#x27;SliceBackward0&#x27;: 1}</pre></details>
+<p>Activation statistics stay close to zero mean and unit standard deviation through the stack, with standard deviation growing slowly
+(0.997 → 1.104) as residual branches add variance. That growth is expected for pre-LN residual stacks and is why a final LayerNorm exists.
+The node census shows what one forward records: 48 <code>AccumulateGrad</code> (one per parameter tensor) and three
+<code>ScaledDotProductFlashAttentionForCpuBackward0</code>. On CPU in 2.15, <code>nn.MultiheadAttention</code> dispatches to a fused
+attention kernel even though no FlashAttention option was requested.</p>
+<div class="note"><p><span class="tag">Isolating a component outside the model.</span> Capture the real input of a module once (a forward hook that
+stores <code>inp[0].detach().clone()</code>), then study the module alone: run it on that input, backpropagate a random cotangent
+\(\bar y \sim \mathcal N(0, I)\), and compare \(\lVert\bar x\rVert/\lVert\bar y\rVert\) across components, which estimates the average
+backward gain. For small widths, <code>torch.func.jacrev(module)(x)</code> gives the full Jacobian, and its singular values give the exact
+gain spectrum. This separates "the component is badly conditioned" from "the component receives bad inputs".</p></div>
+
+<h2 id="b-component-interaction-analysis">B. Component interaction analysis</h2>
+<h3 id="b1-how-attention-changes-gradient-dependencies">B1. How attention changes gradient dependencies</h3>
+<p>Which input positions can influence output position 0? Backpropagate from <code>out[0, 0]</code> only and look at which rows of
+\(\partial/\partial\,\text{embeddings}\) are non-zero. This is a Jacobian-sparsity probe, and it reads the dependency structure straight off the
+graph.</p>
+<div class="codehead"><span>p05_architecture_analysis.py</span><a href="code/p05_architecture_analysis.py">view file</a></div><pre><code class="language-python">print(&quot;\n== B1. Dependency structure: which input positions influence output position 0? ==&quot;)
+emb = model.embed(tokens[:1]).detach().requires_grad_(True)       # (1, L, D) treat as input
+x = emb + model.pos[:, :32]
+conv_out = model.conv(x)
+(g_conv,) = torch.autograd.grad(conv_out[0, 0].sum(), emb, retain_graph=True)  # conv subgraph is reused below
+attn_out = model.blocks[0](conv_out)
+(g_attn,) = torch.autograd.grad(attn_out[0, 0].sum(), emb)
+nz = lambda g: (g.abs().sum(-1)[0] &gt; 0).nonzero().flatten().tolist()
+print(&quot;after conv (k=5)  -&gt; output[0] depends on positions&quot;, nz(g_conv))
+print(&quot;after attention   -&gt; output[0] depends on&quot;, len(nz(g_attn)), &quot;of 32 positions (dense, all-to-all)&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p05_architecture_analysis.py, PyTorch 2.15.0 (CPU)</summary><pre>== B1. Dependency structure: which input positions influence output position 0? ==
+after conv (k=5)  -&gt; output[0] depends on positions [0, 1, 2]
+after attention   -&gt; output[0] depends on 32 of 32 positions (dense, all-to-all)</pre></details>
+<p>A kernel-5 convolution has a local receptive field. Position 0 sees positions 0 to 2 (padding takes the other two slots), so its Jacobian is
+banded. One attention layer makes the dependency dense: every output position depends on every input position, through \(P = \mathrm{softmax}(QK^\top)\),
+whose own gradient depends on all positions (Part 8). Two consequences: gradients for a token now include contributions from the loss at every
+other position, and a NaN or outlier at one position contaminates all positions after the first attention layer. That is why the fault
+injected in Part 9 spreads to everything downstream.</p>
+<p>Note the <code>retain_graph=True</code> on the first <code>autograd.grad</code>. The second probe backpropagates through the conv subgraph
+again. Without it, this script raised "Trying to backward through the graph a second time": exactly the Part 4 rule, met in practice.</p>
+
+<h3 id="b2-how-residual-connections-affect-gradient-propagation">B2. How residual connections affect gradient propagation</h3>
+<p>For \(h_{l+1} = h_l + f_l(h_l)\), the Jacobian is \(I + J_{f_l}\), and the gradient at depth \(l\) is</p>
+$$\bar h_l = \Big(\prod_{k=l}^{N-1} \big(I + J_{f_k}\big)^{\!\top}\Big)\,\bar h_N,$$
+<p>which, when expanded, contains the identity term \(\bar h_N\) itself. A path from the loss to every layer always has gain 1. Without the skip,
+the product is \(\prod J_{f_k}^\top\), and with \(\tanh\) layers at default initialisation each factor shrinks the norm.</p>
+<div class="codehead"><span>p05_architecture_analysis.py</span><a href="code/p05_architecture_analysis.py">view file</a></div><pre><code class="language-python">print(&quot;\n== B2. Residual connections and gradient propagation through depth ==&quot;)
+def deep(mode, depth=24, d=64):
+    &quot;&quot;&quot;mode: &#x27;plain&#x27; = Linear+Tanh, &#x27;ln&#x27; = LayerNorm+Linear+Tanh, &#x27;res&#x27; = h + Linear(Tanh)&quot;&quot;&quot;
+    mk = lambda: nn.Sequential(*([nn.LayerNorm(d)] if mode == &quot;ln&quot; else []), nn.Linear(d, d), nn.Tanh())
+    layers = nn.ModuleList(mk() for _ in range(depth))
+    h = torch.randn(16, d)
+    for l in layers:
+        h = h + l(h) if mode == &quot;res&quot; else l(h)
+    h.pow(2).mean().backward()
+    return [next(m for m in l if isinstance(m, nn.Linear)).weight.grad.norm().item() for l in layers]
+rows = {}
+for mode in (&quot;plain&quot;, &quot;ln&quot;, &quot;res&quot;):
+    torch.manual_seed(1); rows[mode] = deep(mode)
+print(&quot;layer        0        6       12       18       23   first/last&quot;)
+for mode, g in rows.items():
+    print(f&quot;{mode:6s}&quot;, &quot;  &quot;.join(f&quot;{g[i]:.1e}&quot; for i in (0, 6, 12, 18, 23)), f&quot;  {g[0] / g[-1]:.1e}&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p05_architecture_analysis.py, PyTorch 2.15.0 (CPU)</summary><pre>== B2. Residual connections and gradient propagation through depth ==
+layer        0        6       12       18       23   first/last
+plain  7.8e-08  1.2e-06  3.9e-05  9.5e-04  1.3e-02   5.9e-06
+ln     2.5e-01  2.6e-01  2.5e-01  2.3e-01  2.3e-01   1.1e+00
+res    7.7e+00  6.9e+00  5.5e+00  4.8e+00  3.8e+00   2.0e+00</pre></details>
+<ul>
+<li><strong>Plain</strong>: the first layer's weight gradient is \(5.9\times10^{-6}\) of the last layer's, a textbook vanishing gradient over 24 layers.</li>
+<li><strong>LayerNorm before each layer</strong> alone already fixes this (ratio 1.1). LN re-normalises the forward signal so each tanh operates in its linear region, and its Jacobian rescales the backward signal by the inverse standard deviation.</li>
+<li><strong>Residual</strong>: ratio 2.0, and gradients are larger <em>everywhere</em>, growing toward the input. Each residual adds variance, so early layers see contributions from all later identity paths. In real Transformers this is why pre-LN stacks need a final norm and sometimes residual scaling (\(h + \alpha f(h)\), DeepNet).</li>
+</ul>
+
+<h3 id="b3-how-multiple-losses-interact">B3. How multiple losses interact</h3>
+<p>The main loss and the auxiliary loss both reach the embedding and conv parameters. Their gradients are computed separately (two
+<code>autograd.grad</code> calls on one retained graph) and then compared:</p>
+<div class="codehead"><span>p05_architecture_analysis.py</span><a href="code/p05_architecture_analysis.py">view file</a></div><pre><code class="language-python">print(&quot;\n== B3. Multiple losses on shared parameters: per-loss gradients and conflict ==&quot;)
+model.zero_grad()
+logits, aux = model(tokens, ctx)
+l_main, l_aux = F.cross_entropy(logits, y), F.cross_entropy(aux, y)
+shared = [p for n, p in model.named_parameters() if n.startswith((&quot;embed&quot;, &quot;conv&quot;))]
+g_main = torch.autograd.grad(l_main, shared, retain_graph=True)
+g_aux = torch.autograd.grad(l_aux, shared, retain_graph=True)
+flat = lambda gs: torch.cat([g.flatten() for g in gs])
+gm, ga = flat(g_main), flat(g_aux)
+print(f&quot;|g_main|={gm.norm():.4f}  |g_aux|={ga.norm():.4f}  cosine={F.cosine_similarity(gm, ga, 0):+.3f}&quot;)
+(l_main + 0.3 * l_aux).backward()
+total = flat([p.grad for p in shared])
+print(&quot;backward(total) == g_main + 0.3*g_aux :&quot;, torch.allclose(total, gm + 0.3 * ga, atol=1e-6),
+      &quot; &lt;- AccumulateGrad sums contributions from both paths&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p05_architecture_analysis.py, PyTorch 2.15.0 (CPU)</summary><pre>== B3. Multiple losses on shared parameters: per-loss gradients and conflict ==
+|g_main|=0.4782  |g_aux|=0.3992  cosine=-0.167
+backward(total) == g_main + 0.3*g_aux : True  &lt;- AccumulateGrad sums contributions from both paths</pre></details>
+
+<h2 id="c-intersections-and-shared-dependencies">C. Intersections and shared dependencies</h2>
+<p>Two modules can intersect in the graph in two ways:</p>
+<table>
+<thead><tr><th></th><th>Shared computation (shared input)</th><th>Shared parameters</th></tr></thead>
+<tbody>
+<tr><td>Example</td><td>conv output feeds both <code>aux_head</code> and <code>blocks</code></td><td>Tied embedding / output weights; a weight used at every RNN step; Siamese encoders</td></tr>
+<tr><td>In the graph</td><td>One Node (the conv's <code>AddBackward0</code>) with two incoming edges</td><td>One <code>AccumulateGrad</code> with several incoming edges</td></tr>
+<tr><td>Gradient</td><td>Summed in that Node's InputBuffer before it runs</td><td>Summed into <code>.grad</code></td></tr>
+<tr><td>Saved tensors</td><td>Shared: the upstream activation is saved once</td><td>Each use saves its own inputs</td></tr>
+</tbody></table>
+<pre class="mermaid">flowchart BT
+  subgraph backward
+    LM(["main loss"]) --> HB["head ... blocks backward"]
+    LA(["aux loss × 0.3"]) --> AB["aux_head backward"]
+    HB --> CONV["conv AddBackward0<br/>InputBuffer: g_main + 0.3 g_aux"]
+    AB --> CONV
+    CONV --> ACC["AccumulateGrad<br/>conv.*, embed.weight"]
+  end
+</pre>
+<p><strong>Potential gradient conflicts.</strong> For shared parameters \(\theta_s\), the update direction is
+\(g = g_{\text{main}} + \lambda g_{\text{aux}}\). When \(\cos(g_{\text{main}}, g_{\text{aux}}) &lt; 0\), part of each gradient cancels the other.
+The measured cosine of −0.167 (with \(\lambda = 0.3\)) means the auxiliary loss currently pulls the shared trunk partly <em>against</em> the main
+objective. A single measurement at initialisation proves nothing, but tracked over training, the cosine and the norm ratio
+\(\lVert\lambda g_{\text{aux}}\rVert / \lVert g_{\text{main}}\rVert\) are the two numbers that tell you whether an auxiliary loss is helping
+(positive cosine: shared useful signal), fighting (persistently negative), or irrelevant (tiny ratio). The responses are:</p>
+<ul>
+<li>tune \(\lambda\), or schedule it down as training progresses (deep supervision usually helps most early);</li>
+<li>GradNorm (Chen et al., 2018) to balance the norms;</li>
+<li>PCGrad (Yu et al., 2020): when the cosine is negative, project each task gradient onto the normal plane of the other;</li>
+<li>give the auxiliary head its own adapter layer so the conflict lands on private rather than shared parameters.</li>
+</ul>
+<p>The last line of the output is the accumulation rule verified numerically: one backward on the weighted sum produces exactly
+\(g_{\text{main}} + 0.3\,g_{\text{aux}}\). The engine summed the two paths at the conv Node. Lab exercise 7 repeats this on a minimal model.</p>
+<nav class="pager" aria-label="Pager"><a href="04-lifecycle-memory.html"><small>Previous</small>4. Lifecycle and memory</a><a href="06-visualization.html"><small>Next</small>6. Visualising graphs</a></nav>
+<footer class="site">Built from verified scripts in <a href="code/">code/</a> (PyTorch 2.15.0 (CPU)). Visual style follows the PyTorch
+documentation theme for familiarity; this is a personal study guide, not an official PyTorch page.</footer>
+</article></main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#the-model-under-study">The model under study</a></li><li><a href="#the-method">The method</a></li><li><a href="#a-component-level-analysis">A. Component-level analysis</a></li><li><a href="#b-component-interaction-analysis">B. Component interaction analysis</a></li><li><a href="#c-intersections-and-shared-dependencies">C. Intersections and shared dependencies</a></li></ul></nav>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/languages/python.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],ignoredTags:['pre','code','script']})"></script>
+<script>hljs.highlightAll();</script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({startOnLoad: true, securityLevel: "strict", theme: "base",
+  themeVariables: {fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif", fontSize: "14px",
+  primaryColor: "#FFF5F2", primaryBorderColor: "#DE3412", primaryTextColor: "#222832", lineColor: "#222832",
+  secondaryColor: "#EEF2F7", tertiaryColor: "#FFFFFF"}});
+</script>
+<script>
+const links=[...document.querySelectorAll('.toc a')];const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.classList.toggle('active',l.getAttribute('href')==='#'+e.target.id));}});},{rootMargin:'-80px 0px -70% 0px'});
+document.querySelectorAll('h2[id]').forEach(h=>io.observe(h));
+</script>
+</body></html>

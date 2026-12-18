@@ -31,3 +31,6 @@ graphify-out/*
 # Local secrets (never committed)
 .env
 .env.*
+
+# Local copies of licensed/clinical datasets for learning notebooks (never commit)
+Cloud/**/datasets/

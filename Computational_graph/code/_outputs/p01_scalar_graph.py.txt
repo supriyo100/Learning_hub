@@ -1,0 +1,24 @@
+x =   2.0   is_leaf=True   grad_fn=None
+a =   4.0   is_leaf=False  grad_fn=PowBackward0
+b =  12.0   is_leaf=False  grad_fn=MulBackward0
+c =   4.0   is_leaf=False  grad_fn=MulBackward0
+d =  16.0   is_leaf=False  grad_fn=AddBackward0
+y =  21.0   is_leaf=False  grad_fn=AddBackward0
+
+---- 2. The backward graph hanging off y.grad_fn ----
+AddBackward0
+  ↳ AddBackward0
+    ↳ MulBackward0   saved: other=()
+      ↳ PowBackward0   saved: self=()
+        ↳ AccumulateGrad  -> leaf ()
+    ↳ MulBackward0   saved: other=()
+      ↳ AccumulateGrad  -> leaf ()   (shared, see above)
+
+autograd dy/dx at x=2 : 14.0   (analytic 6x+2 = 14)
+manual reverse sweep : 12.0 + 2.0 = 14.0   <- two paths reach x, AccumulateGrad sums them
+central difference h=  1e-01  float32 ->      13.999977   float64 -> 14.0000000000
+central difference h=  1e-04  float32 ->      13.990402   float64 -> 14.0000000000
+central difference h=  1e-08  float32 ->       0.000000   float64 -> 13.9999997373
+central difference h=  1e-12  float32 ->       0.000000   float64 -> 14.0012446082
+
+dy/dx = 14.0 (grad_fn=AddBackward0),  d2y/dx2 = 6.0  (analytic 6)

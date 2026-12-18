@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graph lifecycle and memory management | Autograd, inside out</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+</head><body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><a class="brand" href="index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="3" fill="#48566B"/><circle cx="19" cy="5" r="3" fill="#222832"/><circle cx="19" cy="19" r="3" fill="#DE3412"/><path d="M7.5 10.5 16.5 6M7.5 13.5 16.5 18" stroke="#222832" stroke-width="1.6"/></svg>Autograd, inside out</a>
+<span class="version">PyTorch 2.15</span>
+<nav aria-label="Site"><a href="index.html">Course map</a><a href="11-lab.html">Laboratory</a><a href="code/">Code</a>
+<a href="https://docs.pytorch.org/docs/2.15/notes/autograd.html">Autograd notes</a></nav></header>
+<div class="shell">
+<aside class="sidebar" aria-label="Parts"><h2>Parts</h2><ol><li><a href="01-fundamentals.html">1. Graph fundamentals</a></li><li><a href="02-pytorch-internals.html">2. PyTorch internals</a></li><li><a href="03-dynamic-graphs.html">3. Dynamic graphs</a></li><li><a href="04-lifecycle-memory.html" aria-current="page">4. Lifecycle and memory</a></li><li><a href="05-architecture-analysis.html">5. Analysing an architecture</a></li><li><a href="06-visualization.html">6. Visualising graphs</a></li><li><a href="07-experiments.html">7. Graphs in experiments</a></li><li><a href="08-transformers.html">8. Transformers</a></li><li><a href="09-observability.html">9. Observability</a></li><li><a href="10-production.html">10. Production performance</a></li><li><a href="11-lab.html">11. Laboratory</a></li><li><a href="12-synthesis.html">12. Synthesis</a></li></ol></aside>
+<main id="content"><article class="prose">
+<div class="crumb">Part 4 of 12</div>
+<h1>Graph lifecycle and memory management</h1>
+<p class="lede">During training, most memory beyond the weights and optimizer state is held by the autograd graph: the tensors its Nodes
+saved for backward. This part follows one iteration through eight phases, measures each with <code>SavedTensorMeter</code>, and then
+covers every switch that changes the lifecycle (<code>retain_graph</code>, <code>create_graph</code>, <code>detach</code>,
+<code>no_grad</code>, <code>inference_mode</code>) and the three ways graphs leak.</p>
+
+<h2 id="how-the-measurement-works">How the measurement works</h2>
+<p><code>torch.autograd.graph.saved_tensors_hooks(pack, unpack)</code> is a public API. Every tensor an op saves for backward passes through
+<code>pack</code>, and whatever <code>pack</code> returns is stored in the Node instead. The meter's <code>pack</code> records the bytes and
+returns a small box holding a <em>detached</em> alias. A <code>weakref.finalize</code> on the box fires when autograd drops the saved slot,
+either because backward released it or because the graph was garbage-collected. "Live bytes" is therefore the activation memory the graph
+holds right now, measured on CPU and GPU alike, with parameter storages excluded and shared storages counted once.</p>
+<div class="codehead"><span>graph_utils.py</span><a href="code/graph_utils.py">view file</a></div><pre><code class="language-python">class _Packed:
+    &quot;&quot;&quot;Wrapper returned by pack_hook. When autograd frees the saved slot (after backward,
+    or when the graph is garbage collected) this object dies and the finalizer fires.&quot;&quot;&quot;
+    __slots__ = (&quot;t&quot;, &quot;__weakref__&quot;)
+
+    def __init__(self, t):
+        self.t = t
+
+
+@dataclass
+class SavedTensorMeter:
+    &quot;&quot;&quot;Measure activation memory held by the autograd graph, on CPU or GPU.
+
+    total_bytes   : sum of nbytes over every saved slot (counts aliases twice)
+    unique_bytes  : bytes of distinct storages, excluding parameter storages
+    live_bytes    : unique non-parameter bytes still referenced by a live graph right now
+
+    Not for double backward (create_graph=True): unpack returns a detached alias.
+    &quot;&quot;&quot;
+    exclude_params: tuple = ()
+    total_bytes: int = 0
+    n_saved: int = 0
+    _storages: dict = field(default_factory=dict)   # data_ptr -&gt; nbytes
+    _live: dict = field(default_factory=dict)       # data_ptr -&gt; refcount
+    _param_ptrs: set = field(default_factory=set)
+
+    def __post_init__(self):
+        for m in self.exclude_params:
+            for p in m.parameters():
+                self._param_ptrs.add(p.untyped_storage().data_ptr())
+
+    @property
+    def unique_bytes(self):
+        return sum(self._storages.values())
+
+    @property
+    def live_bytes(self):
+        return sum(self._storages[p] for p, c in self._live.items() if c &gt; 0)
+
+    def _pack(self, t: torch.Tensor):
+        st = t.untyped_storage()
+        ptr = st.data_ptr()
+        self.total_bytes += t.numel() * t.element_size()
+        self.n_saved += 1
+        # store a DETACHED alias: same storage, but no grad_fn. Holding `t` itself would create
+        # the cycle output -&gt; grad_fn -&gt; SavedVariable -&gt; box -&gt; output and leak the graph.
+        box = _Packed(t.detach())
+        if ptr not in self._param_ptrs:
+            self._storages[ptr] = st.nbytes()
+            self._live[ptr] = self._live.get(ptr, 0) + 1
+            weakref.finalize(box, self._release, ptr)
+        return box
+
+    def _release(self, ptr):
+        self._live[ptr] -= 1
+
+    @staticmethod
+    def _unpack(box: _Packed):
+        return box.t
+
+    @contextmanager
+    def track(self):
+        with torch.autograd.graph.saved_tensors_hooks(self._pack, self._unpack):
+            yield self</code></pre>
+
+<h2 id="the-eight-phases-of-one-iteration">The eight phases of one iteration</h2>
+<figure><img src="assets/fig-lifecycle.svg" alt="Measured with p04_lifecycle.py on an 8-block MLP (Linear 512 → 512, GELU), batch 256, float32." loading="lazy"><figcaption>Measured with p04_lifecycle.py on an 8-block MLP (Linear 512 → 512, GELU), batch 256, float32.</figcaption></figure>
+<table>
+<thead><tr><th>Phase</th><th>What happens in the graph</th><th>Memory effect</th></tr></thead>
+<tbody>
+<tr><td>1. Creation</td><td>The first op on a tensor that requires grad creates a Node; the output's <code>grad_fn</code> points to it.</td><td>A few hundred bytes per Node.</td></tr>
+<tr><td>2. Expansion</td><td>Each further op adds a Node, linking <code>next_edges</code> to its inputs' Nodes.</td><td>Proportional to op count (Part 3: \(O(T)\) for loops).</td></tr>
+<tr><td>3. Saved activations</td><td>Each Node saves what its derivative needs. Here each block saves the Linear input (for \(\bar W = X^\top\bar Y\)) and the GELU input.</td><td>The dominant term: 1 MiB per block here, \(O(\text{batch} \times \text{width} \times \text{depth})\).</td></tr>
+<tr><td>4. Loss</td><td>The scalar root; the graph is complete and owned by <code>loss</code>.</td><td>Peak activation memory: 8.5 MiB.</td></tr>
+<tr><td>5. Backward</td><td>The engine runs Nodes in dependency order (Part 2).</td><td>Temporary gradient buffers, one per edge in flight.</td></tr>
+<tr><td>6. Accumulation</td><td><code>AccumulateGrad</code> writes <code>.grad</code>.</td><td>First iteration allocates <code>.grad</code> (= parameter size); these buffers persist.</td></tr>
+<tr><td>7. Saved-tensor release</td><td>Each Node calls <code>release_variables()</code> right after it runs, unless <code>retain_graph=True</code>.</td><td>Falls to 0 progressively <em>during</em> backward.</td></tr>
+<tr><td>8. Reclamation</td><td>When the last Python reference to <code>loss</code> (and any other tensor reaching the graph) dies, the Node objects are freed by reference counting.</td><td>Node objects freed; no garbage collector pass needed unless a reference cycle exists.</td></tr>
+</tbody></table>
+<div class="codehead"><span>p04_lifecycle.py</span><a href="code/p04_lifecycle.py">view file</a></div><pre><code class="language-python">&quot;&quot;&quot;Part 4 - graph lifecycle and memory: creation, saved activations, backward, release, retention.&quot;&quot;&quot;
+import gc
+import torch
+import torch.nn as nn
+from graph_utils import SavedTensorMeter, mb
+
+torch.manual_seed(0)
+model = nn.Sequential(*[nn.Sequential(nn.Linear(512, 512), nn.GELU()) for _ in range(8)], nn.Linear(512, 1))
+x = torch.randn(256, 512)
+
+print(&quot;== 1-4. Creation, expansion and saved-activation growth during forward ==&quot;)
+meter = SavedTensorMeter(exclude_params=(model,))
+with meter.track():
+    h = x
+    for i, block in enumerate(model[:-1]):
+        h = block(h)
+        if i in (0, 3, 7):
+            print(f&quot;after block {i}: live saved activations = {mb(meter.live_bytes)}&quot;)
+    loss = model[-1](h).pow(2).mean()
+print(f&quot;after loss       : live saved activations = {mb(meter.live_bytes)}  ({meter.n_saved} saved slots)&quot;)
+per_block = 256 * 512 * 4 * 2
+print(f&quot;theory per block : Linear saves input (B*D*4 B) + GELU saves its input -&gt; {mb(per_block)} x 8 = {mb(8 * per_block)}&quot;)
+
+print(&quot;\n== 5-7. backward(): gradients flow, saved tensors are FREED ==&quot;)
+loss.backward()
+print(f&quot;after backward   : live saved activations = {mb(meter.live_bytes)}&quot;)
+print(&quot;loss.grad_fn still exists? &quot;, loss.grad_fn is not None, &quot;-&gt; the node objects survive while `loss` lives;&quot;)
+try:
+    loss.backward()
+except RuntimeError as e:
+    print(&quot;second backward  :&quot;, str(e).split(&quot;.&quot;)[0])
+try:
+    _ = loss.grad_fn.next_functions[0][0]._saved_self
+except RuntimeError as e:
+    print(&quot;accessing a saved tensor after backward:&quot;, str(e).split(&quot;.&quot;)[0])</code></pre>
+<details class="output" open><summary>Captured output of p04_lifecycle.py, PyTorch 2.15.0 (CPU)</summary><pre>== 1-4. Creation, expansion and saved-activation growth during forward ==
+after block 0: live saved activations =    1.000 MiB
+after block 3: live saved activations =    4.000 MiB
+after block 7: live saved activations =    8.000 MiB
+after loss       : live saved activations =    8.501 MiB  (26 saved slots)
+theory per block : Linear saves input (B*D*4 B) + GELU saves its input -&gt;    1.000 MiB x 8 =    8.000 MiB
+
+== 5-7. backward(): gradients flow, saved tensors are FREED ==
+after backward   : live saved activations =    0.000 MiB
+loss.grad_fn still exists?  True -&gt; the node objects survive while `loss` lives;
+second backward  : Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed)
+accessing a saved tensor after backward: Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed)</pre></details>
+<p>The measured 8.5 MiB matches the analytic \(8 \times 2 \times 256 \times 512 \times 4\) bytes \(= 8\) MiB, plus 0.5 MiB for the head and
+the squared output. After backward, 0 bytes are held, yet <code>loss.grad_fn</code> still exists. <strong>Backward destroys the saved tensors,
+not the graph structure.</strong> The Nodes stay alive as long as <code>loss</code> does. They are just unusable, which is why a second backward
+and a <code>_saved_self</code> access both raise the same error.</p>
+
+<h2 id="retain-graph-true">retain_graph=True</h2>
+<div class="codehead"><span>p04_lifecycle.py</span><a href="code/p04_lifecycle.py">view file</a></div><pre><code class="language-python">print(&quot;\n== retain_graph=True keeps the saved tensors for another pass ==&quot;)
+model.zero_grad()
+meter2 = SavedTensorMeter(exclude_params=(model,))
+with meter2.track():
+    loss = model(x).pow(2).mean()
+loss.backward(retain_graph=True)
+print(f&quot;after backward(retain_graph=True): live = {mb(meter2.live_bytes)}&quot;)
+g1 = model[0][0].weight.grad.clone()
+loss.backward()                      # allowed; grads ACCUMULATE
+print(&quot;second backward allowed, grad doubled:&quot;, torch.allclose(model[0][0].weight.grad, 2 * g1))
+print(f&quot;after final backward             : live = {mb(meter2.live_bytes)}&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p04_lifecycle.py, PyTorch 2.15.0 (CPU)</summary><pre>== retain_graph=True keeps the saved tensors for another pass ==
+after backward(retain_graph=True): live =    8.501 MiB
+second backward allowed, grad doubled: True
+after final backward             : live =    0.000 MiB</pre></details>
+<p><code>retain_graph=True</code> sets <code>keep_graph</code> on the GraphTask, so Nodes skip <code>release_variables()</code>. Use it only when
+you will backward through the <em>same</em> recorded graph again:</p>
+<ul>
+<li>Several <code>torch.autograd.grad</code> calls over a shared subgraph, as in the per-loss gradient analysis in Part 5 or the gradient-conflict methods for multi-task learning (PCGrad-style projections).</li>
+<li>Two backward passes whose losses share a trunk but which you cannot sum first (rare; summing and calling backward once is cheaper).</li>
+</ul>
+<p>Do <em>not</em> use it to silence the "backward through the graph a second time" error inside a training loop. That error almost always
+means a tensor from the previous iteration is still connected to this one: a hidden state carried across batches without
+<code>.detach()</code> (truncated BPTT), or a running statistic accumulated without <code>no_grad</code>. <code>retain_graph=True</code> there
+keeps every past iteration's activations alive.</p>
+
+<h2 id="reclamation-without-backward">Reclamation without backward</h2>
+<div class="codehead"><span>p04_lifecycle.py</span><a href="code/p04_lifecycle.py">view file</a></div><pre><code class="language-python">print(&quot;\n== 8. Graph reclamation is reference counting: the last reference to the root frees it ==&quot;)
+meter3 = SavedTensorMeter(exclude_params=(model,))
+with meter3.track():
+    loss = model(x).pow(2).mean()
+print(f&quot;graph built, no backward : live = {mb(meter3.live_bytes)}&quot;)
+del loss
+print(f&quot;after `del loss`         : live = {mb(meter3.live_bytes)}  (no backward needed to free it)&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p04_lifecycle.py, PyTorch 2.15.0 (CPU)</summary><pre>== 8. Graph reclamation is reference counting: the last reference to the root frees it ==
+graph built, no backward : live =    8.501 MiB
+after `del loss`         : live =    0.000 MiB  (no backward needed to free it)</pre></details>
+<p>The graph is freed by ordinary reference counting the moment its last owner disappears. This is also how validation loops <em>without</em>
+<code>no_grad</code> survive: each iteration's graph dies when <code>out</code> is reassigned. They still pay for recording and saving, though,
+and they leak as soon as anything keeps an output.</p>
+
+<h2 id="what-causes-graph-retention">What causes graph retention</h2>
+<p>A graph lives exactly as long as some live Python object reaches a tensor whose <code>grad_fn</code> leads into it. The three common
+culprits:</p>
+<h3 id="1-containers-of-graph-connected-tensors">1. Containers of graph-connected tensors</h3>
+<div class="codehead"><span>p04_lifecycle.py</span><a href="code/p04_lifecycle.py">view file</a></div><pre><code class="language-python">print(&quot;\n== Leak: storing the loss TENSOR keeps every graph alive ==&quot;)
+meter4 = SavedTensorMeter(exclude_params=(model,))
+history_bad, history_good = [], []
+with meter4.track():
+    for step in range(5):
+        loss = model(x).pow(2).mean()
+        history_bad.append(loss)             # keeps grad_fn -&gt; whole graph -&gt; activations
+print(f&quot;5 un-backwarded losses kept in a list : live = {mb(meter4.live_bytes)}&quot;)
+history_bad.clear(); del loss; gc.collect()
+with meter4.track():
+    for step in range(5):
+        loss = model(x).pow(2).mean()
+        history_good.append(loss.item())     # Python float: no graph reference
+print(f&quot;same loop storing loss.item()         : live = {mb(meter4.live_bytes)} (only the most recent `loss` is alive)&quot;)
+del loss</code></pre>
+<details class="output" open><summary>Captured output of p04_lifecycle.py, PyTorch 2.15.0 (CPU)</summary><pre>== Leak: storing the loss TENSOR keeps every graph alive ==
+5 un-backwarded losses kept in a list : live =   40.505 MiB
+same loop storing loss.item()         : live =    8.501 MiB (only the most recent `loss` is alive)</pre></details>
+<p>Each stored loss pins a complete graph: 5 × 8.1 MiB (the input <code>x</code> is shared, so it is counted once). The classic version is
+<code>total_loss += loss</code> in a logging loop, which also chains every iteration's graph into one ever-growing graph. Correct:
+<code>total_loss += loss.item()</code>, or <code>loss.detach()</code> if you need a tensor (on GPU, <code>.item()</code> forces a host sync,
+so accumulate detached tensors on the device and call <code>.item()</code> once per logging interval).</p>
+<h3 id="2-closures-and-callbacks">2. Closures and callbacks</h3>
+<div class="codehead"><span>p04_lifecycle.py</span><a href="code/p04_lifecycle.py">view file</a></div><pre><code class="language-python">print(&quot;\n== Leak via closure: a hook or lambda capturing a graph-connected tensor ==&quot;)
+meter5 = SavedTensorMeter(exclude_params=(model,))
+callbacks = []
+
+
+def register_logger(inp):
+    act = model[:4](inp)                      # graph-connected activation (local variable)
+    callbacks.append(lambda: act.norm())      # the closure cell keeps act -&gt; act.grad_fn -&gt; subgraph
+    return act.detach()                       # caller only sees a detached copy...
+
+
+with meter5.track():
+    _ = register_logger(x)
+print(f&quot;closure alive : live = {mb(meter5.live_bytes)}   &lt;- ...yet the subgraph is still alive&quot;)
+callbacks.clear()
+print(f&quot;closure freed : live = {mb(meter5.live_bytes)}&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p04_lifecycle.py, PyTorch 2.15.0 (CPU)</summary><pre>== Leak via closure: a hook or lambda capturing a graph-connected tensor ==
+closure alive : live =    4.000 MiB   &lt;- ...yet the subgraph is still alive
+closure freed : live =    0.000 MiB</pre></details>
+<p>The caller received only a detached tensor, yet 4 MiB of graph stayed alive. The lambda's closure cell held the local
+<code>act</code>, and through it the subgraph. The same thing happens with hooks that capture tensors, <code>functools.partial</code> bound
+to activations, exception tracebacks (a stored <code>sys.exc_info()</code> keeps every frame's locals), and module attributes such as
+<code>self.last_attention = attn</code> (Part 10, mistake 8).</p>
+<div class="warn"><p><span class="tag">This page's own first draft leaked.</span> At module level, a lambda looks up global names at call
+time, so <code>del act</code> removed the only reference and the demo reported 0 MiB. A real closure needs a function scope. When you test for
+leaks, reproduce the structure of the real code, not a simplified version of it.</p></div>
+<h3 id="3-reference-cycles-through-hooks">3. Reference cycles through hooks</h3>
+<p>Shown in Part 2: a saved-tensor or forward hook that stores the tensor itself can make output → <code>grad_fn</code> → hook object →
+output. Cycles that pass through C++ Nodes are not always visible to Python's cycle collector, so <code>gc.collect()</code> may not save you.
+The rule that prevents it: hooks store <code>.detach()</code>ed tensors or Python scalars, never graph-connected tensors.</p>
+
+<h2 id="detach-no-grad-inference-mode">detach, no_grad, inference_mode</h2>
+<div class="codehead"><span>p04_lifecycle.py</span><a href="code/p04_lifecycle.py">view file</a></div><pre><code class="language-python">print(&quot;\n== detach / no_grad / inference_mode ==&quot;)
+y = model(x)
+d = y.detach()
+print(&quot;detach: shares storage:&quot;, d.untyped_storage().data_ptr() == y.untyped_storage().data_ptr(),
+      &quot;| requires_grad:&quot;, d.requires_grad, &quot;| grad_fn:&quot;, d.grad_fn)
+with torch.no_grad():
+    z = model(x)
+print(&quot;no_grad: z.requires_grad =&quot;, z.requires_grad, &quot;| z.grad_fn =&quot;, z.grad_fn)
+with torch.inference_mode():
+    w = model(x)
+print(&quot;inference_mode: w.is_inference() =&quot;, w.is_inference())
+try:
+    (w * model[0][0].weight.sum()).sum().backward()
+except RuntimeError as e:
+    print(&quot;using an inference tensor in autograd -&gt;&quot;, str(e).split(&quot;.&quot;)[0])</code></pre>
+<details class="output" open><summary>Captured output of p04_lifecycle.py, PyTorch 2.15.0 (CPU)</summary><pre>== detach / no_grad / inference_mode ==
+detach: shares storage: True | requires_grad: False | grad_fn: None
+no_grad: z.requires_grad = False | z.grad_fn = None
+inference_mode: w.is_inference() = True
+using an inference tensor in autograd -&gt; Inference tensors cannot be saved for backward</pre></details>
+<table>
+<thead><tr><th></th><th><code>t.detach()</code></th><th><code>torch.no_grad()</code></th><th><code>torch.inference_mode()</code></th></tr></thead>
+<tbody>
+<tr><td>Scope</td><td>One tensor</td><td>A block of code</td><td>A block of code</td></tr>
+<tr><td>Effect</td><td>New tensor, same storage, no <code>grad_fn</code>, <code>requires_grad=False</code></td><td>Ops record nothing; outputs have <code>requires_grad=False</code></td><td>As no_grad, and outputs are <em>inference tensors</em>: no version counter, no view tracking</td></tr>
+<tr><td>Memory</td><td>No copy (shares storage); the graph behind the original is untouched</td><td>Nothing saved</td><td>Nothing saved, slightly less per-tensor overhead</td></tr>
+<tr><td>Later use in autograd</td><td>Yes (as a constant)</td><td>Yes (as constants)</td><td>No: "Inference tensors cannot be saved for backward". Clone outside the mode first.</td></tr>
+<tr><td>Typical use</td><td>Logging; stop-gradient (target networks, truncated BPTT, the teacher in distillation)</td><td>Evaluation inside training; optimizer-style updates of leaves; EMA weights</td><td>Pure inference serving, KV-cache decoding (Part 8)</td></tr>
+</tbody></table>
+<p><code>model.eval()</code> is unrelated. It switches dropout and batch-norm behaviour and records exactly as much graph as
+<code>train()</code> does. Evaluation code normally needs both <code>eval()</code> and one of the two context managers.</p>
+
+<h2 id="create-graph-true">create_graph=True</h2>
+<div class="codehead"><span>p04_lifecycle.py</span><a href="code/p04_lifecycle.py">view file</a></div><pre><code class="language-python">print(&quot;\n== create_graph=True: the backward pass itself is recorded (needed for higher-order grads) ==&quot;)
+p = torch.randn(1000, requires_grad=True)
+meter6 = SavedTensorMeter()
+with meter6.track():
+    f = (p.sin() * p).sum()
+    (g,) = torch.autograd.grad(f, p, create_graph=True)
+print(&quot;grad has grad_fn:&quot;, type(g.grad_fn).__name__, f&quot;| saved slots grew to {meter6.n_saved}&quot;)
+gp = (g ** 2).sum()                           # e.g. a gradient-penalty term
+gp.backward()
+print(&quot;gradient penalty backward OK; p.grad norm =&quot;, round(p.grad.norm().item(), 3))</code></pre>
+<details class="output" open><summary>Captured output of p04_lifecycle.py, PyTorch 2.15.0 (CPU)</summary><pre>== create_graph=True: the backward pass itself is recorded (needed for higher-order grads) ==
+grad has grad_fn: AddBackward0 | saved slots grew to 8
+gradient penalty backward OK; p.grad norm = 77.304</pre></details>
+<p>With <code>create_graph=True</code>, the backward pass is itself executed with grad mode on, so every VJP records Nodes, and the
+resulting gradients have a <code>grad_fn</code>. That is required for higher-order derivatives: gradient penalties (WGAN-GP, R1),
+Hessian-vector products, MAML's meta-gradient, and physics-informed losses that differentiate the network output with respect to its input.
+It costs roughly a second graph's worth of memory and time. Part 10 shows the failure mode: using it in an ordinary step leaves graph-connected
+<code>.grad</code> tensors on the parameters, which PyTorch warns forms a reference cycle.</p>
+
+<h2 id="decision-table-retain-or-release">Decision table: retain or release?</h2>
+<table>
+<thead><tr><th>Situation</th><th>Do</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Normal training step</td><td><code>loss.backward()</code>, then drop references</td><td>Saved tensors freed during backward; the graph freed when <code>loss</code> is reassigned.</td></tr>
+<tr><td>Several losses, one optimiser step</td><td>Sum them and call backward once</td><td>One traversal, one release; identical gradients (Part 5).</td></tr>
+<tr><td>Per-loss gradients for analysis</td><td><code>autograd.grad(..., retain_graph=True)</code> for all but the last call</td><td>Shared subgraph must survive between calls.</td></tr>
+<tr><td>Gradient of a gradient</td><td><code>create_graph=True</code> on the inner call</td><td>The inner backward must itself be recorded.</td></tr>
+<tr><td>Recurrent state across batches</td><td><code>h = h.detach()</code> at the batch boundary</td><td>Cuts the graph; without it each batch's graph extends the previous one.</td></tr>
+<tr><td>Evaluation, logging, EMA, metrics</td><td><code>torch.no_grad()</code> / <code>.item()</code> / <code>.detach()</code></td><td>Never create a graph you will not use.</td></tr>
+<tr><td>Serving</td><td><code>torch.inference_mode()</code></td><td>Strictest and cheapest mode.</td></tr>
+</tbody></table>
+<p>Can a graph be reused? Only its <em>saved-tensor-retaining</em> form, via <code>retain_graph=True</code>, and only for the inputs it was
+recorded with. Eager PyTorch has no way to rerun a recorded graph on new data. That is what compiled and exported graphs are for (Part 10).</p>
+<nav class="pager" aria-label="Pager"><a href="03-dynamic-graphs.html"><small>Previous</small>3. Dynamic graphs</a><a href="05-architecture-analysis.html"><small>Next</small>5. Analysing an architecture</a></nav>
+<footer class="site">Built from verified scripts in <a href="code/">code/</a> (PyTorch 2.15.0 (CPU)). Visual style follows the PyTorch
+documentation theme for familiarity; this is a personal study guide, not an official PyTorch page.</footer>
+</article></main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#how-the-measurement-works">How the measurement works</a></li><li><a href="#the-eight-phases-of-one-iteration">The eight phases of one iteration</a></li><li><a href="#retain-graph-true">retain_graph=True</a></li><li><a href="#reclamation-without-backward">Reclamation without backward</a></li><li><a href="#what-causes-graph-retention">What causes graph retention</a></li><li><a href="#detach-no-grad-inference-mode">detach, no_grad, inference_mode</a></li><li><a href="#create-graph-true">create_graph=True</a></li><li><a href="#decision-table-retain-or-release">Decision table: retain or release?</a></li></ul></nav>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/languages/python.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],ignoredTags:['pre','code','script']})"></script>
+<script>hljs.highlightAll();</script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({startOnLoad: true, securityLevel: "strict", theme: "base",
+  themeVariables: {fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif", fontSize: "14px",
+  primaryColor: "#FFF5F2", primaryBorderColor: "#DE3412", primaryTextColor: "#222832", lineColor: "#222832",
+  secondaryColor: "#EEF2F7", tertiaryColor: "#FFFFFF"}});
+</script>
+<script>
+const links=[...document.querySelectorAll('.toc a')];const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.classList.toggle('active',l.getAttribute('href')==='#'+e.target.id));}});},{rootMargin:'-80px 0px -70% 0px'});
+document.querySelectorAll('h2[id]').forEach(h=>io.observe(h));
+</script>
+</body></html>

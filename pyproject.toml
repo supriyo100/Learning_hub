@@ -24,23 +24,45 @@ dev = [
   "mypy>=1.10.0",
   "pre-commit>=3.7.0",
   "ipykernel>=6.29.0",
+  "jupysql",
+  "mlflow>=2.9.0",
+  "duckdb-engine",
+  "psycopg2-binary",
+  "rich>=13.0.0",
+  "graphviz>=0.20",
 ]
 docs = [
   "mkdocs>=1.5.0",
   "mkdocs-material>=9.5.0",
   "mkdocstrings-python>=1.10.0",
 ]
+learning = [
+    "matplotlib>=3.11.2",
+    "nbclient>=0.11.0",
+    "nbformat>=5.11.1",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.9.1",
+    "torch",
+]
 
 [tool.uv]
 package = false
-default-groups = ["dev"]
+default-groups = ["dev", "learning"]
 
 [tool.uv.workspace]
 members = ["shared/python/common", "pipelines/p1-ingest-download"]
 
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.uv.sources]
 llmops-common = { workspace = true }
 p1-ingest-download = { workspace = true }
+torch = [{ index = "pytorch-cpu" }]
+torchvision = [{ index = "pytorch-cpu" }]
+torchaudio = [{ index = "pytorch-cpu" }]
 
 [tool.pytest.ini_options]
 testpaths = ["shared/python/common/tests", "pipelines/p1-ingest-download/tests"]
@@ -55,3 +77,6 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
 "notebooks/*" = ["E501"]
+# Learning notebooks: deliberate bugs to fix, names shared across cells, per-question imports.
+"Python_Learning/**" = ["E401", "E402", "E501", "E702", "E731", "E741", "F841", "F401", "F404", "F811", "F821", "F823", "I001", "B", "UP"]
+"Pandas_learning/**" = ["E402", "E501", "E731", "F401", "F404", "F811", "F821", "F823", "I001", "B", "UP"]

@@ -1,0 +1,51 @@
+== 1. MODULE ARCHITECTURE GRAPH: ownership of parameters (static, no data) ==
+  <root>                 TinyNet              own params=0
+  proj                   Linear               own params=544
+  block                  SelfAttentionBlock   own params=0
+  block.ln1              LayerNorm            own params=64
+  block.ln2              LayerNorm            own params=64
+  block.attn             MultiheadAttention   own params=3168
+  block.attn.out_proj    NonDynamicallyQuantizableLinear own params=1056
+  block.ffn              FeedForward          own params=0
+  block.ffn.net          Sequential           own params=0
+  out                    Linear               own params=99
+
+== 2. DATAFLOW GRAPH via torch.fx: what forward() calls (symbolic, no gradients) ==
+  placeholder    x                      target=x                                        args=[]
+  call_module    proj                   target=proj                                     args=['x']
+  call_function  relu                   target=<function relu at 0x000002520C1268E0>    args=['proj']
+  call_module    block_ln1              target=block.ln1                                args=['relu']
+  call_module    block_attn             target=block.attn                               args=['block_ln1', 'block_ln1']
+  call_function  getitem                target=<built-in function getitem>              args=['block_attn', '0']
+  call_function  add                    target=<built-in function add>                  args=['relu', 'getitem']
+  call_module    block_ln2              target=block.ln2                                args=['add']
+  call_module    block_ffn_net_0        target=block.ffn.net.0                          args=['block_ln2']
+  call_module    block_ffn_net_1        target=block.ffn.net.1                          args=['block_ffn_net_0']
+  call_module    block_ffn_net_2        target=block.ffn.net.2                          args=['block_ffn_net_1']
+  call_function  add_1                  target=<built-in function add>                  args=['add', 'block_ffn_net_2']
+  call_method    mean                   target=mean                                     args=['add_1', '1']
+  call_module    out                    target=out                                      args=['mean']
+  output         output                 target=output                                   args=['out']
+
+== 3. COMPUTATIONAL (autograd) GRAPH: what backward will execute ==
+  node census: {'AccumulateGrad': 16, 'ViewBackward0': 11, 'TBackward0': 6, 'TransposeBackward0': 6, 'AddmmBackward0': 5, 'UnsafeViewBackward0': 5, 'AddBackward0': 3, 'SelectBackward0': 3, 'NativeLayerNormBackward0': 2, 'CloneBackward0': 2, 'MeanBackward0': 1, 'LogsumexpBackward0': 1, 'MeanBackward1': 1, 'ReluBackward0': 1, 'GeluBackward0': 1, 'PermuteBackward0': 1, 'ScaledDotProductFlashAttentionForCpuBackward0': 1, 'SqueezeBackward1': 1, 'UnsqueezeBackward0': 1, 'MmBackward0': 1}
+
+== 4. PROFILING TRACE: what actually ran, how long, how much memory ==
+--------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                  Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg       CPU Mem  Self CPU Mem    # of Calls  
+--------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                              backward        14.82%       1.057ms        63.34%       4.519ms       4.519ms     -29.68 KB          -4 B             1  
+                               forward        12.09%     862.540us        36.66%       2.615ms       2.615ms      81.82 KB     -40.00 KB             1  
+                              aten::mm         6.74%     480.924us         6.83%     487.225us      40.602us     100.88 KB     100.88 KB            12  
+                   aten::gelu_backward         4.44%     316.916us         4.44%     316.916us     316.916us      20.00 KB      20.00 KB             1  
+                           aten::addmm         4.39%     313.415us         5.36%     382.519us      76.504us      35.05 KB      35.05 KB             5  
+aten::_scaled_dot_product_flash_att...         3.60%     256.614us         4.93%     351.918us     351.918us      15.00 KB     -11.29 KB             1  
+                       aten::transpose         3.31%     235.815us         4.34%     309.616us       5.529us           0 B           0 B            56  
+                      aten::empty_like         3.25%     232.112us         4.38%     312.520us      22.323us      85.00 KB           0 B            14  
+--------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 7.134ms
+
+== 5. Activation checkpointing: trade compute for saved activations ==
+  checkpoint=False  activations held between forward and backward:   32.094 MiB
+  checkpoint=True   activations held between forward and backward:    2.000 MiB
+  identical input gradients: True

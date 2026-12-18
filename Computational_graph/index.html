@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autograd, inside out | Autograd, inside out</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+</head><body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><a class="brand" href="index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="3" fill="#48566B"/><circle cx="19" cy="5" r="3" fill="#222832"/><circle cx="19" cy="19" r="3" fill="#DE3412"/><path d="M7.5 10.5 16.5 6M7.5 13.5 16.5 18" stroke="#222832" stroke-width="1.6"/></svg>Autograd, inside out</a>
+<span class="version">PyTorch 2.15</span>
+<nav aria-label="Site"><a href="index.html">Course map</a><a href="11-lab.html">Laboratory</a><a href="code/">Code</a>
+<a href="https://docs.pytorch.org/docs/2.15/notes/autograd.html">Autograd notes</a></nav></header>
+<div class="shell">
+<aside class="sidebar" aria-label="Parts"><h2>Parts</h2><ol><li><a href="01-fundamentals.html">1. Graph fundamentals</a></li><li><a href="02-pytorch-internals.html">2. PyTorch internals</a></li><li><a href="03-dynamic-graphs.html">3. Dynamic graphs</a></li><li><a href="04-lifecycle-memory.html">4. Lifecycle and memory</a></li><li><a href="05-architecture-analysis.html">5. Analysing an architecture</a></li><li><a href="06-visualization.html">6. Visualising graphs</a></li><li><a href="07-experiments.html">7. Graphs in experiments</a></li><li><a href="08-transformers.html">8. Transformers</a></li><li><a href="09-observability.html">9. Observability</a></li><li><a href="10-production.html">10. Production performance</a></li><li><a href="11-lab.html">11. Laboratory</a></li><li><a href="12-synthesis.html">12. Synthesis</a></li></ol></aside>
+<main id="content"><article class="prose">
+<h1>Autograd, inside out</h1>
+<p class="lede">How PyTorch records a computational graph, what that graph keeps in memory, and how to use it to inspect,
+debug, compare and optimise an architecture you have never seen before. Every number on these pages was produced by a script in
+<a href="code/">code/</a>, run against PyTorch 2.15.0.</p>
+
+<figure><img src="assets/fig-scalar-graph.svg" alt="The whole course in one picture: y = 3x² + 2x + 5. The forward pass computes values and, as a side effect, builds the red backward graph. backward() walks the red graph and sums the two paths that reach x. Parts 1 and 2 take this picture apart; Parts 4 to 10 scale it to Transformers." loading="lazy"><figcaption>The whole course in one picture: y = 3x² + 2x + 5. The forward pass computes values and, as a side effect, builds the red backward graph. backward() walks the red graph and sums the two paths that reach x. Parts 1 and 2 take this picture apart; Parts 4 to 10 scale it to Transformers.</figcaption></figure>
+
+<h2 id="how-the-course-is-built">How the course is built</h2>
+<p>Each part pairs an explanation with a script you can run. The explanation states the theory, then says exactly where PyTorch's
+implementation follows it and where it departs. The script proves the claim, and its captured output is embedded under the code, so
+you can check what you read against what the machine did. When a statement relies on a private attribute (for example
+<code>grad_fn._saved_self</code>), the page says so.</p>
+<div class="impl"><p><span class="tag">Theory versus implementation.</span> Boxes like this one mark the point where the textbook
+description of reverse-mode differentiation and PyTorch's C++ engine differ, with a pointer into the source tree
+(<a href="https://github.com/pytorch/pytorch/tree/main/torch/csrc/autograd">torch/csrc/autograd</a>).</p></div>
+
+<h2 id="parts">Parts</h2>
+<ol class="parts">
+<li><a href="01-fundamentals.html"><b>1. Graph fundamentals</b><span>Nodes, edges, chain rule, reverse mode, three kinds of differentiation, static versus dynamic.</span></a></li>
+<li><a href="02-pytorch-internals.html"><b>2. PyTorch internals</b><span>grad_fn, Node, next_functions, AccumulateGrad, saved tensors, version counters, hooks, the engine.</span></a></li>
+<li><a href="03-dynamic-graphs.html"><b>3. Dynamic graphs</b><span>What define-by-run records when Python branches and loops; custom autograd Functions.</span></a></li>
+<li><a href="04-lifecycle-memory.html"><b>4. Lifecycle and memory</b><span>Creation, saved activations, release, retain_graph, create_graph, detach, no_grad, inference_mode, leaks.</span></a></li>
+<li><a href="05-architecture-analysis.html"><b>5. Analysing an architecture</b><span>Component isolation, dependency structure, residual gradient flow, two losses on shared parameters.</span></a></li>
+<li><a href="06-visualization.html"><b>6. Visualising graphs</b><span>Module tree, FX dataflow, autograd graph and profiler trace: four different questions.</span></a></li>
+<li><a href="07-experiments.html"><b>7. Graphs in experiments</b><span>Gradient pathologies, ablation, transfer and distillation, a controlled A versus B comparison.</span></a></li>
+<li><a href="08-transformers.html"><b>8. Transformers</b><span>Attention backward derived by hand and checked against autograd; memory; FlashAttention; KV cache.</span></a></li>
+<li><a href="09-observability.html"><b>9. Observability</b><span>A reusable GraphInspector built on hooks; NaN localisation; JSONL experiment logs.</span></a></li>
+<li><a href="10-production.html"><b>10. Production performance</b><span>Memory budgets, AMP, checkpointing, DDP, torch.compile, and ten measured mistakes.</span></a></li>
+<li><a href="11-lab.html"><b>11. Laboratory</b><span>Twelve exercises from a scalar graph to a full inspection utility, with verified outputs.</span></a></li>
+<li><a href="12-synthesis.html"><b>12. Synthesis</b><span>The twelve questions answered, and a method for instrumenting any new architecture.</span></a></li>
+</ol>
+
+<h2 id="running-the-code">Running the code</h2>
+<p>The scripts need only PyTorch (CPU is enough; every experiment finishes in seconds). From the <code>Computational_graph</code> folder:</p>
+<pre><code class="language-bash">python -m venv .venv &amp;&amp; .venv/Scripts/activate        # or: uv venv
+pip install torch --index-url https://download.pytorch.org/whl/cpu
+cd code
+python p01_scalar_graph.py                           # any part, in any order
+cd .. &amp;&amp; TORCH_PY=.venv/Scripts/python python src/build.py --run   # re-run everything, rebuild pages</code></pre>
+<table>
+<thead><tr><th>File</th><th>What it is</th></tr></thead>
+<tbody>
+<tr><td><a href="code/graph_utils.py">graph_utils.py</a></td><td>Autograd graph walker (text tree and Mermaid), and <code>SavedTensorMeter</code>, which measures the bytes a graph keeps alive using the public <code>saved_tensors_hooks</code> API.</td></tr>
+<tr><td><a href="code/graph_inspector.py">graph_inspector.py</a></td><td>The reusable observability layer built in Part 9: forward and backward hooks, latency, activation statistics, NaN detection, saved bytes per module, JSONL logs, ablation.</td></tr>
+<tr><td><a href="code/models.py">models.py</a></td><td>The hybrid architecture used in Parts 5 and 9, and Architectures A and B from Part 7.</td></tr>
+<tr><td><code>p01</code> to <code>p11</code></td><td>One script per part; the pages embed their output.</td></tr>
+</tbody></table>
+
+<h2 id="what-you-should-be-able-to-do-at-the-end">What you should be able to do at the end</h2>
+<p>Given an unfamiliar network: instrument it without changing its behaviour, read its backward graph, measure what each component
+costs in time and activation memory, see where gradients shrink, explode or conflict, attribute performance to components by ablation,
+and defend an architectural change with a comparison that would survive review. <a href="12-synthesis.html">Part 12</a> lists the
+twelve questions this course answers, each with a short answer and a pointer back to the evidence.</p>
+
+<footer class="site">Built from verified scripts in <a href="code/">code/</a> (PyTorch 2.15.0 (CPU)). Visual style follows the PyTorch
+documentation theme for familiarity; this is a personal study guide, not an official PyTorch page.</footer>
+</article></main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#how-the-course-is-built">How the course is built</a></li><li><a href="#parts">Parts</a></li><li><a href="#running-the-code">Running the code</a></li><li><a href="#what-you-should-be-able-to-do-at-the-end">What you should be able to do at the end</a></li></ul></nav>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/languages/python.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],ignoredTags:['pre','code','script']})"></script>
+<script>hljs.highlightAll();</script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({startOnLoad: true, securityLevel: "strict", theme: "base",
+  themeVariables: {fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif", fontSize: "14px",
+  primaryColor: "#FFF5F2", primaryBorderColor: "#DE3412", primaryTextColor: "#222832", lineColor: "#222832",
+  secondaryColor: "#EEF2F7", tertiaryColor: "#FFFFFF"}});
+</script>
+<script>
+const links=[...document.querySelectorAll('.toc a')];const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.classList.toggle('active',l.getAttribute('href')==='#'+e.target.id));}});},{rootMargin:'-80px 0px -70% 0px'});
+document.querySelectorAll('h2[id]').forEach(h=>io.observe(h));
+</script>
+</body></html>

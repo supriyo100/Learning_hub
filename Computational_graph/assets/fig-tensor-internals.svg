@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">Where PyTorch keeps the computational graph</title>
+  <desc id="d">A non-leaf tensor's AutogradMeta holds a shared pointer grad_fn to a Node. Each Node holds next_edges and its SavedVariables. Edges end in other Nodes or in AccumulateGrad, which holds the leaf tensor and writes its .grad.</desc>
+  <defs>
+    <marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#222832"/></marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#DE3412"/></marker>
+  </defs>
+  <rect width="900" height="560" fill="#fff"/>
+  <g font-size="13" fill="#222832">
+    <!-- y tensor -->
+    <rect x="24" y="40" width="250" height="196" rx="4" fill="#fff" stroke="#222832" stroke-width="1.4"/>
+    <text x="38" y="64" font-weight="700" font-size="14">y : torch.Tensor (non-leaf)</text>
+    <text x="38" y="84" fill="#48566B" font-size="11">c10/core/TensorImpl.h</text>
+    <text x="38" y="108">storage_  (data, shared by views)</text>
+    <text x="38" y="128">sizes / strides / dtype / device</text>
+    <text x="38" y="148">version_counter_  (y._version)</text>
+    <rect x="34" y="160" width="230" height="64" rx="3" fill="#fff5f2" stroke="#DE3412"/>
+    <text x="44" y="180" font-weight="700">autograd_meta_ → AutogradMeta</text>
+    <text x="44" y="198" font-size="12">grad_fn_ (intrusive_ptr)  grad_</text>
+    <text x="44" y="215" font-size="12">requires_grad_  hooks_  output_nr_</text>
+
+    <!-- Node -->
+    <rect x="330" y="40" width="270" height="236" rx="4" fill="#fff5f2" stroke="#DE3412" stroke-width="1.6"/>
+    <text x="344" y="64" font-weight="700" font-size="14">Node  (y.grad_fn, e.g. MulBackward0)</text>
+    <text x="344" y="84" fill="#48566B" font-size="11">torch/csrc/autograd/node.h</text>
+    <text x="344" y="110">next_edges_ : vector&lt;Edge&gt;</text>
+    <text x="358" y="128" font-size="12" fill="#48566B">Edge { function: Node, input_nr }</text>
+    <text x="344" y="152">sequence_nr_  (creation order)</text>
+    <text x="344" y="174">pre_hooks_ / post_hooks_</text>
+    <rect x="340" y="188" width="250" height="76" rx="3" fill="#fff" stroke="#48566B" stroke-dasharray="4 3"/>
+    <text x="350" y="208" font-weight="700">SavedVariable self_, other_</text>
+    <text x="350" y="226" font-size="12">tensors kept for backward, packed</text>
+    <text x="350" y="243" font-size="12">with a version snapshot; freed by</text>
+    <text x="350" y="258" font-size="12">backward() unless retain_graph=True</text>
+
+    <!-- next node -->
+    <rect x="660" y="40" width="216" height="90" rx="4" fill="#fff5f2" stroke="#DE3412" stroke-width="1.4"/>
+    <text x="674" y="64" font-weight="700" font-size="14">next Node</text>
+    <text x="674" y="86" font-size="12">e.g. PowBackward0 for an</text>
+    <text x="674" y="103" font-size="12">input that was itself computed</text>
+    <text x="674" y="120" font-size="12" fill="#48566B">(same structure, recursively)</text>
+
+    <!-- AccumulateGrad -->
+    <rect x="660" y="186" width="216" height="110" rx="4" fill="#eef2f7" stroke="#48566B" stroke-width="1.6"/>
+    <text x="674" y="210" font-weight="700" font-size="14">AccumulateGrad</text>
+    <text x="674" y="228" fill="#48566B" font-size="11">functions/accumulate_grad.h</text>
+    <text x="674" y="250" font-size="12">variable : the leaf tensor</text>
+    <text x="674" y="268" font-size="12">apply(): leaf.grad += incoming</text>
+    <text x="674" y="286" font-size="12">(or sets it if .grad is None)</text>
+
+    <!-- leaf -->
+    <rect x="600" y="360" width="276" height="120" rx="4" fill="#fff" stroke="#48566B" stroke-width="1.4"/>
+    <text x="614" y="384" font-weight="700" font-size="14">W : leaf (nn.Parameter)</text>
+    <text x="614" y="406" font-size="12">grad_fn = None, requires_grad = True</text>
+    <text x="614" y="424" font-size="12">AutogradMeta.grad_accumulator_ :</text>
+    <text x="614" y="441" font-size="12">  weak_intrusive_ptr to AccumulateGrad</text>
+    <text x="614" y="464" font-size="12" font-weight="700">.grad  ← written here</text>
+
+    <!-- engine -->
+    <rect x="24" y="320" width="520" height="160" rx="4" fill="#fff" stroke="#222832" stroke-width="1.2"/>
+    <text x="38" y="344" font-weight="700" font-size="14">Engine::execute  (torch/csrc/autograd/engine.cpp)</text>
+    <text x="38" y="368" font-size="12">1. GraphTask: compute_dependencies() counts, per Node, how many edges point into it</text>
+    <text x="38" y="388" font-size="12">2. ReadyQueue: a Node runs only when all its incoming gradients have arrived</text>
+    <text x="52" y="406" font-size="12" fill="#48566B">(dependency count → 0); ties: higher sequence_nr first, AccumulateGrad = UINT64_MAX</text>
+    <text x="38" y="426" font-size="12">3. InputBuffer: gradients arriving on several edges are summed before apply()</text>
+    <text x="38" y="446" font-size="12">4. Node::apply(grad_outputs) → grad_inputs, pushed along next_edges_</text>
+    <text x="38" y="466" font-size="12">5. saved variables released as each Node finishes (keep_graph = retain_graph)</text>
+  </g>
+  <g stroke="#DE3412" stroke-width="1.8" fill="none">
+    <path d="M264 192 L328 160" marker-end="url(#ar)"/>
+    <path d="M600 112 L658 86" marker-end="url(#ar)"/>
+    <path d="M600 128 L658 230" marker-end="url(#ar)"/>
+  </g>
+  <g stroke="#222832" stroke-width="1.4" fill="none">
+    <path d="M768 296 L768 358" marker-end="url(#ak)"/>
+    <path d="M740 358 L740 300" stroke-dasharray="4 3" marker-end="url(#ak)"/>
+  </g>
+  <g font-size="11" fill="#DE3412" font-weight="700">
+    <text x="140" y="256" text-anchor="middle">grad_fn_ owns the Node ↗</text>
+    <text x="606" y="88">edge 0</text>
+    <text x="606" y="178">edge 1</text>
+  </g>
+  <g font-size="11" fill="#48566B">
+    <text x="774" y="332">writes .grad</text>
+    <text x="664" y="332">weak ref</text>
+  </g>
+  <text x="24" y="512" font-size="12" fill="#48566B">Ownership runs one way: output tensor → grad_fn → next Nodes → AccumulateGrad → leaf. Nothing points back from a leaf to the graph</text>
+  <text x="24" y="530" font-size="12" fill="#48566B">except a weak pointer, so dropping the last reference to the output (loss) frees every Node and every SavedVariable reachable only from it.</text>
+</svg>

@@ -1,0 +1,24 @@
+== ArchA: CNN -> ReLU -> Linear
+   params=6,580  autograd nodes=15  saved activations=1361 KiB (batch 64)
+   median forward=0.96 ms  backward=2.07 ms  (bwd/fwd=2.2x)
+   init grad norms: {'cnn.0.weight': 0.034, 'cnn.2.weight': 0.112, 'fc.weight': 0.289}
+   test acc over 5 seeds: [0.82, 0.824, 0.846, 0.815, 0.815]  mean=0.824 ± 0.013
+   last-50-step loss mean=0.069  within-run std=0.036  max grad norm=3.54
+   test acc at step  40: mean=0.795 ± 0.008
+   test acc at step 100: mean=0.837 ± 0.012
+   test acc at step 200: mean=0.841 ± 0.009
+   test acc at step 380: mean=0.825 ± 0.005
+   steps to 80% test acc (400 = never): [60, 60, 40, 60, 60]  mean=56
+
+== ArchB: CNN -> Attention -> Residual -> Linear (tokens = spatial positions)
+   params=8,724  autograd nodes=58  saved activations=2993 KiB (batch 64)
+   median forward=3.97 ms  backward=8.10 ms  (bwd/fwd=2.0x)
+   init grad norms: {'pos': 0.066, 'cnn.0.weight': 0.054, 'cnn.2.weight': 0.464, 'attn.in_proj_weight': 0.14, 'attn.out_proj.weight': 0.121, 'fc.weight': 1.128}
+   test acc over 5 seeds: [0.823, 0.828, 0.827, 0.8, 0.819]  mean=0.820 ± 0.012
+   last-50-step loss mean=0.095  within-run std=0.046  max grad norm=8.86
+   test acc at step  40: mean=0.790 ± 0.012
+   test acc at step 100: mean=0.823 ± 0.008
+   test acc at step 200: mean=0.837 ± 0.009
+   test acc at step 380: mean=0.822 ± 0.013
+   steps to 80% test acc (400 = never): [80, 40, 60, 80, 60]  mean=64
+

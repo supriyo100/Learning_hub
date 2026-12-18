@@ -1,0 +1,38 @@
+== 1. Census ==
+  stem       Sequential                 params=   160
+  fft        MultiScaleFFT              params= 5,888
+  spec_attn  SpectralChannelAttention   params=   212
+  patch      Conv2d                     params= 8,224
+  vit        Sequential                 params=25,408
+  nested     NestedSelfAttention        params= 8,576
+  head       Sequential                 params=   196
+
+== 2. One instrumented step (component level) ==
+module     | in_shape | out_shape | saved_bytes | grad_out_norm | grad_in_norm | grad_norm
+------------------------------------------------------------------------------------------
+stem       | [32, 1, 32, 32] | [32, 16, 16, 16] | 640K | 0.0823 | None | 0.416
+fft        | [32, 16, 16, 16] | [32, 16, 16, 16] | 1888K | 0.0722 | 0.0823 | 0.0574
+spec_attn  | [32, 16, 16, 16] | [32, 16, 16, 16] | 1901K | 0.145 | 0.0722 | 0.182
+patch      | [32, 16, 16, 16] | [32, 32, 4, 4] | 512K | 0.254 | 0.145 | 3.73
+vit        | [32, 16, 32] | [32, 16, 32] | 2208K | 0.0566 | 0.254 | 2.5
+nested     | [32, 16, 32] | [32, 16, 32] | 575K | 0.033 | 0.0566 | 1.1
+head       | [32, 32] | [32, 4] | 8448 | 0.156 | 0.132 | 0.95
+  backward gain |dx|/|dy|: {'fft': 1.14, 'spec_attn': 0.5, 'patch': 0.57, 'vit': 4.48, 'nested': 1.71, 'head': 0.85}
+
+== 3. What the autograd graph contains for the new components ==
+  FFT / complex Nodes: {'FftR2CBackward0': 3, 'FftC2RBackward0': 2, 'ViewAsComplexBackward0': 2, 'AbsBackward0': 1}
+  total Nodes: 259 | attention Nodes: {'ScaledDotProductFlashAttentionForCpuBackward0': 4}
+
+== 4. Verify the hand-written spectral path with gradcheck (float64) ==
+  gradcheck MultiScaleFFT  : True
+  gradcheck SpectralChanAtt: True
+
+== 5. Activation memory per component (batch 32) ==
+  whole model:    6.347 MiB; per component (from step 2): {'stem': '640 KiB', 'fft': '1888 KiB', 'spec_attn': '1901 KiB', 'patch': '512 KiB', 'vit': '2208 KiB', 'nested': '575 KiB', 'head': '8 KiB'}
+
+== 6. Attribution: train full model vs ablations, 3 seeds each ==
+  full model           test acc 0.932 ± 0.032  [0.953, 0.895, 0.947]
+  without fft          test acc 0.925 ± 0.042   paired Δ vs full: -0.007 ± 0.010  [0.0, -0.018, -0.002]
+  without spec_attn    test acc 0.959 ± 0.015   paired Δ vs full: +0.027 ± 0.021  [0.021, 0.051, 0.01]
+  without nested       test acc 0.920 ± 0.056   paired Δ vs full: -0.012 ± 0.024  [0.006, -0.039, -0.002]
+  FFT filter drift from init, ||W - W0|| / ||W0||, full model: [0.1199, 0.1131, 0.1231]

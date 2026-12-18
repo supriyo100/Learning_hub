@@ -1,0 +1,39 @@
+== POSITIVE input: node counts {'AccumulateGrad': 4, 'AddmmBackward0': 2, 'TBackward0': 2, 'SumBackward0': 1, 'GeluBackward0': 1}
+SumBackward0
+  ↳ AddmmBackward0
+    ↳ AccumulateGrad  -> output.bias (1,)
+    ↳ GeluBackward0
+      ↳ AddmmBackward0
+        ↳ AccumulateGrad  -> layer1.bias (8,)
+        ↳ TBackward0
+          ↳ AccumulateGrad  -> layer1.weight (8, 8)
+    ↳ TBackward0
+      ↳ AccumulateGrad  -> output.weight (1, 8)
+   params that received .grad: ['layer1.weight', 'layer1.bias', 'output.weight', 'output.bias'] 
+
+== NEGATIVE input: node counts {'AccumulateGrad': 6, 'AddmmBackward0': 3, 'TBackward0': 3, 'SumBackward0': 1, 'GeluBackward0': 1, 'TanhBackward0': 1}
+SumBackward0
+  ↳ AddmmBackward0
+    ↳ AccumulateGrad  -> output.bias (1,)
+    ↳ GeluBackward0
+      ↳ AddmmBackward0
+        ↳ AccumulateGrad  -> layer2.2.bias (8,)
+        ↳ TanhBackward0
+          ↳ AddmmBackward0
+            ↳ AccumulateGrad  -> layer2.0.bias (16,)
+            ↳ TBackward0
+              ↳ AccumulateGrad  -> layer2.0.weight (16, 8)
+        ↳ TBackward0
+          ↳ AccumulateGrad  -> layer2.2.weight (8, 16)
+    ↳ TBackward0
+      ↳ AccumulateGrad  -> output.weight (1, 8)
+   params that received .grad: ['layer2.0.weight', 'layer2.0.bias', 'layer2.2.weight', 'layer2.2.bias', 'output.weight', 'output.bias'] 
+
+== Loops unroll into the graph: a tiny RNN over variable-length sequences ==
+T=1:  11 backward nodes  {'AccumulateGrad': 4, 'AddmmBackward0': 2, 'TBackward0': 2, 'SumBackward0': 1, 'TanhBackward0': 1, 'AddBackward0': 1}
+T=3:  23 backward nodes  {'AddmmBackward0': 6, 'TBackward0': 6, 'AccumulateGrad': 4, 'TanhBackward0': 3, 'AddBackward0': 3, 'SumBackward0': 1}
+T=6:  41 backward nodes  {'AddmmBackward0': 12, 'TBackward0': 12, 'TanhBackward0': 6, 'AddBackward0': 6, 'AccumulateGrad': 4, 'SumBackward0': 1}
+
+== Custom autograd.Function participates like a built-in op ==
+grad_fn: SquarePlusBackward | next: ['AccumulateGrad']
+gradcheck (finite differences vs our backward): True

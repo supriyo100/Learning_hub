@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Production engineering and performance | Autograd, inside out</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+</head><body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><a class="brand" href="index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="3" fill="#48566B"/><circle cx="19" cy="5" r="3" fill="#222832"/><circle cx="19" cy="19" r="3" fill="#DE3412"/><path d="M7.5 10.5 16.5 6M7.5 13.5 16.5 18" stroke="#222832" stroke-width="1.6"/></svg>Autograd, inside out</a>
+<span class="version">PyTorch 2.15</span>
+<nav aria-label="Site"><a href="index.html">Course map</a><a href="11-lab.html">Laboratory</a><a href="code/">Code</a>
+<a href="https://docs.pytorch.org/docs/2.15/notes/autograd.html">Autograd notes</a></nav></header>
+<div class="shell">
+<aside class="sidebar" aria-label="Parts"><h2>Parts</h2><ol><li><a href="01-fundamentals.html">1. Graph fundamentals</a></li><li><a href="02-pytorch-internals.html">2. PyTorch internals</a></li><li><a href="03-dynamic-graphs.html">3. Dynamic graphs</a></li><li><a href="04-lifecycle-memory.html">4. Lifecycle and memory</a></li><li><a href="05-architecture-analysis.html">5. Analysing an architecture</a></li><li><a href="06-visualization.html">6. Visualising graphs</a></li><li><a href="07-experiments.html">7. Graphs in experiments</a></li><li><a href="08-transformers.html">8. Transformers</a></li><li><a href="09-observability.html">9. Observability</a></li><li><a href="10-production.html" aria-current="page">10. Production performance</a></li><li><a href="11-lab.html">11. Laboratory</a></li><li><a href="12-synthesis.html">12. Synthesis</a></li></ol></aside>
+<main id="content"><article class="prose">
+<div class="crumb">Part 10 of 12</div>
+<h1>Production engineering and performance</h1>
+<p class="lede">At scale the autograd graph is a budget item. It decides the batch size that fits, the time a step takes, and how
+distributed training overlaps communication with computation. This part connects the graph to each production lever, then measures ten
+mistakes that break the budget, each with the failing code, the reason, the fix and its cost.</p>
+
+<h2 id="the-memory-equation">The memory equation</h2>
+<p>For a model with \(\Psi\) parameters trained with Adam in mixed precision, peak accelerator memory is approximately</p>
+$$M_{\text{peak}} \approx \underbrace{\Psi\,(4 + 4 + 8)}_{\text{fp32 weights, grads, Adam } m, v} \;+\; \underbrace{\textstyle\sum_{\text{Nodes}} \text{saved bytes}}_{\text{the graph}} \;+\; \text{temporaries} \;+\; \text{allocator fragmentation}$$
+<p>(Plus 2 bytes per parameter if a bf16 copy of the weights is kept.) Only the second term depends on batch size and sequence length, and it is
+the one this course has been measuring. For a Transformer layer with width \(D\), heads \(h\), batch \(B\) and length \(L\), Korthikanti et
+al. (2022) estimate activations of about \(BLD(34 + 5hL/D)\) bytes per layer in 16-bit precision without recomputation. The \(5hL/D\) term is the
+\(P\) matrix and dropout mask from Part 8. Activation checkpointing removes most of the first term; FlashAttention removes the second.</p>
+
+<table>
+<thead><tr><th>Lever</th><th>Effect on the graph</th><th>Effect on memory and time</th></tr></thead>
+<tbody>
+<tr><td><strong>Batch size</strong></td><td>Same topology; every saved activation scales linearly</td><td>Activation memory \(\propto B\); throughput rises until compute-bound</td></tr>
+<tr><td><strong>Gradient accumulation</strong></td><td>One graph per micro-batch, freed after each backward; <code>.grad</code> accumulates across them</td><td>Activation memory of one micro-batch; scale each loss by \(1/k\) (mistake 9)</td></tr>
+<tr><td><strong>Mixed precision (autocast)</strong></td><td>Inserts <code>ToCopyBackward0</code> cast Nodes; saves activations in 16-bit; saves 16-bit weight copies used by matmuls</td><td>Activation memory about ½ to ¾ (measured below); tensor-core speed on GPU</td></tr>
+<tr><td><strong>fp16 loss scaling</strong></td><td><code>GradScaler</code> multiplies the loss, so every gradient in the graph is scaled to avoid underflow</td><td>Unscale (<code>scaler.unscale_(opt)</code>) <em>before</em> clipping; skip steps with inf. bf16 does not need it</td></tr>
+<tr><td><strong>Activation checkpointing</strong></td><td>Saved-tensor hooks replace internals with recomputation (Part 6)</td><td>\(O(N)\to O(\sqrt N)\) blocks of activations for about one extra forward</td></tr>
+<tr><td><strong>CPU offload of activations</strong></td><td><code>torch.autograd.graph.save_on_cpu(pin_memory=True)</code> packs saved tensors to host memory</td><td>Accelerator memory falls; PCIe traffic rises; CPU RAM must hold them</td></tr>
+<tr><td><strong>DDP</strong></td><td>Registers a hook that fires as each parameter's gradient is accumulated, and all-reduces gradients in buckets while backward continues</td><td>Communication overlaps the rest of backward. Parameters never reached by the graph (Part 3's untaken branch) stall the bucket unless <code>find_unused_parameters=True</code>, which walks the graph every step and costs time. Use <code>no_sync()</code> during accumulation micro-steps</td></tr>
+<tr><td><strong>FSDP / ZeRO</strong></td><td>Pre-forward and pre-backward hooks all-gather parameter shards; post-backward hooks reduce-scatter gradients</td><td>Weight, gradient and optimizer memory \(\div\) world size; the graph is unchanged in shape</td></tr>
+<tr><td><strong>torch.compile</strong></td><td>TorchDynamo captures an FX graph from Python bytecode; AOTAutograd traces the <em>joint</em> forward+backward graph ahead of time and partitions it, choosing by min-cut what to save and what to recompute; Inductor generates fused kernels. At run time the whole region is one <code>CompiledFunctionBackward</code> Node</td><td>Fewer dispatches and kernel launches, fused element-wise ops, often fewer saved bytes. Graph breaks (data-dependent Python, unsupported calls) split the region; shape changes trigger guards and recompiles</td></tr>
+</tbody></table>
+<div class="codehead"><span>p10_compile_amp.py</span><a href="code/p10_compile_amp.py">view file</a></div><pre><code class="language-python">&quot;&quot;&quot;Part 10 - how autocast and torch.compile change the recorded graph (CPU-verifiable).&quot;&quot;&quot;
+import torch
+import torch.nn as nn
+from graph_utils import SavedTensorMeter, count_nodes, mb
+
+torch.manual_seed(0)
+m = nn.Sequential(nn.Linear(1024, 1024), nn.GELU(), nn.Linear(1024, 1024), nn.GELU(), nn.Linear(1024, 1))
+x = torch.randn(512, 1024)
+
+
+def profile(label, fn):
+    meter = SavedTensorMeter(exclude_params=(m,))
+    with meter.track():
+        out = fn()
+    print(f&quot;{label:28s} saved={mb(meter.unique_bytes)}  nodes={count_nodes(out.float().sum())}&quot;)
+    return out
+
+
+print(&quot;== eager fp32 vs autocast bf16 ==&quot;)
+profile(&quot;eager fp32&quot;, lambda: m(x))
+def amp():
+    with torch.autocast(&quot;cpu&quot;, dtype=torch.bfloat16):
+        return m(x)
+y = profile(&quot;autocast bf16&quot;, amp)
+print(&quot;output dtype under autocast:&quot;, y.dtype, &quot;| params stay&quot;, m[0].weight.dtype)
+
+print(&quot;\n== torch.compile (aot_eager backend: AOTAutograd without codegen) ==&quot;)
+cm = torch.compile(m, backend=&quot;aot_eager&quot;)
+cm(x)                                                        # first call compiles
+out = profile(&quot;compiled&quot;, lambda: cm(x))
+out.sum().backward()
+print(&quot;one opaque backward Node replaces the per-op graph; grads still land in .grad:&quot;,
+      m[0].weight.grad is not None)</code></pre>
+<details class="output" open><summary>Captured output of p10_compile_amp.py, PyTorch 2.15.0 (CPU)</summary><pre>== eager fp32 vs autocast bf16 ==
+eager fp32                   saved=  10.000 MiB  nodes={&#x27;AccumulateGrad&#x27;: 6, &#x27;AddmmBackward0&#x27;: 3, &#x27;TBackward0&#x27;: 3, &#x27;GeluBackward0&#x27;: 2, &#x27;SumBackward0&#x27;: 1}
+autocast bf16                saved=   7.002 MiB  nodes={&#x27;ToCopyBackward0&#x27;: 7, &#x27;AccumulateGrad&#x27;: 6, &#x27;AddmmBackward0&#x27;: 3, &#x27;TBackward0&#x27;: 3, &#x27;GeluBackward0&#x27;: 2, &#x27;SumBackward0&#x27;: 1}
+output dtype under autocast: torch.bfloat16 | params stay torch.float32
+
+== torch.compile (aot_eager backend: AOTAutograd without codegen) ==
+compiled                     saved=  10.000 MiB  nodes={&#x27;AccumulateGrad&#x27;: 6, &#x27;SumBackward0&#x27;: 1, &#x27;CompiledFunctionBackward&#x27;: 1}
+one opaque backward Node replaces the per-op graph; grads still land in .grad: True</pre></details>
+<p>Under autocast the activations are bf16, but the saving is 10 → 7 MiB, not 10 → 5. The two hidden-layer matmuls save the bf16 <em>cast
+copies</em> of their weights (2 MiB) because they need \(W\) for \(\bar X\). In fp32 they saved the parameter itself, which costs nothing extra.
+Under <code>torch.compile</code> the per-op Nodes disappear into one <code>CompiledFunctionBackward</code>. The hooks, graph walks and
+<code>_saved_*</code> attributes from Parts 2 to 9 no longer see inside it, which is why you diagnose in eager mode and profile compiled code.
+(This CPU run used the <code>aot_eager</code> backend, which applies AOTAutograd without generating kernels. With Inductor the partitioner's
+recomputation decisions would also change the saved bytes.)</p>
+
+<h2 id="ten-mistakes-measured">Ten mistakes, measured</h2>
+<p>Each block below is a slice of <code>p10_mistakes.py</code>, with its real output, followed by the explanation.</p>
+
+<h3 id="1-retaining-graphs-unnecessarily">1. Retaining graphs unnecessarily</h3>
+<div class="codehead"><span>p10_mistakes.py</span><a href="code/p10_mistakes.py">view file</a></div><pre><code class="language-python">print(&quot;1. Retaining graphs unnecessarily&quot;)
+m = meter()
+with m.track():
+    loss = model(x).pow(2).mean(); loss.backward(retain_graph=True)     # BAD: nothing reuses it
+print(f&quot;   retain_graph=True : held after backward {mb(m.live_bytes)}&quot;); del loss
+m = meter()
+with m.track():
+    loss = model(x).pow(2).mean(); loss.backward()
+print(f&quot;   default           : held after backward {mb(m.live_bytes)}&quot;); del loss</code></pre>
+<details class="output" open><summary>Captured output of p10_mistakes.py, PyTorch 2.15.0 (CPU)</summary><pre>1. Retaining graphs unnecessarily
+   retain_graph=True : held after backward    5.002 MiB
+   default           : held after backward    0.000 MiB</pre></details>
+<p><strong>Why it fails:</strong> <code>keep_graph</code> stops every Node from releasing its saved tensors, so a full iteration's activations
+(5 MiB here) survive until <code>loss</code> is reassigned. Peak memory then overlaps two iterations. <strong>Correct:</strong> the default.
+Retain only when the same graph will be traversed again (Part 4 decision table). <strong>Cost:</strong> up to 2× activation memory; no speed gain.</p>
+
+<h3 id="2-storing-loss-tensors-instead-of-scalar-values">2. Storing loss tensors instead of scalar values</h3>
+<div class="codehead"><span>p10_mistakes.py</span><a href="code/p10_mistakes.py">view file</a></div><pre><code class="language-python">print(&quot;2. Storing loss tensors instead of scalars&quot;)
+m, hist = meter(), []
+with m.track():
+    for _ in range(4):
+        hist.append(model(x).pow(2).mean())                             # BAD (no backward in eval loop)
+print(f&quot;   list of tensors   : {mb(m.live_bytes)}   -&gt; use loss.item() / loss.detach()&quot;); hist.clear()</code></pre>
+<details class="output" open><summary>Captured output of p10_mistakes.py, PyTorch 2.15.0 (CPU)</summary><pre>2. Storing loss tensors instead of scalars
+   list of tensors   :   17.008 MiB   -&gt; use loss.item() / loss.detach()</pre></details>
+<p><strong>Why it fails:</strong> each tensor keeps its graph (4 graphs = 17 MiB here); in training, <code>running += loss</code> also chains the
+graphs together. <strong>Correct:</strong> <code>losses.append(loss.item())</code> or <code>loss.detach()</code>. <strong>Cost:</strong> memory
+grows linearly per step until out-of-memory. On GPU, <code>.item()</code> syncs, so detach on device and read once per logging interval.</p>
+
+<h3 id="3-forgetting-detach-when-logging">3. Forgetting detach when logging</h3>
+<div class="codehead"><span>p10_mistakes.py</span><a href="code/p10_mistakes.py">view file</a></div><pre><code class="language-python">print(&quot;3. Forgetting detach when logging activations from a hook (eval loop, no backward)&quot;)
+for label, fn in [(&quot;store `out`         &quot;, lambda mod, a, out: store.append(out)),               # BAD
+                  (&quot;store out.detach()  &quot;, lambda mod, a, out: store.append(out.detach())),      # OK
+                  (&quot;store a float stat  &quot;, lambda mod, a, out: store.append(out.detach().std().item()))]:  # BEST
+    store = []
+    h = model[3].register_forward_hook(fn)
+    m = meter()
+    with m.track():
+        for _ in range(4):
+            model(x)                                   # result discarded, as in a validation loop
+    h.remove()
+    kept = sum(t.numel() * 4 for t in store if isinstance(t, torch.Tensor))
+    print(f&quot;   {label}: graph-held {mb(m.live_bytes)}  + stored tensors {mb(kept)}&quot;)
+store.clear()</code></pre>
+<details class="output" open><summary>Captured output of p10_mistakes.py, PyTorch 2.15.0 (CPU)</summary><pre>3. Forgetting detach when logging activations from a hook (eval loop, no backward)
+   store `out`         : graph-held   13.000 MiB  + stored tensors    4.000 MiB
+   store out.detach()  : graph-held    0.000 MiB  + stored tensors    4.000 MiB
+   store a float stat  : graph-held    0.000 MiB  + stored tensors    0.000 MiB</pre></details>
+<p><strong>Why it fails:</strong> the stored <code>out</code> keeps the subgraph that produced it (13 MiB of saved tensors over four evaluation
+passes, on top of the 4 MiB of stored outputs). <code>.detach()</code> drops the graph but still stores activations; a scalar statistic stores
+nothing. <strong>Correct:</strong> log statistics, not tensors; if tensors are required, <code>out.detach().cpu()</code>.</p>
+
+<h3 id="4-repeated-backward-without-retain-graph">4. Repeated backward without retain_graph</h3>
+<div class="codehead"><span>p10_mistakes.py</span><a href="code/p10_mistakes.py">view file</a></div><pre><code class="language-python">print(&quot;4. Repeated backward without retain_graph&quot;)
+loss = model(x).pow(2).mean(); loss.backward()
+try:
+    loss.backward()
+except RuntimeError as e:
+    print(&quot;   &quot;, first_line(e))
+del loss</code></pre>
+<details class="output" open><summary>Captured output of p10_mistakes.py, PyTorch 2.15.0 (CPU)</summary><pre>4. Repeated backward without retain_graph
+    Trying to backward through the graph a second time (or directly access saved tensors after they have already b</pre></details>
+<p><strong>Why it fails:</strong> the first backward released the saved tensors. In training loops this error usually means the current loss is
+connected to the previous iteration's graph (a recurrent state or cached tensor not detached), not that a retain is missing.
+<strong>Correct:</strong> find the cross-iteration connection and <code>.detach()</code> it; retain only for deliberate double traversal.</p>
+
+<h3 id="5-incorrect-use-of-create-graph">5. Incorrect use of create_graph</h3>
+<div class="codehead"><span>p10_mistakes.py</span><a href="code/p10_mistakes.py">view file</a></div><pre><code class="language-python">print(&quot;5. Incorrect create_graph=True in a plain training step&quot;)
+model.zero_grad(set_to_none=True)
+m = meter()
+with warnings.catch_warnings(record=True) as w:
+    warnings.simplefilter(&quot;always&quot;)
+    with m.track():
+        loss = model(x).pow(2).mean(); loss.backward(create_graph=True)  # BAD: no higher-order grad needed
+    print(&quot;   warning:&quot;, first_line(w[0].message) if w else None)
+del loss; gc.collect()
+print(f&quot;   p.grad.requires_grad={model[0].weight.grad.requires_grad}; held via .grad -&gt; {mb(m.live_bytes)}&quot;)
+model.zero_grad(set_to_none=True); gc.collect()
+print(f&quot;   after zero_grad(set_to_none=True) -&gt; {mb(m.live_bytes)}&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p10_mistakes.py, PyTorch 2.15.0 (CPU)</summary><pre>5. Incorrect create_graph=True in a plain training step
+   warning: Using backward() with create_graph=True will create a reference cycle between the parameter and its gradient w
+   p.grad.requires_grad=True; held via .grad -&gt;    8.006 MiB
+   after zero_grad(set_to_none=True) -&gt;    0.000 MiB</pre></details>
+<p><strong>Why it fails:</strong> the backward pass is recorded, so each <code>.grad</code> has a <code>grad_fn</code> that references the
+graph, which references the parameters (a cycle, as PyTorch warns). 8 MiB stays alive until the gradients are set to <code>None</code>. Optimiser
+steps on graph-connected gradients also record more graph. <strong>Correct:</strong> <code>create_graph=True</code> only for higher-order terms,
+and preferably with <code>torch.autograd.grad(..., create_graph=True)</code>, which returns gradients instead of writing <code>.grad</code>.
+<strong>Cost:</strong> roughly 2× memory and backward time.</p>
+
+<h3 id="6-in-place-operations">6. In-place operations</h3>
+<div class="codehead"><span>p10_mistakes.py</span><a href="code/p10_mistakes.py">view file</a></div><pre><code class="language-python">print(&quot;6. In-place operations&quot;)
+w_leaf = torch.randn(3, requires_grad=True)
+try:
+    w_leaf += 1
+except RuntimeError as e:
+    print(&quot;    leaf :&quot;, first_line(e))
+a = torch.randn(3, requires_grad=True); b = a.exp(); b.add_(1)
+try:
+    b.sum().backward()
+except RuntimeError as e:
+    print(&quot;    saved:&quot;, first_line(e))
+with torch.no_grad():
+    w_leaf += 1                                                          # GOOD: optimizer-style update
+print(&quot;    torch.no_grad() update on a leaf is fine; version now&quot;, w_leaf._version)</code></pre>
+<details class="output" open><summary>Captured output of p10_mistakes.py, PyTorch 2.15.0 (CPU)</summary><pre>6. In-place operations
+    leaf : a leaf Variable that requires grad is being used in an in-place operation.
+    saved: one of the variables needed for gradient computation has been modified by an inplace operation: [torch.FloatTe
+    torch.no_grad() update on a leaf is fine; version now 1</pre></details>
+<p><strong>Why it fails:</strong> an in-place op on a leaf that requires grad would erase the value the graph starts from; an in-place op on a
+saved tensor bumps its version counter, and backward refuses to use stale values (Part 2). <strong>Correct:</strong> out-of-place ops in the
+model; in-place updates of leaves only under <code>torch.no_grad()</code> (as optimisers do). In-place is still fine, and saves memory, when
+no Node saved the overwritten tensor (for example <code>nn.ReLU(inplace=True)</code> after a Linear).</p>
+
+<h3 id="7-accidentally-disabling-gradients">7. Accidentally disabling gradients</h3>
+<div class="codehead"><span>p10_mistakes.py</span><a href="code/p10_mistakes.py">view file</a></div><pre><code class="language-python">print(&quot;7. Accidentally disabling gradients&quot;)
+torch.set_grad_enabled(False)                                            # e.g. left over from an eval helper
+loss = model(x).pow(2).mean()
+torch.set_grad_enabled(True)
+try:
+    loss.backward()
+except RuntimeError as e:
+    print(&quot;   &quot;, first_line(e))
+frozen = sum(not p.requires_grad for p in model.parameters())
+print(&quot;    guard: assert loss.requires_grad and loss.grad_fn is not None; frozen params =&quot;, frozen)</code></pre>
+<details class="output" open><summary>Captured output of p10_mistakes.py, PyTorch 2.15.0 (CPU)</summary><pre>7. Accidentally disabling gradients
+    element 0 of tensors does not require grad and does not have a grad_fn
+    guard: assert loss.requires_grad and loss.grad_fn is not None; frozen params = 0</pre></details>
+<p><strong>Why it fails:</strong> under a leftover <code>set_grad_enabled(False)</code>, <code>no_grad</code> decorator or
+<code>inference_mode</code>, nothing is recorded, so there is nothing to differentiate. Subtler versions do not raise at all: a module that
+calls <code>.detach()</code> or <code>.data</code> internally, or a parameter loaded with <code>requires_grad=False</code>, silently stops
+learning. <strong>Correct:</strong> assert <code>loss.grad_fn is not None</code> once per run, count frozen parameters at start-up, and check
+that every trainable parameter has a non-<code>None</code> <code>.grad</code> after the first backward.</p>
+
+<h3 id="8-keeping-references-to-computational-graphs">8. Keeping references to computational graphs</h3>
+<div class="codehead"><span>p10_mistakes.py</span><a href="code/p10_mistakes.py">view file</a></div><pre><code class="language-python">print(&quot;8. Keeping references to the graph on a module attribute&quot;)
+class Leaky(nn.Module):
+    def __init__(self):
+        super().__init__(); self.lin = nn.Linear(512, 512)
+    def forward(self, z):
+        self.last = torch.relu(self.lin(z))                              # BAD: attribute keeps graph
+        return self.last
+leaky = Leaky()
+m = SavedTensorMeter(exclude_params=(leaky,))
+with m.track():
+    out = leaky(x)
+del out; gc.collect()
+print(f&quot;   after `del out`, still held by leaky.last: {mb(m.live_bytes)}&quot;)
+leaky.last = None; gc.collect()
+print(f&quot;   after clearing attribute               : {mb(m.live_bytes)}&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p10_mistakes.py, PyTorch 2.15.0 (CPU)</summary><pre>8. Keeping references to the graph on a module attribute
+   after `del out`, still held by leaky.last:    2.000 MiB
+   after clearing attribute               :    0.000 MiB</pre></details>
+<p><strong>Why it fails:</strong> <code>self.last = ...</code> on a module, or attention maps cached for visualisation, outlive the step and
+pin its graph. <strong>Correct:</strong> cache <code>.detach()</code>ed tensors, or return them from <code>forward</code> and let the caller
+decide. <strong>Cost:</strong> one subgraph per module per step until the next forward overwrites it, which doubles that module's peak usage.</p>
+
+<h3 id="9-incorrect-gradient-accumulation">9. Incorrect gradient accumulation</h3>
+<div class="codehead"><span>p10_mistakes.py</span><a href="code/p10_mistakes.py">view file</a></div><pre><code class="language-python">print(&quot;9. Incorrect gradient accumulation&quot;)
+def grads(fn):
+    model.zero_grad(set_to_none=True); fn(); return model[0].weight.grad.clone()
+full = grads(lambda: model(x).pow(2).mean().backward())
+wrong = grads(lambda: [model(c).pow(2).mean().backward() for c in x.chunk(4)])
+right = grads(lambda: [(model(c).pow(2).mean() / 4).backward() for c in x.chunk(4)])
+print(f&quot;   no /k scaling : ratio to full-batch grad = {(wrong.norm() / full.norm()).item():.2f}&quot;)
+print(f&quot;   loss / k      : matches full batch -&gt; {torch.allclose(right, full, atol=1e-6)}&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p10_mistakes.py, PyTorch 2.15.0 (CPU)</summary><pre>9. Incorrect gradient accumulation
+   no /k scaling : ratio to full-batch grad = 4.00
+   loss / k      : matches full batch -&gt; True</pre></details>
+<p><strong>Why it fails:</strong> <code>AccumulateGrad</code> sums; with a mean-reduced loss per micro-batch, \(k\) micro-batches give
+\(k\times\) the full-batch gradient (measured: exactly 4.00). That is an effective learning-rate change, and it also breaks clipping thresholds.
+The other variants of this mistake are <code>zero_grad()</code> inside the micro-batch loop (only the last micro-batch survives) and forgetting
+<code>zero_grad()</code> entirely. <strong>Correct:</strong> <code>(loss / k).backward()</code>, <code>zero_grad(set_to_none=True)</code>
+after <code>step()</code>, and <code>model.no_sync()</code> under DDP for all but the last micro-batch. BatchNorm statistics still differ from a
+real large batch.</p>
+
+<h3 id="10-unnecessary-deep-copies-of-tensors">10. Unnecessary deep copies of tensors</h3>
+<div class="codehead"><span>p10_mistakes.py</span><a href="code/p10_mistakes.py">view file</a></div><pre><code class="language-python">print(&quot;10. Unnecessary (deep) copies&quot;)
+hid = model[0](x)
+try:
+    copy.deepcopy(hid)
+except RuntimeError as e:
+    print(&quot;   deepcopy non-leaf:&quot;, first_line(e))
+c1 = hid.clone()
+print(&quot;   hid.clone() stays in the graph:&quot;, type(c1.grad_fn).__name__, &quot;+ allocates&quot;, mb(c1.numel() * 4))
+c2 = hid.detach()
+print(&quot;   hid.detach() shares storage   :&quot;, c2.untyped_storage().data_ptr() == hid.untyped_storage().data_ptr(),
+      &quot;-&gt; use detach().clone() only if you will mutate it&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p10_mistakes.py, PyTorch 2.15.0 (CPU)</summary><pre>10. Unnecessary (deep) copies
+   deepcopy non-leaf: Only Tensors created explicitly by the user (graph leaves) support the deepcopy protocol at the moment.  If yo
+   hid.clone() stays in the graph: CloneBackward0 + allocates    1.000 MiB
+   hid.detach() shares storage   : True -&gt; use detach().clone() only if you will mutate it</pre></details>
+<p><strong>Why it fails:</strong> <code>copy.deepcopy</code> refuses non-leaf tensors. <code>clone()</code> allocates a full copy <em>and</em>
+stays in the graph (<code>CloneBackward0</code>). <code>torch.tensor(t)</code> copies and warns. <strong>Correct:</strong>
+<code>detach()</code> when you only read; <code>detach().clone()</code> when you will mutate; <code>deepcopy(model)</code> only for
+models (EMA, teacher snapshots), and do it outside the step. <strong>Cost:</strong> each needless clone is one activation's worth of memory and
+bandwidth.</p>
+
+<h2 id="checklist-for-a-production-training-step">Checklist for a production training step</h2>
+<pre><code class="language-python">for step, (x, y) in enumerate(loader):
+    with torch.autocast("cuda", dtype=torch.bfloat16):          # 16-bit activations in the graph
+        loss = criterion(model(x), y) / accum_steps               # scaled for accumulation
+    ctx = model.no_sync() if (step + 1) % accum_steps and is_ddp else contextlib.nullcontext()
+    with ctx:
+        loss.backward()                                           # graph freed node by node
+    if (step + 1) % accum_steps == 0:
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)  # after unscale_ if using GradScaler
+        optimizer.step()
+        optimizer.zero_grad(set_to_none=True)
+    running += loss.detach()                                      # no graph, no sync
+    if step % log_every == 0:
+        log(loss=running.item() / log_every); running.zero_()     # one sync per interval</code></pre>
+<nav class="pager" aria-label="Pager"><a href="09-observability.html"><small>Previous</small>9. Observability</a><a href="11-lab.html"><small>Next</small>11. Laboratory</a></nav>
+<footer class="site">Built from verified scripts in <a href="code/">code/</a> (PyTorch 2.15.0 (CPU)). Visual style follows the PyTorch
+documentation theme for familiarity; this is a personal study guide, not an official PyTorch page.</footer>
+</article></main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#the-memory-equation">The memory equation</a></li><li><a href="#ten-mistakes-measured">Ten mistakes, measured</a></li><li><a href="#checklist-for-a-production-training-step">Checklist for a production training step</a></li></ul></nav>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/languages/python.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],ignoredTags:['pre','code','script']})"></script>
+<script>hljs.highlightAll();</script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({startOnLoad: true, securityLevel: "strict", theme: "base",
+  themeVariables: {fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif", fontSize: "14px",
+  primaryColor: "#FFF5F2", primaryBorderColor: "#DE3412", primaryTextColor: "#222832", lineColor: "#222832",
+  secondaryColor: "#EEF2F7", tertiaryColor: "#FFFFFF"}});
+</script>
+<script>
+const links=[...document.querySelectorAll('.toc a')];const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.classList.toggle('active',l.getAttribute('href')==='#'+e.target.id));}});},{rootMargin:'-80px 0px -70% 0px'});
+document.querySelectorAll('h2[id]').forEach(h=>io.observe(h));
+</script>
+</body></html>

@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Computational graphs and Transformers | Autograd, inside out</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/styles/github.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+</head><body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar"><a class="brand" href="index.html"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="3" fill="#48566B"/><circle cx="19" cy="5" r="3" fill="#222832"/><circle cx="19" cy="19" r="3" fill="#DE3412"/><path d="M7.5 10.5 16.5 6M7.5 13.5 16.5 18" stroke="#222832" stroke-width="1.6"/></svg>Autograd, inside out</a>
+<span class="version">PyTorch 2.15</span>
+<nav aria-label="Site"><a href="index.html">Course map</a><a href="11-lab.html">Laboratory</a><a href="code/">Code</a>
+<a href="https://docs.pytorch.org/docs/2.15/notes/autograd.html">Autograd notes</a></nav></header>
+<div class="shell">
+<aside class="sidebar" aria-label="Parts"><h2>Parts</h2><ol><li><a href="01-fundamentals.html">1. Graph fundamentals</a></li><li><a href="02-pytorch-internals.html">2. PyTorch internals</a></li><li><a href="03-dynamic-graphs.html">3. Dynamic graphs</a></li><li><a href="04-lifecycle-memory.html">4. Lifecycle and memory</a></li><li><a href="05-architecture-analysis.html">5. Analysing an architecture</a></li><li><a href="06-visualization.html">6. Visualising graphs</a></li><li><a href="07-experiments.html">7. Graphs in experiments</a></li><li><a href="08-transformers.html" aria-current="page">8. Transformers</a></li><li><a href="09-observability.html">9. Observability</a></li><li><a href="10-production.html">10. Production performance</a></li><li><a href="11-lab.html">11. Laboratory</a></li><li><a href="12-synthesis.html">12. Synthesis</a></li></ol></aside>
+<main id="content"><article class="prose">
+<div class="crumb">Part 8 of 12</div>
+<h1>Computational graphs and Transformers</h1>
+<p class="lede">One attention sublayer, followed op by op through forward and backward. The backward formulas for Q, K, V and softmax are derived
+by hand and checked against autograd to \(10^{-16}\). The memory it saves is measured as a function of sequence length. FlashAttention, the KV
+cache and activation checkpointing are then placed precisely relative to the autograd graph.</p>
+
+<h2 id="forward-equations-and-shapes">Forward equations and shapes</h2>
+<p>Notation: batch \(B\), sequence length \(L\), model width \(D\), heads \(h\), head width \(d_h = D/h\).</p>
+$$Q = XW_Q,\quad K = XW_K,\quad V = XW_V \qquad (B,L,D) \to \text{split heads} \to (B,h,L,d_h)$$
+$$S = \frac{QK^\top}{\sqrt{d_h}} \in \mathbb R^{B\times h\times L\times L},\qquad P = \mathrm{softmax}_{\text{row}}(S),\qquad O = PV \in \mathbb R^{B\times h\times L\times d_h}$$
+$$A = \mathrm{concat}_h(O)\,W_O \in \mathbb R^{B\times L\times D},\qquad Y = \mathrm{LN}(X + A),\qquad Z = \mathrm{LN}\big(Y + \mathrm{FFN}(Y)\big)$$
+<p>(Post-LN is used here because it makes the residual's backward easy to read. Modern models use pre-LN, \(X + A(\mathrm{LN}(X))\), as the
+Part 5 model does. The graph analysis is the same.)</p>
+<figure><img src="assets/fig-attention-graph.svg" alt="Forward ops and output shapes (left), the VJP each backward Node computes (right), and what the explicit graph saves (bottom)." loading="lazy"><figcaption>Forward ops and output shapes (left), the VJP each backward Node computes (right), and what the explicit graph saves (bottom).</figcaption></figure>
+<p>Execution order through one full pre-LN block in training. Forward runs top to bottom and records Nodes; backward visits the same
+Nodes in reverse, summing at the two residual joins.</p>
+<pre class="mermaid">flowchart TB
+  subgraph FWD["forward (records Nodes, saves tensors)"]
+    direction TB
+    x0["x (B,L,D)"] --> ln1["LN1<br/>saves x, mean, rstd"] --> qkv["QKV projection<br/>saves LN1(x)"] --> att["attention core<br/>explicit: saves Q, K, V, P<br/>fused: saves Q, K, V, O, LSE"] --> wo["W_O<br/>saves concat(O)"] --> r1(("+ residual 1"))
+    x0 --> r1
+    r1 --> ln2["LN2"] --> f1["W1 (D→4D)<br/>saves LN2 out"] --> act["GELU<br/>saves pre-activation (B,L,4D)"] --> f2["W2 (4D→D)<br/>saves GELU out"] --> r2(("+ residual 2")) --> y["y"]
+    r1 --> r2
+  end
+  subgraph BWD["backward (reverse order, frees saved tensors as it goes)"]
+    direction TB
+    gy["dy from the loss"] --> b2["split at residual 2:<br/>dy to skip AND to FFN"] --> bf["W2ᵀ, GELU', W1ᵀ<br/>→ dW2, dW1"] --> j1(("sum into d(r1)"))
+    b2 --> j1
+    j1 --> ba["W_Oᵀ → attention VJP<br/>dV, dP, dS, dQ, dK"] --> bq["QKV ᵀ, LN1' → dW_qkv"] --> j0(("sum into dx"))
+    j1 --> j0
+  end
+  y -.loss.-> gy
+</pre>
+<div class="codehead"><span>p08_transformer.py</span><a href="code/p08_transformer.py">view file</a></div><pre><code class="language-python">&quot;&quot;&quot;Part 8 - the attention graph: shapes, hand-derived backward vs autograd, memory, FlashAttention, KV cache.&quot;&quot;&quot;
+import math
+import torch
+import torch.nn.functional as F
+from graph_utils import SavedTensorMeter, count_nodes, mb
+
+torch.manual_seed(0)
+B, L, D, H = 2, 6, 16, 4
+dh = D // H
+X = torch.randn(B, L, D, dtype=torch.float64, requires_grad=True)
+Wq, Wk, Wv, Wo = ((torch.randn(D, D, dtype=torch.float64) / math.sqrt(D)).requires_grad_() for _ in range(4))
+ln = torch.nn.LayerNorm(D, dtype=torch.float64)
+
+print(&quot;== 1. Forward with shapes ==&quot;)
+def heads(t):                                    # (B, L, D) -&gt; (B, H, L, dh)
+    return t.view(B, L, H, dh).transpose(1, 2)
+Q, K, V = heads(X @ Wq), heads(X @ Wk), heads(X @ Wv)
+S = Q @ K.transpose(-2, -1) / math.sqrt(dh)      # scores
+P = S.softmax(-1)                                # attention probabilities
+O = P @ V                                        # weighted values
+Oc = O.transpose(1, 2).reshape(B, L, D)          # concat heads
+A = Oc @ Wo                                      # output projection
+Y = ln(X + A)                                    # residual + LayerNorm (post-LN for this derivation)
+for n, t in [(&quot;X&quot;, X), (&quot;Q=XWq (heads)&quot;, Q), (&quot;S=QK^T/sqrt(dh)&quot;, S), (&quot;P=softmax(S)&quot;, P), (&quot;O=PV&quot;, O),
+             (&quot;concat(O)&quot;, Oc), (&quot;A=concat(O)Wo&quot;, A), (&quot;Y=LN(X+A)&quot;, Y)]:
+    print(f&quot;  {n:18s} {tuple(t.shape)!s:16s} grad_fn={type(t.grad_fn).__name__ if t.grad_fn else &#x27;-&#x27;}&quot;)
+print(&quot;  autograd nodes for one attention layer:&quot;, sum(count_nodes(Y.sum()).values()))</code></pre>
+<details class="output" open><summary>Captured output of p08_transformer.py, PyTorch 2.15.0 (CPU)</summary><pre>== 1. Forward with shapes ==
+  X                  (2, 6, 16)       grad_fn=-
+  Q=XWq (heads)      (2, 4, 6, 4)     grad_fn=TransposeBackward0
+  S=QK^T/sqrt(dh)    (2, 4, 6, 6)     grad_fn=DivBackward0
+  P=softmax(S)       (2, 4, 6, 6)     grad_fn=SoftmaxBackward0
+  O=PV               (2, 4, 6, 4)     grad_fn=UnsafeViewBackward0
+  concat(O)          (2, 6, 16)       grad_fn=UnsafeViewBackward0
+  A=concat(O)Wo      (2, 6, 16)       grad_fn=UnsafeViewBackward0
+  Y=LN(X+A)          (2, 6, 16)       grad_fn=NativeLayerNormBackward0
+  autograd nodes for one attention layer: 49</pre></details>
+<p>One attention sublayer at this size already records 49 Nodes, most of them views and transposes for the head split. These are cheap,
+but each is a dispatch, and on small models dispatch overhead dominates. That is one reason <code>torch.compile</code> helps more on small
+Transformers than on large ones (Part 10).</p>
+
+<h2 id="backward-derived">Backward, derived</h2>
+<p>Work backward from the upstream gradient \(\bar Y\) (written \(dY\)).</p>
+<h3 id="through-the-output-projection-and-the-weighted-values">Through the output projection and the weighted values</h3>
+$$dA = J_{\mathrm{LN}}^\top dY,\qquad dW_O = \mathrm{concat}(O)^\top dA,\qquad d\,\mathrm{concat}(O) = dA\,W_O^\top$$
+$$O = PV \;\Rightarrow\; dV = P^\top dO,\qquad dP = dO\,V^\top$$
+<h3 id="through-softmax">Through softmax</h3>
+<p>For one row, \(p_i = e^{s_i}/\sum_k e^{s_k}\) gives \(\partial p_i/\partial s_j = p_i(\delta_{ij} - p_j)\), so the Jacobian is
+\(J = \mathrm{diag}(p) - pp^\top\) (symmetric). Its VJP never forms \(J\):</p>
+$$ds = J^\top dp = p \odot dp - p\,(p^\top dp) = p \odot \big(dp - \langle dp, p\rangle \mathbf 1\big)$$
+<p>Each row of \(dS\) sums to zero (\(\sum_i p_i dp_i - \langle dp,p\rangle\sum_i p_i = 0\)). Softmax is invariant to adding a constant to its
+inputs, so its gradient has no component along \(\mathbf 1\). <code>SoftmaxBackward0</code> saves its <em>output</em> \(P\), because the formula
+needs only \(p\).</p>
+<h3 id="through-the-scores-into-q-and-k">Through the scores into Q and K</h3>
+$$S = \frac{QK^\top}{\sqrt{d_h}} \;\Rightarrow\; dQ = \frac{dS\,K}{\sqrt{d_h}},\qquad dK = \frac{dS^\top Q}{\sqrt{d_h}}$$
+$$dX = dQ\,W_Q^\top + dK\,W_K^\top + dV\,W_V^\top + \underbrace{J_{\mathrm{LN}}^\top dY}_{\text{skip edge}},\qquad dW_Q = X^\top dQ \;\;(\text{same for } K, V)$$
+<p>Note what flows where: \(dV\) depends on \(P\) (where attention looked), \(dQ\) and \(dK\) depend on \(dS\), which is non-zero only where
+the softmax is not saturated. A head whose rows of \(P\) are nearly one-hot has \(dS \approx 0\), so its \(Q\) and \(K\) projections stop learning
+while \(V\) keeps learning. This is the attention form of a dead unit, and a reason for the \(1/\sqrt{d_h}\) scale, QK-norm and logit soft-capping.</p>
+<div class="codehead"><span>p08_transformer.py</span><a href="code/p08_transformer.py">view file</a></div><pre><code class="language-python">print(&quot;\n== 2. Backward by hand vs autograd ==&quot;)
+G = torch.randn_like(Y)                          # upstream gradient dL/dY
+grads = torch.autograd.grad(Y, [Q, K, V, P, S], G, retain_graph=True)
+gQ_ag, gK_ag, gV_ag, gP_ag, gS_ag = grads
+dA = torch.autograd.grad(Y, A, G, retain_graph=True)[0]          # through LayerNorm
+dOc = dA @ Wo.T
+dO = dOc.view(B, L, H, dh).transpose(1, 2)
+dV = P.transpose(-2, -1) @ dO                    # O = P V        -&gt; dV = P^T dO
+dP = dO @ V.transpose(-2, -1)                    #                -&gt; dP = dO V^T
+dS = P * (dP - (dP * P).sum(-1, keepdim=True))   # softmax Jacobian-vector product (row-wise)
+dQ = dS @ K / math.sqrt(dh)                      # S = Q K^T/sqrt(dh) -&gt; dQ = dS K / sqrt(dh)
+dK = dS.transpose(-2, -1) @ Q / math.sqrt(dh)    #                    -&gt; dK = dS^T Q / sqrt(dh)
+for n, mine, ref in [(&quot;dV&quot;, dV, gV_ag), (&quot;dP&quot;, dP, gP_ag), (&quot;dS&quot;, dS, gS_ag), (&quot;dQ&quot;, dQ, gQ_ag), (&quot;dK&quot;, dK, gK_ag)]:
+    print(f&quot;  {n}: max |hand - autograd| = {(mine - ref).abs().max().item():.2e}&quot;)
+print(&quot;  softmax rows: each dS row sums to&quot;, f&quot;{dS.sum(-1).abs().max().item():.1e}&quot;, &quot;(gradient is orthogonal to 1)&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p08_transformer.py, PyTorch 2.15.0 (CPU)</summary><pre>== 2. Backward by hand vs autograd ==
+  dV: max |hand - autograd| = 0.00e+00
+  dP: max |hand - autograd| = 0.00e+00
+  dS: max |hand - autograd| = 1.80e-16
+  dQ: max |hand - autograd| = 1.46e-16
+  dK: max |hand - autograd| = 1.11e-16
+  softmax rows: each dS row sums to 3.6e-16 (gradient is orthogonal to 1)</pre></details>
+<p>Hand-derived and autograd gradients agree to float64 rounding. This is the general method for verifying an attention variant: derive,
+implement, compare against autograd, and for a custom kernel use <code>gradcheck</code>.</p>
+
+<h2 id="gradient-through-the-residual-connection">Gradient through the residual connection</h2>
+<div class="codehead"><span>p08_transformer.py</span><a href="code/p08_transformer.py">view file</a></div><pre><code class="language-python">print(&quot;\n== 3. Residual path: dL/dX = dL/dX(direct) + dL/dX(through attention) ==&quot;)
+gX_total = torch.autograd.grad(Y, X, G, retain_graph=True)[0]
+Xd = X.detach().requires_grad_(True)             # recompute with the residual&#x27;s skip edge only
+Y_skip = ln(Xd + A.detach())
+g_skip = torch.autograd.grad(Y_skip, Xd, G)[0]
+g_attn = gX_total - g_skip
+print(f&quot;  |dL/dX total| = {gX_total.norm():.3f} = skip term {g_skip.norm():.3f} (+) attention term {g_attn.norm():.3f}&quot;)
+print(&quot;  skip term = J_LN^T G does not depend on Wq, Wk, Wv, Wo: even if attention&#x27;s Jacobian -&gt; 0,&quot;)
+print(&quot;  this edge still delivers gradient to X. That floor is why residual stacks train at depth.&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p08_transformer.py, PyTorch 2.15.0 (CPU)</summary><pre>== 3. Residual path: dL/dX = dL/dX(direct) + dL/dX(through attention) ==
+  |dL/dX total| = 15.963 = skip term 14.043 (+) attention term 7.910
+  skip term = J_LN^T G does not depend on Wq, Wk, Wv, Wo: even if attention&#x27;s Jacobian -&gt; 0,
+  this edge still delivers gradient to X. That floor is why residual stacks train at depth.</pre></details>
+<p>The gradient reaching \(X\) is the vector sum of two terms (so the norms do not add: \(14.0\) and \(7.9\) combine to \(16.0\)). The skip term
+\(J_{\mathrm{LN}}^\top dY\) contains no attention weights. If the attention Jacobian collapsed (saturated softmax, tiny \(W_O\)), \(X\) would
+still receive this term. In a stack of \(N\) blocks, the product over layers always contains the all-skip path (Part 5, B2), which is the
+mechanism behind trainable 100-layer Transformers.</p>
+
+<h2 id="activation-memory-and-complexity">Activation memory and complexity</h2>
+<table>
+<thead><tr><th>Saved per attention layer (explicit graph)</th><th>Elements</th><th>Needed for</th></tr></thead>
+<tbody>
+<tr><td>\(X\) (or LN output)</td><td>\(BLD\)</td><td>\(dW_Q, dW_K, dW_V\)</td></tr>
+<tr><td>\(Q, K\)</td><td>\(2BLD\)</td><td>\(dK = dS^\top Q\), \(dQ = dS K\)</td></tr>
+<tr><td>\(P\)</td><td>\(BhL^2\)</td><td>softmax backward, \(dV = P^\top dO\)</td></tr>
+<tr><td>\(V\)</td><td>\(BLD\)</td><td>\(dP = dO V^\top\)</td></tr>
+<tr><td>\(\mathrm{concat}(O)\)</td><td>\(BLD\)</td><td>\(dW_O\)</td></tr>
+<tr><td>dropout mask on \(P\) (training)</td><td>\(BhL^2\) (1 byte each)</td><td>dropout backward</td></tr>
+</tbody></table>
+<p>Time: \(O(BLD^2)\) for the projections and \(O(BhL^2d_h) = O(BL^2D)\) for \(QK^\top\) and \(PV\), in each direction (backward about
+2×). Memory: \(O(BLD)\) plus \(O(BhL^2)\). For \(B = 8, L = 4096, h = 16\) in bf16, \(P\) alone is \(8\cdot16\cdot4096^2\cdot2\) bytes = 4 GiB
+<em>per layer</em>, far more than everything else in the layer (\(\approx 5BLD\cdot2\) bytes = 320 MiB at \(D = 1024\)).</p>
+<div class="codehead"><span>p08_transformer.py</span><a href="code/p08_transformer.py">view file</a></div><pre><code class="language-python">print(&quot;\n== 4. Activation memory: explicit attention vs fused SDPA (CPU flash kernel) ==&quot;)
+h, d = 4, 32
+print(&quot;    L    explicit softmax(QK^T)V   F.scaled_dot_product_attention   ratio&quot;)
+for L2 in (256, 512, 1024, 2048):
+    q, k, v = (torch.randn(1, h, L2, d, requires_grad=True) for _ in range(3))
+    m1, m2 = SavedTensorMeter(), SavedTensorMeter()
+    with m1.track():
+        o1 = ((q @ k.transpose(-2, -1)) / math.sqrt(d)).softmax(-1) @ v
+    with m2.track():
+        o2 = F.scaled_dot_product_attention(q, k, v)
+    print(f&quot;  {L2:5d}   {mb(m1.unique_bytes)}               {mb(m2.unique_bytes)}           {m1.unique_bytes / m2.unique_bytes:5.1f}x&quot;
+          f&quot;   same output: {torch.allclose(o1, o2, atol=1e-5)}&quot;)
+print(&quot;  fused node:&quot;, type(o2.grad_fn).__name__)</code></pre>
+<details class="output" open><summary>Captured output of p08_transformer.py, PyTorch 2.15.0 (CPU)</summary><pre>== 4. Activation memory: explicit attention vs fused SDPA (CPU flash kernel) ==
+    L    explicit softmax(QK^T)V   F.scaled_dot_product_attention   ratio
+    256      1.375 MiB                  0.504 MiB             2.7x   same output: True
+    512      4.750 MiB                  1.008 MiB             4.7x   same output: True
+   1024     17.500 MiB                  2.016 MiB             8.7x   same output: True
+   2048     67.000 MiB                  4.031 MiB            16.6x   same output: True
+  fused node: ScaledDotProductFlashAttentionForCpuBackward0</pre></details>
+<p>The explicit graph's memory quadruples when \(L\) doubles (1.4 → 4.8 → 17.5 → 67 MiB). <code>F.scaled_dot_product_attention</code> grows
+linearly (0.5 → 1.0 → 2.0 → 4.0 MiB). The ratio grows in proportion to \(L\), and outputs are identical. The fused path records a single
+Node, <code>ScaledDotProductFlashAttentionForCpuBackward0</code>.</p>
+
+<h2 id="how-flashattention-changes-memory-without-changing-the-objective">How FlashAttention changes memory without changing the objective</h2>
+<p>FlashAttention (Dao et al., 2022; FlashAttention-2, 2023) computes <em>exactly</em> \(O = \mathrm{softmax}(QK^\top/\sqrt{d_h})V\). It is not
+an approximation. What changes is the evaluation order and what the graph saves:</p>
+<ol>
+<li><strong>Tiling with an online softmax.</strong> Q, K, V are processed in blocks that fit in on-chip SRAM. For each query block it keeps a running
+row maximum \(m\) and running sum \(\ell\), rescaling the partial output as new key blocks arrive. \(S\) and \(P\) exist only one tile at a time
+and are never written to HBM.</li>
+<li><strong>What is saved.</strong> \(Q, K, V, O\) and the row log-sum-exp \(\mathrm{LSE} = m + \log \ell\) (\(BhL\) floats) instead of \(P\) (\(BhL^2\)).</li>
+<li><strong>Backward recomputes \(P\) tile by tile</strong> as \(P_{ij} = \exp(S_{ij} - \mathrm{LSE}_i)\). The softmax-backward term needs
+\(\mathrm{rowsum}(dP\odot P)\), which looks like it requires all of \(P\). It does not:</li>
+</ol>
+$$\sum_j dP_{ij}P_{ij} = \sum_j (dO_i\cdot V_j)\,P_{ij} = dO_i\cdot\sum_j P_{ij}V_j = dO_i\cdot O_i$$
+<p>So \(D_i = \mathrm{rowsum}(dO\odot O)\) is computed from two \(L\times d_h\) tensors, and every tile of \(dS = P\odot(dP - D)\) can be formed
+independently. Memory falls from \(O(L^2)\) to \(O(L)\). FLOPs <em>rise</em> (one extra \(QK^\top\) in backward), but wall time falls, because
+attention at these sizes is limited by memory bandwidth, not compute. In autograd terms, FlashAttention is a custom Node with a custom
+saved-tensor set, the same idea as activation checkpointing applied inside one op.</p>
+<p>In PyTorch 2.x, <code>F.scaled_dot_product_attention</code> selects among the flash, memory-efficient (xFormers-style), cuDNN and math
+backends based on device, dtype, mask and head dimension. <code>torch.nn.attention.sdpa_kernel([SDPBackend.FLASH_ATTENTION])</code> forces a
+choice for testing. <code>nn.MultiheadAttention</code> already uses SDPA internally, as the CPU Node name in Parts 5 and 6 showed.</p>
+
+<h2 id="autograd-graph-kv-cache-and-activation-checkpointing">Autograd graph, KV cache and activation checkpointing</h2>
+<div class="codehead"><span>p08_transformer.py</span><a href="code/p08_transformer.py">view file</a></div><pre><code class="language-python">print(&quot;\n== 5. KV cache is NOT part of the autograd graph ==&quot;)
+Wk2, Wv2, Wq2 = (torch.randn(D, D) for _ in range(3))
+with torch.inference_mode():
+    cache_k, cache_v, x_t = [], [], torch.randn(1, 1, D)
+    for t in range(4):                            # autoregressive decoding, one token at a time
+        cache_k.append(x_t @ Wk2); cache_v.append(x_t @ Wv2)
+        Kc, Vc = torch.cat(cache_k, 1), torch.cat(cache_v, 1)        # (1, t+1, D)
+        att = ((x_t @ Wq2) @ Kc.transpose(1, 2) / math.sqrt(D)).softmax(-1)
+        x_t = att @ Vc
+    print(f&quot;  cache K shape {tuple(Kc.shape)}  requires_grad={Kc.requires_grad}  grad_fn={Kc.grad_fn}  inference={Kc.is_inference()}&quot;)
+    print(&quot;  per step cost O(t*D) instead of recomputing O(t^2*D); memory O(layers*t*D), no saved activations&quot;)</code></pre>
+<details class="output" open><summary>Captured output of p08_transformer.py, PyTorch 2.15.0 (CPU)</summary><pre>== 5. KV cache is NOT part of the autograd graph ==
+  cache K shape (1, 4, 16)  requires_grad=False  grad_fn=None  inference=True
+  per step cost O(t*D) instead of recomputing O(t^2*D); memory O(layers*t*D), no saved activations</pre></details>
+<table>
+<thead><tr><th></th><th>Autograd graph</th><th>KV cache</th><th>Activation checkpointing</th></tr></thead>
+<tbody>
+<tr><td>Exists during</td><td>Training (and any forward with grad enabled)</td><td>Autoregressive inference</td><td>Training</td></tr>
+<tr><td>Stores</td><td>Backward Nodes plus every tensor their VJPs need</td><td>\(K, V\) of all past tokens, per layer: \(2\cdot\text{layers}\cdot B\cdot L\cdot D\)</td><td>Only the block inputs; internals are recomputed</td></tr>
+<tr><td>Purpose</td><td>Compute \(\nabla_\theta L\)</td><td>Avoid recomputing past keys and values: each new token costs \(O(LD)\) instead of \(O(L^2D)\)</td><td>Cut activation memory from \(O(N)\) to about \(O(\sqrt N)\) blocks</td></tr>
+<tr><td>Freed</td><td>During backward (saved tensors) and when the root dies (Nodes)</td><td>When the sequence ends or is evicted (paged attention)</td><td>Recomputed tensors freed right after use</td></tr>
+<tr><td>Graph-connected?</td><td>It <em>is</em> the graph</td><td>No: built under <code>inference_mode</code>, plain tensors</td><td>Modifies the graph via <code>saved_tensors_hooks</code></td></tr>
+</tbody></table>
+<p>The confusion between the first two is common because both "keep K and V around". The graph keeps them to differentiate; the cache keeps them
+to avoid recomputation and has no derivative information. A training step with teacher forcing needs no cache (all positions are computed in
+parallel); a decoding step needs no graph.</p>
+
+<h2 id="sources">Sources</h2>
+<ul>
+<li>A. Vaswani et al., "Attention Is All You Need", NeurIPS 2017.</li>
+<li>T. Dao, D. Y. Fu, S. Ermon, A. Rudra, C. Ré, "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness", NeurIPS 2022; T. Dao, "FlashAttention-2", 2023.</li>
+<li>M. N. Rabe and C. Staats, "Self-attention Does Not Need \(O(n^2)\) Memory", 2021.</li>
+<li>PyTorch, <a href="https://docs.pytorch.org/docs/2.15/generated/torch.nn.functional.scaled_dot_product_attention.html">torch.nn.functional.scaled_dot_product_attention</a>.</li>
+</ul>
+<nav class="pager" aria-label="Pager"><a href="07-experiments.html"><small>Previous</small>7. Graphs in experiments</a><a href="09-observability.html"><small>Next</small>9. Observability</a></nav>
+<footer class="site">Built from verified scripts in <a href="code/">code/</a> (PyTorch 2.15.0 (CPU)). Visual style follows the PyTorch
+documentation theme for familiarity; this is a personal study guide, not an official PyTorch page.</footer>
+</article></main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#forward-equations-and-shapes">Forward equations and shapes</a></li><li><a href="#backward-derived">Backward, derived</a></li><li><a href="#gradient-through-the-residual-connection">Gradient through the residual connection</a></li><li><a href="#activation-memory-and-complexity">Activation memory and complexity</a></li><li><a href="#how-flashattention-changes-memory-without-changing-the-objective">How FlashAttention changes memory without changing the objective</a></li><li><a href="#autograd-graph-kv-cache-and-activation-checkpointing">Autograd graph, KV cache and activation checkpointing</a></li><li><a href="#sources">Sources</a></li></ul></nav>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/highlight.js@11.11.1/lib/languages/python.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],ignoredTags:['pre','code','script']})"></script>
+<script>hljs.highlightAll();</script>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+mermaid.initialize({startOnLoad: true, securityLevel: "strict", theme: "base",
+  themeVariables: {fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif", fontSize: "14px",
+  primaryColor: "#FFF5F2", primaryBorderColor: "#DE3412", primaryTextColor: "#222832", lineColor: "#222832",
+  secondaryColor: "#EEF2F7", tertiaryColor: "#FFFFFF"}});
+</script>
+<script>
+const links=[...document.querySelectorAll('.toc a')];const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(l=>l.classList.toggle('active',l.getAttribute('href')==='#'+e.target.id));}});},{rootMargin:'-80px 0px -70% 0px'});
+document.querySelectorAll('h2[id]').forEach(h=>io.observe(h));
+</script>
+</body></html>

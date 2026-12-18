@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQL for ML and data science interviews</title>
+<meta name="claude:search" content="An interactive SQL practice workbench for data science and machine learning interviews. Pick a problem, write a query against a small sample database (users, events, labels, model predictions, A/B tests), run it in the browser and get checked against the expected result. Problems cover joins, window functions, leakage-free features, confusion matrices, lift and A/B tests. Similar to LeetCode or StrataScratch SQL drills.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&family=Martian+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#ECEFF3; --panel:#FAFBFC; --ink:#0F1B2D; --muted:#5A6A7D; --rule:#CBD3DC; --rule-soft:#DEE3E9;
+  --accent:#2A44D4; --accent-ink:#fff; --accent-wash:#E4E9FC;
+  --ok:#0F7B52; --ok-wash:#E1F3EA; --bad:#B42318; --bad-wash:#FBE9E7; --warn-wash:#FFF1CC;
+  --sans:"Familjen Grotesk",system-ui,sans-serif; --mono:"Martian Mono",ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+h1,h2,h3,p,ol,ul{margin:0}
+ol,ul{padding:0;list-style:none}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.muted{color:var(--muted)} .small{font-size:13px}
+#loading{padding:48px;color:var(--muted)}
+
+#app{display:grid;grid-template-columns:272px minmax(0,1fr) 340px;grid-template-rows:auto 1fr;height:100vh}
+header.top{grid-column:1/-1;display:flex;align-items:center;gap:24px;padding:12px 20px;background:var(--ink);color:#EEF1F6}
+header.top h1{font-size:19px;font-weight:600;letter-spacing:-.01em}
+#progress{font-size:14px;margin-left:auto;text-align:right}
+#progress .muted{color:#9DAABD}
+#bar{width:140px;height:6px;background:#2B3A52;border-radius:3px;overflow:hidden}
+#bar span{display:block;height:100%;width:0;background:#8FA2FF;transition:width .3s}
+header.top button{background:transparent;border:1px solid #3C4C66;color:#C9D3E3;padding:4px 10px;border-radius:3px;font-size:13px}
+header.top button:hover{background:#1B2B45}
+
+nav{overflow:auto;padding:16px 8px 32px 16px;border-right:1px solid var(--rule);background:var(--panel)}
+nav section+section{margin-top:20px}
+nav h2{font-size:13px;font-weight:600;color:var(--muted);padding:0 8px 6px;display:flex;justify-content:space-between}
+nav .count{font-family:var(--mono);font-size:11px}
+nav a{display:flex;gap:10px;align-items:baseline;padding:6px 8px;border-radius:3px;color:var(--ink);text-decoration:none;font-size:15px;line-height:1.3}
+nav a:hover{background:var(--accent-wash)}
+nav a.on{background:var(--ink);color:#fff}
+.mark{flex:none;width:10px;height:10px;border-radius:50%;border:1.5px solid #8795A8;transform:translateY(1px)}
+.mark.clean{background:var(--ok);border-color:var(--ok)}
+.mark.assisted{background:linear-gradient(90deg,var(--ok) 50%,transparent 50%);border-color:var(--ok)}
+nav a.on .mark{border-color:#B7C2D3} nav a.on .mark.clean,nav a.on .mark.assisted{border-color:#6FD1A6}
+
+main{overflow:auto;padding:24px 32px 56px;min-width:0}
+.head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:10px}
+.head h2{font-size:30px;line-height:1.15;font-weight:600;letter-spacing:-.02em}
+.tags{display:flex;gap:8px;font-size:13px;color:var(--muted)}
+.tags span+span::before{content:"";display:inline-block;width:1px;height:11px;background:var(--rule);margin-right:8px}
+#p-prompt{max-width:68ch;font-size:17px;line-height:1.55}
+code{font-family:var(--mono);font-size:.82em;background:var(--accent-wash);padding:1px 5px;border-radius:3px}
+.uses{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:14px 0 18px;font-size:14px;color:var(--muted)}
+.uses button,#tabs button{border:1px solid var(--rule);background:var(--panel);border-radius:3px;padding:2px 9px;font:500 12px var(--mono)}
+.uses button:hover,#tabs button:hover{border-color:var(--accent)}
+
+.editorbox{border:1px solid var(--ink);background:var(--panel);border-radius:3px}
+#editor{display:block;width:100%;min-height:210px;resize:vertical;border:0;background:transparent;padding:14px 16px;font:400 14px/1.6 var(--mono);color:var(--ink);tab-size:2}
+#editor:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent-wash)}
+.actions{display:flex;flex-wrap:wrap;gap:8px;padding:8px;border-top:1px solid var(--rule);background:#F1F4F7}
+.actions button{border:1px solid var(--rule);background:var(--panel);padding:6px 14px;border-radius:3px;font-weight:500;font-size:15px}
+.actions button:hover{border-color:var(--ink)}
+.actions .primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.actions .primary:hover{background:#1E34B0;border-color:#1E34B0}
+.actions .spacer{margin-left:auto}
+.kbd{font:400 12px var(--mono);color:var(--muted);align-self:center;padding-right:6px}
+
+#hint,#solution,#concept{margin-top:14px;padding:12px 16px;border-radius:3px;max-width:78ch}
+#hint{background:var(--warn-wash)}
+#solution{background:var(--panel);border:1px solid var(--rule)}
+#solution pre{margin:8px 0 0;font:400 13px/1.55 var(--mono);white-space:pre-wrap;overflow:auto}
+.soltop{display:flex;justify-content:space-between;align-items:center}
+.ghost{border:1px solid var(--rule);background:transparent;border-radius:3px;padding:3px 10px;font-size:13px}
+.ghost:hover{border-color:var(--ink)}
+#concept{background:var(--ok-wash);border-left:3px solid var(--ok)}
+#concept h3{font-size:15px;margin-bottom:4px}
+#concept p{max-width:70ch}
+
+.verdict{margin-top:16px;padding:12px 16px;border-radius:3px;border-left:4px solid}
+.verdict.ok{background:var(--ok-wash);border-color:var(--ok)}
+.verdict.bad{background:var(--bad-wash);border-color:var(--bad)}
+.verdict.err{background:var(--bad-wash);border-color:var(--bad);font-family:var(--mono);font-size:13px}
+.diff{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:12px}
+.diff h3{font-size:14px;margin-bottom:4px}
+.legend{margin-top:10px} .sw{display:inline-block;width:10px;height:10px;margin:0 4px 0 12px;vertical-align:-1px;border-radius:2px}
+.sw:first-child{margin-left:0}
+.sw.extra{background:#F6B9B2} .sw.missing{background:repeating-linear-gradient(45deg,#FFE08A 0 4px,#FFF1CC 4px 8px)}
+
+#output{margin-top:18px}
+.gridwrap{overflow:auto;max-height:420px;border:1px solid var(--rule);background:var(--panel);border-radius:3px;margin-top:6px}
+table.grid{border-collapse:collapse;width:100%;font:400 12.5px/1.4 var(--mono)}
+.grid th{position:sticky;top:0;background:#E7ECF1;text-align:left;font-weight:500;padding:6px 10px;border-bottom:1px solid var(--rule);white-space:nowrap}
+.grid td{padding:5px 10px;border-bottom:1px solid var(--rule-soft);white-space:nowrap}
+.grid td.num{text-align:right} .grid td.null{color:#9AA7B7}
+.grid tr.extra td{background:#FBD3CE}
+.grid tr.missing td{background:repeating-linear-gradient(45deg,#FFE08A 0 5px,#FFF1CC 5px 10px)}
+
+aside{overflow:auto;padding:16px 16px 32px;border-left:1px solid var(--rule);background:var(--panel)}
+aside h2{font-size:16px;margin-bottom:10px}
+#tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+#tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+#tabs button.used:not(.on){border-color:var(--accent);color:var(--accent)}
+.note{font-size:14px;margin-bottom:10px}
+.cols{margin-bottom:12px;border-top:1px solid var(--rule-soft)}
+.cols li{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--rule-soft);font:400 13px var(--mono)}
+.cols em{font-style:normal;color:var(--muted)}
+aside .gridwrap{max-height:none}
+
+@media (max-width:1180px){
+  #app{grid-template-columns:240px minmax(0,1fr);height:auto;min-height:100vh}
+  aside{grid-column:1/-1;border-left:0;border-top:1px solid var(--rule)}
+  nav,main{overflow:visible}
+}
+@media (max-width:760px){
+  #app{grid-template-columns:1fr}
+  header.top{flex-wrap:wrap;gap:8px 16px} #bar{display:none}
+  nav{border-right:0;border-bottom:1px solid var(--rule);max-height:240px;overflow:auto}
+  main{padding:20px 16px 40px} .head h2{font-size:25px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<p id="loading" role="status">Loading…</p>
+<div id="app" hidden>
+  <header class="top">
+    <h1>SQL for ML interviews</h1>
+    <div id="bar" aria-hidden="true"><span></span></div>
+    <div id="progress"></div>
+    <button id="resetdb" title="Restore the sample data if a query changed it">Reset database</button>
+    <button id="resetall">Reset progress</button>
+  </header>
+  <nav id="nav" aria-label="Problems"></nav>
+  <main id="main">
+    <div class="head">
+      <h2 id="p-title"></h2>
+      <div class="tags"><span id="p-tier"></span><span id="p-src"></span></div>
+    </div>
+    <p id="p-prompt"></p>
+    <div class="uses"><span>Tables used:</span><span id="p-tables"></span></div>
+    <div class="editorbox">
+      <label for="editor" class="sr" style="position:absolute;left:-9999px">SQL query</label>
+      <textarea id="editor" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+      <div class="actions">
+        <button id="run" class="primary">Run query</button>
+        <button id="check">Check answer</button>
+        <span class="kbd">Ctrl+Enter runs · Ctrl+Shift+Enter checks</span>
+        <button id="hintbtn" class="spacer">Hint</button>
+        <button id="solbtn">Solution</button>
+        <button id="clear">Clear</button>
+      </div>
+    </div>
+    <div id="hint" hidden></div>
+    <div id="verdict" class="verdict" hidden></div>
+    <div id="output"></div>
+    <div id="solution" hidden></div>
+    <div id="concept" hidden><h3>Why this comes up</h3><p id="concept-body"></p></div>
+  </main>
+  <aside aria-label="Sample database">
+    <h2>Sample database</h2>
+    <div id="tabs" role="tablist"></div>
+    <div id="schema-body"></div>
+  </aside>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-asm.js"></script>
+<script src="problems.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

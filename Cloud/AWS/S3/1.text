@@ -1,0 +1,6656 @@
+I'll structure this as a comprehensive **Amazon S3 Engineering Handbook in Markdown**, suitable for feeding directly into Claude Code to generate handwritten notes, diagrams, code examples, labs, interview questions, and production-grade implementation exercises.
+
+It will cover the complete journey: fundamentals → internals → AWS Console → CLI → Boto3 → lifecycle → security → networking → IaC → architecture → production engineering.
+
+# Amazon S3 (Simple Storage Service)
+## Complete Engineering, Architecture, Implementation & Production Handbook
+
+**Level:** Beginner → Intermediate → Advanced → Expert  
+**Focus:** Cloud Engineering, Data Engineering, AI/ML Engineering, Solution Architecture, DevOps, Production Systems  
+**Cloud Provider:** Amazon Web Services (AWS)
+
+---
+
+# TABLE OF CONTENTS
+
+1. Introduction to Amazon S3
+2. Object Storage Fundamentals
+3. S3 Architecture and Internal Concepts
+4. Bucket, Object, Key and Namespace
+5. Object Metadata, Tags and Attributes
+6. S3 Storage Classes
+7. Minimum Storage Duration and Billing
+8. S3 Lifecycle Management
+9. S3 Versioning
+10. Delete Markers and Object Recovery
+11. Multipart Upload
+12. S3 Data Operations
+13. AWS Management Console
+14. AWS CLI
+15. S3 API and REST Architecture
+16. Python SDK — Boto3
+17. Error Handling and Retry Mechanisms
+18. DNS and Networking
+19. IAM and S3 Access Management
+20. Bucket Policies and Access Points
+21. Encryption and Key Management
+22. S3 Replication
+23. S3 Event Notifications
+24. S3 Presigned URLs
+25. S3 Object Lock and Compliance
+26. S3 Performance Optimization
+27. S3 Monitoring and Observability
+28. S3 Cost Optimization
+29. Infrastructure as Code — Terraform
+30. AWS CloudFormation
+31. S3 with FastAPI
+32. S3 in Data Engineering
+33. S3 in AI/ML and GenAI Systems
+34. Production Architecture Patterns
+35. Security and Reliability Engineering
+36. Testing and Automation
+37. Troubleshooting
+38. AWS CLI Command Reference
+39. Boto3 API Reference
+40. Interview Preparation
+41. Hands-on Engineering Projects
+42. Advanced Design Problems
+43. Production Readiness Checklist
+44. Official References
+
+---
+
+# 1. INTRODUCTION TO AMAZON S3
+
+## 1.1 What is Amazon S3?
+
+Amazon S3 stands for Simple Storage Service.
+
+It is an AWS-managed object storage service designed to store and retrieve virtually unlimited amounts of data.
+
+S3 can store:
+
+- CSV files
+- Excel files
+- JSON documents
+- Images
+- Videos
+- PDFs
+- Parquet datasets
+- ML model checkpoints
+- Application logs
+- Database backups
+- Data lake files
+- Audio files
+- Training datasets
+- Embedding files
+- Application artifacts
+
+S3 is commonly used as the central storage layer in cloud architectures.
+
+### Core characteristics
+
+| Characteristic | Explanation |
+|---|---|
+| Storage type | Object storage |
+| Scalability | Automatically scales with stored data |
+| Durability | Designed for 99.999999999% durability for S3 Standard |
+| Availability | Depends on storage class |
+| Namespace | Flat object namespace |
+| Access | HTTP/HTTPS APIs |
+| Authentication | IAM, roles and supported authorization mechanisms |
+| Encryption | Server-side and client-side encryption options |
+| Cost | Pay for storage and applicable operations |
+| Automation | Lifecycle policies, events and APIs |
+
+## 1.2 Why do we need S3?
+
+Consider an enterprise AI application.
+
+It receives thousands of files from different business systems.
+
+Where should we store them?
+
+Possible options:
+
+1. Local filesystem.
+2. Database.
+3. EC2 instance storage.
+4. EBS volume.
+5. EFS.
+6. S3.
+
+For unstructured files, datasets, backups and model artifacts, S3 is often an appropriate choice.
+
+Reasons:
+
+- No need to provision storage capacity in advance.
+- Storage is decoupled from compute.
+- Applications can access objects through APIs.
+- Supports different storage classes.
+- Integrates with AWS services.
+- Supports lifecycle-based cost optimization.
+- Provides high durability.
+
+## 1.3 Object Storage vs Block Storage vs File Storage
+
+This is a fundamental cloud architecture concept.
+
+| Feature | Object Storage | Block Storage | File Storage |
+|---|---|---|---|
+| AWS service | S3 | EBS | EFS |
+| Data representation | Objects | Blocks | Files/directories |
+| Access | API/HTTP | Attached volume | File protocol |
+| Typical use | Data lakes, backups | OS disks, databases | Shared application files |
+| Namespace | Bucket + key | Volume blocks | Directory hierarchy |
+| Shared access | API-based | Attachment-dependent | Shared filesystem |
+
+### Object storage
+
+Example:
+
+```text
+Bucket: enterprise-data
+
+Object:
+raw/inventory.csv
+```
+
+The application accesses the object using its key.
+
+### Block storage
+
+Example:
+
+```text
+EC2 Instance
+    |
+    v
+EBS Volume
+    |
+    v
+Block Device
+    |
+    v
+Filesystem
+```
+
+The operating system reads and writes blocks.
+
+### File storage
+
+Example:
+
+```text
+/shared-data/
+    |
+    ├── inventory.csv
+    ├── demand.csv
+    └── reports/
+```
+
+Multiple compute instances can access a shared filesystem.
+
+### Interview question
+
+Why should you not directly replace an EBS volume with S3 for a database?
+
+Because S3 provides object operations rather than low-latency block-device semantics required by typical database storage engines.
+
+---
+
+# 2. OBJECT STORAGE FUNDAMENTALS
+
+## 2.1 The S3 hierarchy
+
+S3 uses the following conceptual model:
+
+```text
+AWS ACCOUNT
+    |
+    v
+S3 SERVICE
+    |
+    v
+BUCKET
+    |
+    v
+OBJECT
+    |
+    +-----------------------+
+    |           |           |
+    v           v           v
+   KEY         DATA       METADATA
+```
+
+An object contains:
+
+1. Object data.
+2. Object key.
+3. System metadata.
+4. User-defined metadata.
+5. Version ID, when versioning is enabled.
+6. Associated tags and other object attributes.
+
+## 2.2 Bucket
+
+A bucket is a logical container for objects.
+
+Example:
+
+```text
+sentinel-production-data
+```
+
+A bucket belongs to an AWS account and is created in an AWS Region.
+
+Bucket naming:
+
+- Generally 3–63 characters.
+- Lowercase letters and numbers.
+- Hyphens and periods are allowed subject to naming restrictions.
+- No spaces.
+- General-purpose bucket names must be globally unique within the AWS partition.
+- Bucket names cannot be changed after creation.
+
+Example:
+
+```text
+sentinel-dev-data
+sentinel-prod-data
+pharma-analytics-storage
+enterprise-ml-artifacts
+```
+
+Avoid putting confidential information in bucket names.
+
+## 2.3 Object
+
+An object represents stored data.
+
+Example:
+
+```text
+inventory.csv
+```
+
+S3 does not require the content to be a particular file format.
+
+An object can contain arbitrary bytes.
+
+Examples:
+
+- CSV
+- JSON
+- PDF
+- JPEG
+- Parquet
+- PKL
+- TAR
+- ZIP
+
+## 2.4 Object Key
+
+The object key uniquely identifies an object within a bucket.
+
+Example:
+
+```text
+Bucket:
+sentinel-prod
+
+Object key:
+raw/inventory.csv
+```
+
+The complete object identity is:
+
+```text
+Bucket + Object Key + Version ID
+```
+
+The version ID is relevant when versioning is enabled.
+
+### Key naming
+
+```text
+raw/inventory.csv
+processed/inventory.parquet
+models/forecasting.pkl
+logs/application.log
+```
+
+Object keys:
+
+- Are case-sensitive.
+- Can contain Unicode characters.
+- Have a maximum length of 1,024 bytes.
+- Include the entire prefix and filename.
+
+## 2.5 Folder vs Flat Namespace
+
+This is one of the most important S3 concepts.
+
+S3 uses a flat object namespace.
+
+It does not have traditional physical folders in general-purpose buckets.
+
+Example:
+
+```text
+Bucket: sentinel-prod
+
+raw/inventory.csv
+raw/demand.csv
+processed/inventory.parquet
+models/model.pkl
+```
+
+The apparent folders are represented through prefixes.
+
+For example:
+
+```text
+raw/inventory.csv
+```
+
+The key is the complete string.
+
+```text
+raw/                 = Prefix
+inventory.csv        = Final part of key
+```
+
+The AWS Console displays prefixes as folders for usability.
+
+### Why does this matter?
+
+Lifecycle rules, object listing, permissions and application logic often operate on prefixes.
+
+For example:
+
+```python
+s3.list_objects_v2(
+    Bucket="sentinel-prod",
+    Prefix="raw/"
+)
+```
+
+This lists objects whose keys begin with `raw/`.
+
+---
+
+# 3. S3 ARCHITECTURE AND INTERNAL CONCEPTS
+
+## 3.1 Conceptual architecture
+
+```text
+                 CLIENT
+                   |
+          +--------+--------+
+          |        |        |
+          v        v        v
+        CLI      Boto3    REST API
+          |        |        |
+          +--------+--------+
+                   |
+                   v
+              HTTPS REQUEST
+                   |
+                   v
+             AWS S3 SERVICE
+                   |
+          +--------+--------+
+          |        |        |
+          v        v        v
+       AUTH     STORAGE   METADATA
+          |        |        |
+          +--------+--------+
+                   |
+                   v
+              S3 BUCKET
+                   |
+                   v
+                OBJECTS
+```
+
+This is a conceptual architecture, not a complete depiction of AWS internal implementation.
+
+## 3.2 Data plane vs Control plane
+
+Understand this distinction.
+
+### Data plane
+
+Operations involving object data.
+
+Examples:
+
+- PutObject
+- GetObject
+- DeleteObject
+- CopyObject
+- ListObjectsV2
+
+### Control plane / management operations
+
+Operations involving bucket and service configuration.
+
+Examples:
+
+- CreateBucket
+- PutBucketVersioning
+- PutBucketEncryption
+- PutBucketLifecycleConfiguration
+- PutBucketPolicy
+
+### Why distinguish them?
+
+A workload may have permission to upload objects but not permission to change bucket encryption or lifecycle configuration.
+
+This supports separation of duties.
+
+## 3.3 Strong consistency
+
+Amazon S3 provides strong read-after-write consistency for object PUT and DELETE operations.
+
+For example:
+
+```text
+1. Upload inventory.csv
+2. Upload returns success
+3. Immediately GET inventory.csv
+4. Latest successfully written data is returned
+```
+
+You do not need to implement an application-level waiting period for ordinary S3 read-after-write visibility.
+
+Updates to one key are atomic: a reader receives an old or new object version, not a partially written object.
+
+---
+
+# 4. OBJECT METADATA, TAGS AND ATTRIBUTES
+
+## 4.1 Metadata
+
+Metadata means data about the object.
+
+Example:
+
+```text
+Object:
+inventory.csv
+
+Metadata:
+Content-Type: text/csv
+Content-Length: 25000
+Last-Modified: timestamp
+ETag: object identifier/checksum-related value
+```
+
+Metadata describes the stored object.
+
+## 4.2 Metadata categories
+
+### A. System metadata
+
+Managed by S3.
+
+Examples:
+
+- Content-Length
+- Last-Modified
+- ETag
+- VersionId
+- ServerSideEncryption
+- StorageClass
+
+Some system metadata fields can be set or influenced during object upload.
+
+### B. User-defined metadata
+
+Custom key-value pairs supplied by the application.
+
+Example:
+
+```text
+project = sentinel
+environment = production
+source = SAP
+data_type = inventory
+```
+
+Python:
+
+```python
+s3.put_object(
+    Bucket="sentinel-prod",
+    Key="raw/inventory.csv",
+    Body=b"product,quantity\nA,100",
+    Metadata={
+        "project": "sentinel",
+        "environment": "production"
+    }
+)
+```
+
+Retrieve:
+
+```python
+response = s3.head_object(
+    Bucket="sentinel-prod",
+    Key="raw/inventory.csv"
+)
+
+print(response["Metadata"])
+```
+
+### C. Object Tags
+
+Tags are key-value labels attached to objects.
+
+Example:
+
+```text
+project = sentinel
+environment = production
+retention = historical
+```
+
+Python:
+
+```python
+s3.put_object_tagging(
+    Bucket="sentinel-prod",
+    Key="raw/inventory.csv",
+    Tagging={
+        "TagSet": [
+            {
+                "Key": "project",
+                "Value": "sentinel"
+            },
+            {
+                "Key": "environment",
+                "Value": "production"
+            }
+        ]
+    }
+)
+```
+
+Retrieve:
+
+```python
+response = s3.get_object_tagging(
+    Bucket="sentinel-prod",
+    Key="raw/inventory.csv"
+)
+
+print(response["TagSet"])
+```
+
+## 4.3 Metadata vs Tags
+
+| Feature | Metadata | Tags |
+|---|---|---|
+| Purpose | Describe object | Classify object |
+| Structure | Key-value | Key-value |
+| Set at upload | Yes | Yes |
+| Can be updated independently | Generally requires object metadata replacement/copy operation | Yes |
+| Lifecycle filtering | Not directly | Yes |
+| IAM policy conditions | Not generally used as object tags | Supported in applicable policies |
+| Maximum count | Custom metadata limits apply | Up to 10 tags per object |
+
+### Engineering recommendation
+
+Use metadata for descriptive information.
+
+Use tags for classification, lifecycle filtering and applicable access-control conditions.
+
+Do not use S3 metadata as a replacement for a searchable business database.
+
+---
+
+# 5. S3 STORAGE CLASSES
+
+## 5.1 What is a storage class?
+
+A storage class defines how S3 stores and serves an object based on access requirements, resilience, retrieval latency and cost.
+
+Your core principle:
+
+```text
+HOT DATA
+Frequently accessed
+        |
+        v
+Higher storage cost
+Fast access
+        |
+        v
+COLD DATA
+Rarely accessed
+        |
+        v
+Lower storage cost
+Potentially slower retrieval
+```
+
+Important:
+
+Storage price, retrieval latency, retrieval charges and availability are separate dimensions.
+
+## 5.2 Main S3 Storage Classes
+
+| Storage Class | Access Pattern | Retrieval | Minimum Duration |
+|---|---|---|---|
+| S3 Standard | Frequent | Milliseconds | None |
+| S3 Intelligent-Tiering | Unknown or changing | Depends on tier | None |
+| S3 Standard-IA | Infrequent | Milliseconds | 30 days |
+| S3 One Zone-IA | Infrequent, recreatable | Milliseconds | 30 days |
+| S3 Glacier Instant Retrieval | Archive, immediate access | Milliseconds | 90 days |
+| S3 Glacier Flexible Retrieval | Archive | Minutes to hours | 90 days |
+| S3 Glacier Deep Archive | Long-term archive | Hours | 180 days |
+| S3 Express One Zone | Very frequent, latency-sensitive workloads | Milliseconds, single-digit millisecond request latency design target | No equivalent IA/Glacier minimum |
+
+Check current regional availability and pricing before choosing a class.
+
+## 5.3 S3 Standard
+
+Use when:
+
+- Objects are frequently accessed.
+- Applications need immediate access.
+- Data is part of active workloads.
+
+Examples:
+
+- Current inventory data.
+- Application configuration.
+- Active model artifacts.
+- Recent analytics datasets.
+
+## 5.4 S3 Intelligent-Tiering
+
+Designed for unknown, changing or unpredictable access patterns.
+
+It automatically moves eligible objects between access tiers based on access patterns.
+
+Important tiers include:
+
+- Frequent Access.
+- Infrequent Access.
+- Archive Instant Access.
+- Optional Archive Access.
+- Optional Deep Archive Access.
+
+Archive tiers may require restore operations.
+
+Intelligent-Tiering has monitoring and automation charges for eligible objects, but no retrieval charges for its access tiers.
+
+## 5.5 S3 Standard-IA
+
+Use when:
+
+- Data is rarely accessed.
+- Data must remain immediately retrievable.
+- Objects are expected to remain stored for at least 30 days.
+
+There are retrieval charges.
+
+Objects smaller than 128 KB are billed as 128 KB in this class.
+
+## 5.6 S3 One Zone-IA
+
+Stores data in one Availability Zone.
+
+It costs less than Standard-IA but is less resilient to the loss of that AZ.
+
+Use only when the data can be recreated or another durable copy exists.
+
+## 5.7 Glacier Storage Classes
+
+### Glacier Instant Retrieval
+
+- Archive data.
+- Millisecond retrieval.
+- Minimum storage duration: 90 days.
+
+### Glacier Flexible Retrieval
+
+- Archive data.
+- Retrieval options ranging from minutes to hours.
+- Minimum storage duration: 90 days.
+
+### Glacier Deep Archive
+
+- Long-term archival.
+- Lowest storage pricing among the main S3 archival classes.
+- Retrieval typically takes hours.
+- Minimum storage duration: 180 days.
+
+## 5.8 Minimum Storage Duration
+
+This is different from retention policy.
+
+Minimum storage duration determines the minimum period for which storage charges apply.
+
+Example:
+
+```text
+Storage Class: STANDARD_IA
+Minimum duration: 30 days
+
+Upload: Day 0
+Delete: Day 10
+
+Billing:
+10 days actual storage
++ prorated early deletion charge
+for remaining 20 days
+```
+
+| Storage Class | Minimum Duration |
+|---|---:|
+| Standard | None |
+| Intelligent-Tiering | None |
+| Standard-IA | 30 days |
+| One Zone-IA | 30 days |
+| Glacier Instant Retrieval | 90 days |
+| Glacier Flexible Retrieval | 90 days |
+| Glacier Deep Archive | 180 days |
+
+Other cost considerations:
+
+- Minimum billable object size.
+- Retrieval requests.
+- Data retrieval volume.
+- Transition requests.
+- Data transfer.
+- Monitoring and automation.
+- Early deletion charges.
+
+Do not select a cold storage class solely because its storage price is lower.
+
+---
+
+# 6. S3 LIFECYCLE MANAGEMENT
+
+## 6.1 What is a Lifecycle Configuration?
+
+A lifecycle configuration contains rules that automate object management.
+
+Primary operations:
+
+1. Transition.
+2. Expiration.
+3. Noncurrent version transition.
+4. Noncurrent version expiration.
+5. Delete expired delete markers.
+6. Abort incomplete multipart uploads.
+
+## 6.2 Lifecycle rule structure
+
+```text
+BUCKET
+  |
+  v
+LIFECYCLE CONFIGURATION
+  |
+  +------------------------+
+  |                        |
+  v                        v
+RULE 1                   RULE 2
+  |                        |
+  v                        v
+FILTER                   FILTER
+  |                        |
+  v                        v
+PREFIX                   TAG
+  |                        |
+  v                        v
+ACTIONS                  ACTIONS
+```
+
+A bucket can have up to 1,000 lifecycle rules.
+
+## 6.3 Lifecycle filters
+
+Rules can target objects using:
+
+- Prefix.
+- Object tags.
+- Object size.
+- Combination of prefix, tags and size.
+
+Example:
+
+```text
+Prefix: raw/
+Tag: environment=production
+```
+
+The rule affects matching objects.
+
+## 6.4 Transition Action
+
+Transition changes the storage class of an object.
+
+Example:
+
+```text
+Day 0
+  |
+  v
+S3 Standard
+  |
+  | Day 30
+  v
+S3 Standard-IA
+  |
+  | Day 90
+  v
+Glacier Flexible Retrieval
+  |
+  | Day 180
+  v
+Deep Archive
+```
+
+The days in a lifecycle rule are generally measured from object creation for current-version transitions.
+
+They are not necessarily durations spent in the preceding class.
+
+Check transition eligibility and minimum-duration rules.
+
+## 6.5 Expiration Action
+
+Automatically expires objects after a specified age.
+
+Example:
+
+```text
+logs/application.log
+
+Day 0: Upload
+Day 365: Eligible for expiration
+```
+
+In a versioned bucket, expiration of the current version generally creates a delete marker.
+
+It does not automatically erase every historical version.
+
+## 6.6 Noncurrent Version Transition
+
+When versioning is enabled, old versions can be moved to colder storage.
+
+Example:
+
+```text
+inventory.csv
+
+Version 1: Original
+Version 2: Updated
+Version 3: Current
+```
+
+Versions 1 and 2 are noncurrent.
+
+A lifecycle rule can transition them to archival storage.
+
+## 6.7 Noncurrent Version Expiration
+
+Permanently removes old versions after the configured retention period.
+
+Be careful: this is destructive.
+
+## 6.8 Incomplete Multipart Upload Cleanup
+
+Multipart uploads that are initiated but never completed can consume storage.
+
+Configure automatic abortion after a defined number of days.
+
+Example:
+
+```text
+AbortIncompleteMultipartUpload:
+    DaysAfterInitiation: 7
+```
+
+## 6.9 Lifecycle JSON Example
+
+```json
+{
+  "Rules": [
+    {
+      "ID": "archive-raw",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "raw/"
+      },
+      "Transitions": [
+        {
+          "Days": 30,
+          "StorageClass": "STANDARD_IA"
+        },
+        {
+          "Days": 90,
+          "StorageClass": "GLACIER"
+        }
+      ]
+    },
+    {
+      "ID": "expire-logs",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "logs/"
+      },
+      "Expiration": {
+        "Days": 365
+      }
+    },
+    {
+      "ID": "abort-incomplete-uploads",
+      "Status": "Enabled",
+      "Filter": {},
+      "AbortIncompleteMultipartUpload": {
+        "DaysAfterInitiation": 7
+      }
+    }
+  ]
+}
+```
+
+Note: Transition rules must be checked against class-specific minimum durations and small-object transition restrictions. Since September 2024, the default behavior prevents transitions for objects smaller than 128 KB.
+
+---
+
+# 7. S3 VERSIONING
+
+## 7.1 What is versioning?
+
+Versioning allows S3 to retain multiple variants of an object under the same key.
+
+Example:
+
+```text
+Bucket: sentinel-prod
+
+Key: raw/inventory.csv
+
+Version 1: Initial upload
+Version 2: Updated inventory
+Version 3: Latest inventory
+```
+
+Each version has a unique version ID.
+
+## 7.2 Why enable versioning?
+
+- Recover overwritten objects.
+- Recover deleted objects.
+- Preserve historical files.
+- Support data recovery.
+- Protect against accidental application updates.
+
+## 7.3 Enable using CLI
+
+```bash
+aws s3api put-bucket-versioning \
+  --bucket sentinel-prod \
+  --versioning-configuration Status=Enabled
+```
+
+## 7.4 Enable using Boto3
+
+```python
+s3.put_bucket_versioning(
+    Bucket="sentinel-prod",
+    VersioningConfiguration={
+        "Status": "Enabled"
+    }
+)
+```
+
+## 7.5 Retrieve object versions
+
+CLI:
+
+```bash
+aws s3api list-object-versions \
+  --bucket sentinel-prod \
+  --prefix raw/inventory.csv
+```
+
+Python:
+
+```python
+response = s3.list_object_versions(
+    Bucket="sentinel-prod",
+    Prefix="raw/inventory.csv"
+)
+
+for version in response.get("Versions", []):
+    print(
+        version["VersionId"],
+        version["IsLatest"],
+        version["LastModified"]
+    )
+```
+
+## 7.6 Delete markers
+
+When versioning is enabled, a normal delete generally creates a delete marker.
+
+Conceptually:
+
+```text
+Version 1: Original object
+Version 2: Updated object
+Delete Marker: Current state
+```
+
+The object appears deleted in normal listings, but older versions remain recoverable.
+
+To permanently delete a particular version, specify its version ID.
+
+---
+
+# 8. MULTIPART UPLOAD
+
+## 8.1 What is multipart upload?
+
+Multipart upload divides a large object into smaller parts.
+
+Each part is uploaded independently.
+
+After all parts are uploaded, S3 assembles them into the final object.
+
+```text
+Large Dataset: 20 GB
+        |
+        v
+   Multipart Upload
+        |
+   +----+----+----+
+   |    |    |    |
+   v    v    v    v
+ Part1 Part2 Part3 Part4
+   |    |    |    |
+   +----+----+----+
+        |
+        v
+ CompleteMultipartUpload
+        |
+        v
+   Final S3 Object
+```
+
+Benefits:
+
+- Parallel uploads.
+- Better throughput.
+- Retry failed parts independently.
+- Resume interrupted uploads.
+- Suitable for large files.
+
+## 8.2 Important limits
+
+Common S3 multipart constraints:
+
+- Maximum object size: 48.8 TiB.
+- Maximum parts: 10,000.
+- Part size: 5 MiB to 5 GiB.
+- Last part can be smaller than 5 MiB.
+- Consider multipart upload for objects around 100 MB and larger.
+
+## 8.3 Boto3 multipart handling
+
+For most applications, use:
+
+```python
+s3.upload_file(
+    "large_dataset.parquet",
+    "sentinel-prod",
+    "raw/large_dataset.parquet"
+)
+```
+
+Boto3's managed transfer utility automatically handles multipart uploads when appropriate.
+
+Advanced transfer configuration:
+
+```python
+from boto3.s3.transfer import TransferConfig
+
+config = TransferConfig(
+    multipart_threshold=100 * 1024 * 1024,
+    multipart_chunksize=16 * 1024 * 1024,
+    max_concurrency=10,
+    use_threads=True
+)
+
+s3.upload_file(
+    "large_dataset.parquet",
+    "sentinel-prod",
+    "raw/large_dataset.parquet",
+    Config=config
+)
+```
+
+---
+
+# 9. AWS MANAGEMENT CONSOLE
+
+## 9.1 Create a bucket
+
+Navigation:
+
+```text
+AWS Console
+   |
+   v
+Amazon S3
+   |
+   v
+Buckets
+   |
+   v
+Create bucket
+```
+
+Configure:
+
+- Bucket name.
+- AWS Region.
+- Object Ownership.
+- Block Public Access.
+- Versioning.
+- Default encryption.
+
+## 9.2 Bucket Management tabs
+
+Important console sections:
+
+| Section | Purpose |
+|---|---|
+| Objects | Upload, download and delete |
+| Properties | Bucket configuration |
+| Permissions | Access control |
+| Metrics | Storage and activity information |
+| Management | Lifecycle, replication and inventory |
+| Access Points | Simplified application access |
+
+## 9.3 Management → Lifecycle Rules
+
+Navigation:
+
+```text
+S3
+ |
+ v
+Buckets
+ |
+ v
+Select Bucket
+ |
+ v
+Management
+ |
+ v
+Lifecycle Rules
+ |
+ v
+Create Lifecycle Rule
+```
+
+Configure:
+
+1. Rule name.
+2. Rule scope.
+3. Prefix/tag/size filters.
+4. Transition current versions.
+5. Transition noncurrent versions.
+6. Expiration.
+7. Incomplete multipart cleanup.
+
+## 9.4 Permissions tab
+
+Configure:
+
+- Bucket policy.
+- Block Public Access.
+- Object Ownership.
+- Access Points.
+
+## 9.5 Properties tab
+
+Configure:
+
+- Versioning.
+- Default encryption.
+- Static website hosting.
+- Event notifications.
+- Transfer acceleration.
+- Object Lock, when supported and configured.
+
+---
+
+# 10. AWS CLI — COMPLETE S3 HANDLING
+
+## 10.1 Install AWS CLI
+
+Check:
+
+```bash
+aws --version
+```
+
+## 10.2 Configure credentials
+
+```bash
+aws configure
+```
+
+Configure:
+
+- Access Key ID, if using access-key authentication.
+- Secret Access Key.
+- Default region.
+- Output format.
+
+Prefer IAM roles or IAM Identity Center for supported environments.
+
+## 10.3 Verify identity
+
+```bash
+aws sts get-caller-identity
+```
+
+## 10.4 List buckets
+
+```bash
+aws s3 ls
+```
+
+## 10.5 Create bucket
+
+For a region other than us-east-1:
+
+```bash
+aws s3api create-bucket \
+  --bucket sentinel-prod-example-12345 \
+  --region ap-south-1 \
+  --create-bucket-configuration LocationConstraint=ap-south-1
+```
+
+## 10.6 List objects
+
+```bash
+aws s3 ls s3://sentinel-prod-example-12345/
+```
+
+Recursive:
+
+```bash
+aws s3 ls s3://sentinel-prod-example-12345/ \
+  --recursive
+```
+
+## 10.7 Create local file
+
+```bash
+echo "dummy AWS lab content" > local-test.txt
+```
+
+## 10.8 Upload
+
+```bash
+aws s3 cp local-test.txt \
+  s3://sentinel-prod-example-12345/raw/
+```
+
+## 10.9 Download
+
+```bash
+aws s3 cp \
+  s3://sentinel-prod-example-12345/raw/local-test.txt \
+  ./downloaded.txt
+```
+
+## 10.10 Upload directory
+
+```bash
+aws s3 cp ./datasets/ \
+  s3://sentinel-prod-example-12345/raw/ \
+  --recursive
+```
+
+## 10.11 Synchronize
+
+Local to S3:
+
+```bash
+aws s3 sync ./datasets/ \
+  s3://sentinel-prod-example-12345/datasets/
+```
+
+S3 to local:
+
+```bash
+aws s3 sync \
+  s3://sentinel-prod-example-12345/datasets/ \
+  ./datasets/
+```
+
+Dry run:
+
+```bash
+aws s3 sync ./datasets/ \
+  s3://sentinel-prod-example-12345/datasets/ \
+  --dryrun
+```
+
+Delete destination files that no longer exist in source:
+
+```bash
+aws s3 sync ./datasets/ \
+  s3://sentinel-prod-example-12345/datasets/ \
+  --delete
+```
+
+Use `--delete` cautiously.
+
+## 10.12 Delete object
+
+```bash
+aws s3 rm \
+  s3://sentinel-prod-example-12345/raw/local-test.txt
+```
+
+Recursive:
+
+```bash
+aws s3 rm \
+  s3://sentinel-prod-example-12345/temp/ \
+  --recursive
+```
+
+## 10.13 Move object
+
+```bash
+aws s3 mv \
+  s3://sentinel-prod-example-12345/raw/data.csv \
+  s3://sentinel-prod-example-12345/processed/data.csv
+```
+
+A move is generally implemented through copy followed by delete.
+
+## 10.14 Inspect object
+
+```bash
+aws s3api head-object \
+  --bucket sentinel-prod-example-12345 \
+  --key raw/data.csv
+```
+
+## 10.15 Configure versioning
+
+```bash
+aws s3api put-bucket-versioning \
+  --bucket sentinel-prod-example-12345 \
+  --versioning-configuration Status=Enabled
+```
+
+## 10.16 Configure encryption
+
+```bash
+aws s3api put-bucket-encryption \
+  --bucket sentinel-prod-example-12345 \
+  --server-side-encryption-configuration '{
+    "Rules": [
+      {
+        "ApplyServerSideEncryptionByDefault": {
+          "SSEAlgorithm": "AES256"
+        }
+      }
+    ]
+  }'
+```
+
+## 10.17 Configure lifecycle
+
+```bash
+aws s3api put-bucket-lifecycle-configuration \
+  --bucket sentinel-prod-example-12345 \
+  --lifecycle-configuration file://lifecycle.json
+```
+
+Important: This replaces the complete existing lifecycle configuration. Retrieve and merge existing rules before modifying production configurations.
+
+## 10.18 High-level vs low-level CLI
+
+| High-level | Low-level |
+|---|---|
+| aws s3 ls | aws s3api list-objects-v2 |
+| aws s3 cp | aws s3api put-object |
+| aws s3 rm | aws s3api delete-object |
+| aws s3 sync | Multiple API operations |
+| aws s3 mv | CopyObject + DeleteObject |
+| aws s3 mb | aws s3api create-bucket |
+
+High-level commands simplify file handling.
+
+Low-level commands provide direct access to S3 API operations.
+
+---
+
+# 11. S3 API AND REST ARCHITECTURE
+
+S3 exposes HTTP-based APIs.
+
+Common operations:
+
+| HTTP Method | S3 Operation | Purpose |
+|---|---|---|
+| PUT | PutObject | Upload |
+| GET | GetObject | Download |
+| HEAD | HeadObject | Inspect metadata |
+| DELETE | DeleteObject | Delete |
+| GET | ListObjectsV2 | List objects |
+
+Example conceptual request:
+
+```http
+PUT /raw/inventory.csv HTTP/1.1
+Host: sentinel-prod.s3.us-east-1.amazonaws.com
+Content-Type: text/csv
+Authorization: AWS4-HMAC-SHA256 ...
+```
+
+AWS requests are authenticated using AWS Signature Version 4 in typical S3 request flows.
+
+The request includes:
+
+- HTTP method.
+- URI.
+- Query parameters.
+- Headers.
+- Payload hash.
+- Timestamp.
+- Credential scope.
+- Cryptographic signature.
+
+---
+
+# 12. PYTHON SDK — BOTO3
+
+## 12.1 What is Boto3?
+
+Boto3 is the AWS SDK for Python.
+
+It allows Python applications to interact with AWS services.
+
+Examples:
+
+- S3.
+- EC2.
+- Lambda.
+- SQS.
+- SNS.
+- DynamoDB.
+- CloudWatch.
+- STS.
+
+Install:
+
+```bash
+pip install boto3
+```
+
+## 12.2 Client vs Resource
+
+### Client
+
+```python
+import boto3
+
+s3 = boto3.client("s3")
+```
+
+Low-level interface.
+
+It closely exposes AWS service operations.
+
+### Resource
+
+```python
+s3_resource = boto3.resource("s3")
+```
+
+Higher-level object-oriented interface.
+
+Example:
+
+```python
+bucket = s3_resource.Bucket("sentinel-prod")
+
+for obj in bucket.objects.all():
+    print(obj.key)
+```
+
+### When to use which?
+
+Prefer clients for:
+
+- Full API coverage.
+- Explicit API parameters.
+- Service operations.
+- Fine-grained control.
+
+Resources can be convenient for object-oriented workflows, but not every S3 feature is exposed through the resource abstraction.
+
+## 12.3 Create S3 client
+
+```python
+import boto3
+
+s3 = boto3.client(
+    "s3",
+    region_name="us-east-1"
+)
+```
+
+Credentials can come from:
+
+- Environment variables.
+- Shared credentials file.
+- AWS configuration profiles.
+- IAM Identity Center.
+- Container credentials.
+- EC2 instance profiles.
+- Other supported credential providers.
+
+Avoid hardcoding credentials.
+
+## 12.4 List buckets
+
+```python
+response = s3.list_buckets()
+
+for bucket in response["Buckets"]:
+    print(bucket["Name"])
+```
+
+## 12.5 Create bucket
+
+```python
+s3.create_bucket(
+    Bucket="sentinel-prod-example-12345",
+    CreateBucketConfiguration={
+        "LocationConstraint": "ap-south-1"
+    }
+)
+```
+
+For us-east-1, the `CreateBucketConfiguration` parameter is omitted.
+
+## 12.6 Upload object
+
+```python
+s3.upload_file(
+    "inventory.csv",
+    "sentinel-prod-example-12345",
+    "raw/inventory.csv"
+)
+```
+
+## 12.7 Upload with metadata and tags
+
+```python
+s3.upload_file(
+    "inventory.csv",
+    "sentinel-prod-example-12345",
+    "raw/inventory.csv",
+    ExtraArgs={
+        "ContentType": "text/csv",
+        "Metadata": {
+            "project": "sentinel",
+            "environment": "production"
+        },
+        "Tagging": "department=analytics&data_type=raw",
+        "StorageClass": "STANDARD"
+    }
+)
+```
+
+## 12.8 Download object
+
+```python
+s3.download_file(
+    "sentinel-prod-example-12345",
+    "raw/inventory.csv",
+    "inventory_downloaded.csv"
+)
+```
+
+## 12.9 List objects
+
+```python
+response = s3.list_objects_v2(
+    Bucket="sentinel-prod-example-12345",
+    Prefix="raw/"
+)
+
+for obj in response.get("Contents", []):
+    print(obj["Key"], obj["Size"])
+```
+
+Remember: `ListObjectsV2` returns at most 1,000 objects per response.
+
+Use a paginator for large collections.
+
+```python
+paginator = s3.get_paginator("list_objects_v2")
+
+for page in paginator.paginate(
+    Bucket="sentinel-prod-example-12345",
+    Prefix="raw/"
+):
+    for obj in page.get("Contents", []):
+        print(obj["Key"])
+```
+
+## 12.10 Read object into memory
+
+```python
+response = s3.get_object(
+    Bucket="sentinel-prod-example-12345",
+    Key="raw/inventory.csv"
+)
+
+content = response["Body"].read()
+
+print(content.decode("utf-8"))
+```
+
+For large files, avoid reading the entire body into memory.
+
+Stream or process it in chunks.
+
+## 12.11 Read CSV using Pandas
+
+```python
+import pandas as pd
+from io import BytesIO
+
+response = s3.get_object(
+    Bucket="sentinel-prod-example-12345",
+    Key="raw/inventory.csv"
+)
+
+df = pd.read_csv(
+    BytesIO(response["Body"].read())
+)
+
+print(df.head())
+```
+
+For large datasets, consider streaming, partitioned Parquet, PyArrow or a distributed processing engine.
+
+## 12.12 Delete object
+
+```python
+s3.delete_object(
+    Bucket="sentinel-prod-example-12345",
+    Key="raw/inventory.csv"
+)
+```
+
+## 12.13 Copy object
+
+```python
+s3.copy_object(
+    Bucket="sentinel-prod-example-12345",
+    Key="processed/inventory.csv",
+    CopySource={
+        "Bucket": "sentinel-prod-example-12345",
+        "Key": "raw/inventory.csv"
+    }
+)
+```
+
+## 12.14 Head object
+
+```python
+response = s3.head_object(
+    Bucket="sentinel-prod-example-12345",
+    Key="raw/inventory.csv"
+)
+
+print(response["ContentLength"])
+print(response["ContentType"])
+print(response["LastModified"])
+print(response.get("Metadata"))
+```
+
+## 12.15 Presigned URL
+
+```python
+url = s3.generate_presigned_url(
+    "get_object",
+    Params={
+        "Bucket": "sentinel-prod-example-12345",
+        "Key": "raw/inventory.csv"
+    },
+    ExpiresIn=3600
+)
+
+print(url)
+```
+
+The URL grants temporary access according to the permissions of the signing principal and the URL's validity.
+
+---
+
+# 13. ERROR HANDLING AND RETRY MECHANISMS
+
+## 13.1 Exception categories
+
+Boto3 uses Botocore exceptions.
+
+Important categories:
+
+| Exception | Meaning |
+|---|---|
+| ClientError | AWS service returned an error response |
+| BotoCoreError | SDK-level error |
+| EndpointConnectionError | Endpoint connection failure |
+| ConnectTimeoutError | Connection timeout |
+| ReadTimeoutError | Read timeout |
+| NoCredentialsError | No credentials available |
+| PartialCredentialsError | Incomplete credentials |
+
+## 13.2 Basic try/except
+
+```python
+import boto3
+
+from botocore.exceptions import (
+    ClientError,
+    BotoCoreError
+)
+
+s3 = boto3.client("s3")
+
+try:
+
+    s3.upload_file(
+        "inventory.csv",
+        "sentinel-prod-example-12345",
+        "raw/inventory.csv"
+    )
+
+    print("Upload successful")
+
+except ClientError as e:
+
+    print("AWS service error:", e.response["Error"])
+
+except BotoCoreError as e:
+
+    print("SDK error:", e)
+
+except Exception as e:
+
+    print("Unexpected error:", e)
+```
+
+## 13.3 Error classification
+
+| Error | Category | Action |
+|---|---|---|
+| AccessDenied | Authorization | Check IAM and bucket policies |
+| NoSuchBucket | Resource | Verify bucket |
+| NoSuchKey | Resource | Verify object key |
+| InvalidAccessKeyId | Authentication | Check credentials |
+| SignatureDoesNotMatch | Signing/configuration | Check credentials and signing |
+| DNS resolution error | Networking | Investigate DNS |
+| RequestTimeout | Networking | Consider retry |
+| SlowDown | Throttling | Backoff and retry |
+
+## 13.4 DNS explained
+
+DNS means Domain Name System.
+
+It resolves a hostname into an IP address.
+
+Example:
+
+```text
+s3.us-east-1.amazonaws.com
+            |
+            v
+       DNS Resolver
+            |
+            v
+         IP Address
+            |
+            v
+       HTTPS Connection
+            |
+            v
+          AWS S3
+```
+
+In the AWS CLI lab, this error appeared:
+
+```text
+AWS_IO_DNS_INVALID_NAME
+Host name was invalid for DNS resolution
+```
+
+Possible causes:
+
+- Invalid endpoint hostname.
+- DNS resolver problem.
+- Network interruption.
+- Incorrect endpoint configuration.
+- Local DNS configuration.
+
+Useful Linux commands:
+
+```bash
+nslookup s3.us-east-1.amazonaws.com
+
+dig s3.us-east-1.amazonaws.com
+
+getent hosts s3.us-east-1.amazonaws.com
+
+curl -I https://s3.us-east-1.amazonaws.com
+```
+
+Do not confuse DNS failure with AccessDenied.
+
+## 13.5 Retry with exponential backoff
+
+```text
+Attempt 1
+   |
+   v
+Failure
+   |
+   v
+Wait 1 second
+   |
+   v
+Attempt 2
+   |
+   v
+Failure
+   |
+   v
+Wait 2 seconds
+   |
+   v
+Attempt 3
+   |
+   v
+Success
+```
+
+Python:
+
+```python
+import time
+
+from botocore.exceptions import (
+    EndpointConnectionError,
+    ConnectTimeoutError,
+    ConnectionClosedError
+)
+
+def upload_with_retry(
+    s3,
+    filename,
+    bucket,
+    key,
+    max_attempts=4
+):
+
+    for attempt in range(max_attempts):
+
+        try:
+
+            s3.upload_file(
+                filename,
+                bucket,
+                key
+            )
+
+            return True
+
+        except (
+            EndpointConnectionError,
+            ConnectTimeoutError,
+            ConnectionClosedError
+        ):
+
+            if attempt == max_attempts - 1:
+                raise
+
+            wait = 2 ** attempt
+
+            time.sleep(wait)
+
+    return False
+```
+
+Production implementations should include jitter and avoid retrying permanent failures.
+
+## 13.6 Botocore retry configuration
+
+```python
+from botocore.config import Config
+import boto3
+
+config = Config(
+    retries={
+        "mode": "standard",
+        "total_max_attempts": 5
+    },
+    connect_timeout=5,
+    read_timeout=30
+)
+
+s3 = boto3.client(
+    "s3",
+    config=config
+)
+```
+
+Note:
+
+- Standard retry mode supports common transient errors.
+- Adaptive mode can be considered for throttling-sensitive workloads.
+- Avoid unnecessary duplicate retry layers.
+
+---
+
+# 14. DNS AND NETWORKING
+
+## 14.1 S3 endpoint
+
+S3 is accessed through AWS service endpoints.
+
+Example:
+
+```text
+https://sentinel-prod.s3.us-east-1.amazonaws.com
+```
+
+## 14.2 Public endpoint flow
+
+```text
+Python Application
+        |
+        v
+DNS Resolution
+        |
+        v
+Public S3 Endpoint
+        |
+        v
+HTTPS
+        |
+        v
+AWS S3
+```
+
+## 14.3 VPC Endpoint for S3
+
+An S3 VPC Gateway Endpoint allows supported VPC resources to access S3 without requiring an Internet Gateway or NAT Gateway for that S3 traffic.
+
+```text
+EC2
+ |
+ v
+Private Subnet
+ |
+ v
+Route Table
+ |
+ v
+S3 Gateway Endpoint
+ |
+ v
+Amazon S3
+```
+
+Advantages:
+
+- Private routing for supported traffic.
+- Avoids NAT Gateway data-processing charges for that traffic.
+- Supports endpoint policies.
+- Helps control access to S3.
+
+## 14.4 Gateway vs Interface Endpoints
+
+| Feature | Gateway Endpoint | Interface Endpoint |
+|---|---|---|
+| S3 support | Yes | Supported for applicable S3 features |
+| Routing | Route table | Private IP through ENI |
+| PrivateLink | No | Yes |
+| Cost model | No hourly endpoint charge | Hourly and data processing charges |
+
+Do not assume all S3 access patterns use the same endpoint type.
+
+## 14.5 Networking troubleshooting
+
+Check:
+
+- DNS resolution.
+- Security groups.
+- Network ACLs.
+- Route tables.
+- VPC endpoint policies.
+- IAM permissions.
+- Bucket policies.
+- Region and endpoint configuration.
+
+---
+
+# 15. IAM AND S3 ACCESS MANAGEMENT
+
+## 15.1 What is IAM?
+
+Identity and Access Management controls who can perform which actions on AWS resources.
+
+Examples:
+
+- List bucket.
+- Upload object.
+- Download object.
+- Delete object.
+- Change lifecycle configuration.
+- Configure encryption.
+
+## 15.2 IAM policy example
+
+Allow reading objects from a bucket:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject"
+      ],
+      "Resource": "arn:aws:s3:::sentinel-prod-example-12345/*"
+    }
+  ]
+}
+```
+
+Allow listing the bucket:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket"
+      ],
+      "Resource": "arn:aws:s3:::sentinel-prod-example-12345"
+    }
+  ]
+}
+```
+
+Important distinction:
+
+- `s3:ListBucket` applies to the bucket ARN.
+- `s3:GetObject` applies to object ARNs.
+
+## 15.3 Least privilege
+
+Avoid:
+
+```json
+{
+  "Effect": "Allow",
+  "Action": "s3:*",
+  "Resource": "*"
+}
+```
+
+Prefer narrowly scoped permissions.
+
+Example:
+
+```text
+Application:
+Read from raw/
+Write to processed/
+No permission to delete models/
+No permission to modify bucket policies.
+```
+
+## 15.4 IAM Role
+
+Use IAM roles for AWS workloads.
+
+Examples:
+
+- EC2 instance profile.
+- ECS task role.
+- Lambda execution role.
+- EKS workload identity.
+
+Avoid storing long-lived access keys in source code.
+
+---
+
+# 16. BUCKET POLICIES AND ACCESS POINTS
+
+## 16.1 Bucket Policy
+
+A bucket policy is a resource-based policy attached to an S3 bucket.
+
+Example:
+
+Allow a specific IAM role to read objects.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowApplicationRead",
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::123456789012:role/SentinelApplicationRole"
+      },
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::sentinel-prod-example-12345/*"
+    }
+  ]
+}
+```
+
+## 16.2 IAM Policy vs Bucket Policy
+
+| IAM Policy | Bucket Policy |
+|---|---|
+| Attached to identity | Attached to bucket |
+| Controls identity permissions | Controls resource access |
+| Identity-based | Resource-based |
+| Useful for user/application permissions | Useful for bucket-level access rules |
+
+Both must be considered during authorization evaluation.
+
+Explicit Deny takes precedence over Allow.
+
+Other controls, such as SCPs, permissions boundaries and VPC endpoint policies, may also restrict access.
+
+## 16.3 S3 Access Points
+
+Access Points provide named access endpoints with individual policies for shared buckets.
+
+Useful when multiple applications or teams need different access paths to the same data.
+
+---
+
+# 17. ENCRYPTION AND KEY MANAGEMENT
+
+## 17.1 Why encryption?
+
+Protect stored data against unauthorized disclosure.
+
+Two main categories:
+
+1. Encryption at rest.
+2. Encryption in transit.
+
+## 17.2 Encryption in transit
+
+Use HTTPS/TLS for S3 API communication.
+
+Bucket policies can deny insecure transport.
+
+Example:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyInsecureTransport",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": "s3:*",
+      "Resource": [
+        "arn:aws:s3:::sentinel-prod-example-12345",
+        "arn:aws:s3:::sentinel-prod-example-12345/*"
+      ],
+      "Condition": {
+        "Bool": {
+          "aws:SecureTransport": "false"
+        }
+      }
+    }
+  ]
+}
+```
+
+## 17.3 Encryption at rest
+
+Important options:
+
+| Encryption | Meaning |
+|---|---|
+| SSE-S3 | S3-managed encryption keys |
+| SSE-KMS | AWS KMS-managed keys |
+| DSSE-KMS | Dual-layer server-side encryption using KMS |
+| SSE-C | Customer-provided encryption keys |
+| Client-side encryption | Application encrypts before upload |
+
+## 17.4 SSE-S3
+
+S3 manages encryption and keys.
+
+Algorithm:
+
+```text
+AES256
+```
+
+## 17.5 SSE-KMS
+
+Uses AWS KMS.
+
+Advantages:
+
+- Central key management.
+- Key policies.
+- Auditing through CloudTrail.
+- Key rotation capabilities.
+- Additional access controls.
+
+Trade-offs:
+
+- KMS request charges.
+- KMS quotas and request throughput.
+- Additional policy complexity.
+
+## 17.6 Boto3 SSE-KMS upload
+
+```python
+s3.upload_file(
+    "inventory.csv",
+    "sentinel-prod-example-12345",
+    "raw/inventory.csv",
+    ExtraArgs={
+        "ServerSideEncryption": "aws:kms",
+        "SSEKMSKeyId": "YOUR-KMS-KEY-ARN"
+    }
+)
+```
+
+## 17.7 Bucket default encryption
+
+Configure default encryption to protect newly uploaded objects.
+
+Do not assume default encryption replaces IAM controls or application security.
+
+---
+
+# 18. S3 REPLICATION
+
+## 18.1 What is replication?
+
+Replication automatically copies eligible objects from one bucket to another.
+
+Types:
+
+- Same-Region Replication (SRR).
+- Cross-Region Replication (CRR).
+
+## 18.2 Architecture
+
+```text
+Source Bucket
+     |
+     v
+Replication Rule
+     |
+     v
+Destination Bucket
+     |
+     v
+Another AWS Region
+```
+
+## 18.3 Use cases
+
+- Disaster recovery.
+- Compliance.
+- Cross-region access.
+- Centralized data collection.
+- Separate backup environments.
+
+## 18.4 Important considerations
+
+- Enable versioning on source and destination buckets.
+- Configure replication IAM permissions.
+- Configure encryption and KMS permissions where applicable.
+- Understand existing-object replication requirements.
+- Understand replication status and failure monitoring.
+- Account for transfer and storage costs.
+
+Replication is not automatically a substitute for backup or independent disaster recovery.
+
+---
+
+# 19. S3 EVENT NOTIFICATIONS
+
+S3 can generate events when objects are created, deleted or otherwise modified through supported operations.
+
+Destinations include:
+
+- AWS Lambda.
+- Amazon SQS.
+- Amazon SNS.
+- EventBridge.
+
+## 19.1 Event-driven architecture
+
+```text
+User Upload
+     |
+     v
+S3 Bucket
+     |
+     v
+ObjectCreated Event
+     |
+     v
+SQS / Lambda / EventBridge
+     |
+     v
+Processing Pipeline
+     |
+     v
+Validation
+     |
+     v
+Transformation
+     |
+     v
+Processed Bucket
+```
+
+## 19.2 Example use case
+
+When an Excel file is uploaded:
+
+1. S3 generates an event.
+2. Lambda receives the event.
+3. Lambda reads the object.
+4. Validates file format.
+5. Converts Excel to Parquet.
+6. Writes processed output to S3.
+
+## 19.3 Important engineering concerns
+
+S3 event notifications are delivered at least once.
+
+Therefore:
+
+- Design idempotent consumers.
+- Handle duplicate events.
+- Avoid recursive event loops.
+- Handle out-of-order processing.
+- Use SQS for buffering and retries where appropriate.
+- Configure dead-letter queues when appropriate.
+
+---
+
+# 20. S3 PRESIGNED URLS
+
+## 20.1 What is a presigned URL?
+
+A presigned URL provides temporary access to an S3 object.
+
+The recipient does not need their own AWS credentials.
+
+Example:
+
+```text
+FastAPI
+   |
+   v
+Generate Presigned URL
+   |
+   v
+Return URL
+   |
+   v
+Frontend
+   |
+   v
+Browser downloads directly from S3
+```
+
+## 20.2 Generate download URL
+
+```python
+url = s3.generate_presigned_url(
+    "get_object",
+    Params={
+        "Bucket": "sentinel-prod-example-12345",
+        "Key": "raw/inventory.csv"
+    },
+    ExpiresIn=3600
+)
+```
+
+## 20.3 Generate upload URL
+
+```python
+url = s3.generate_presigned_url(
+    "put_object",
+    Params={
+        "Bucket": "sentinel-prod-example-12345",
+        "Key": "raw/upload.csv",
+        "ContentType": "text/csv"
+    },
+    ExpiresIn=900
+)
+```
+
+## 20.4 Security considerations
+
+- Use short expiration times.
+- Restrict the signing principal.
+- Use unique object keys.
+- Validate uploaded content.
+- Do not log complete presigned URLs.
+- Remember that anyone possessing the URL can use it until it expires or its underlying authorization becomes invalid.
+
+---
+
+# 21. S3 OBJECT LOCK AND COMPLIANCE
+
+Object Lock protects objects against deletion or modification for a defined retention period.
+
+Important modes:
+
+### Governance Mode
+
+Authorized users with appropriate permissions can bypass retention protections.
+
+### Compliance Mode
+
+Protected objects cannot be deleted or have retention shortened during the retention period, including by the account root user.
+
+### Legal Hold
+
+Can protect an object independently of a fixed retention expiration date.
+
+Use cases:
+
+- Regulatory records.
+- Audit archives.
+- Financial records.
+- Compliance evidence.
+- Immutable backups.
+
+Object Lock must be designed carefully because retention settings can prevent deletion for long periods.
+
+---
+
+# 22. PERFORMANCE OPTIMIZATION
+
+## 22.1 Parallelism
+
+Use concurrent requests when uploading many independent objects.
+
+## 22.2 Multipart upload
+
+Use multipart uploads for large objects.
+
+## 22.3 Prefix design
+
+Design keys to support application organization and access patterns.
+
+Example:
+
+```text
+datasets/
+  year=2026/
+    month=12/
+      day=18/
+        part-0001.parquet
+```
+
+## 22.4 Request performance
+
+Consider:
+
+- Concurrent request volume.
+- Retry strategy.
+- Multipart thresholds.
+- Object size.
+- Network bandwidth.
+- Client connection reuse.
+- Region proximity.
+- S3 request patterns.
+
+S3 supports high request rates and scales automatically, but application-level throttling, retries and concurrency still need engineering.
+
+## 22.5 Avoid tiny files
+
+Millions of tiny objects can create:
+
+- Request overhead.
+- Metadata management overhead.
+- Higher listing and transition costs.
+- Poor analytical scan efficiency.
+
+For analytics, consider partitioned Parquet and compaction.
+
+---
+
+# 23. MONITORING AND OBSERVABILITY
+
+Important AWS tools:
+
+| Service | Purpose |
+|---|---|
+| CloudWatch | Metrics and alarms |
+| CloudTrail | API auditing |
+| S3 Storage Lens | Storage usage and activity insights |
+| S3 Inventory | Scheduled object metadata reports |
+| CloudWatch Logs | Application logs |
+| AWS Config | Configuration compliance |
+
+## 23.1 CloudTrail
+
+Useful for investigating:
+
+- Who deleted an object?
+- Who changed a bucket policy?
+- Who disabled versioning?
+- Who modified lifecycle configuration?
+
+CloudTrail records management events and can be configured for S3 object-level data events.
+
+S3 data events are not necessarily enabled by default for every bucket.
+
+## 23.2 S3 Inventory
+
+Generates scheduled reports about objects.
+
+Useful for:
+
+- Auditing.
+- Storage analysis.
+- Version tracking.
+- Encryption status checks.
+- Large-scale object management.
+
+## 23.3 Application logging
+
+Capture:
+
+- Bucket.
+- Object key.
+- Operation.
+- Request ID.
+- Error code.
+- Latency.
+- Retry count.
+- Application correlation ID.
+
+Avoid logging secrets or presigned URLs.
+
+---
+
+# 24. COST OPTIMIZATION
+
+S3 cost is not only storage cost.
+
+Consider:
+
+```text
+TOTAL S3 COST
+      |
+      +-- Storage
+      |
+      +-- PUT / COPY / POST / LIST Requests
+      |
+      +-- GET and Other Requests
+      |
+      +-- Retrieval Charges
+      |
+      +-- Lifecycle Transition Requests
+      |
+      +-- Data Transfer
+      |
+      +-- Replication
+      |
+      +-- KMS Requests
+      |
+      +-- Monitoring
+```
+
+Actual charges depend on region, class, operation and usage.
+
+## 24.1 Cost optimization strategy
+
+1. Use Standard for frequently accessed objects.
+2. Analyze access patterns.
+3. Use Intelligent-Tiering when access is unpredictable.
+4. Use IA for suitable infrequently accessed data.
+5. Use Glacier for archival.
+6. Delete temporary data.
+7. Abort incomplete multipart uploads.
+8. Review noncurrent versions.
+9. Avoid unnecessary tiny objects in cold storage.
+10. Monitor retrieval costs.
+11. Review replication requirements.
+12. Use lifecycle policies.
+
+## 24.2 Storage Class Analysis
+
+Analyze actual access patterns before transitioning large datasets.
+
+Avoid choosing storage classes based only on assumptions.
+
+---
+
+# 25. INFRASTRUCTURE AS CODE — TERRAFORM
+
+## 25.1 What is IaC?
+
+Infrastructure as Code means defining infrastructure using machine-readable configuration.
+
+Instead of manually creating buckets, you declare the desired infrastructure.
+
+```text
+Terraform Code
+      |
+      v
+Terraform Provider
+      |
+      v
+AWS API
+      |
+      v
+S3 Infrastructure
+```
+
+Benefits:
+
+- Reproducibility.
+- Version control.
+- Reviewable changes.
+- Automation.
+- Environment consistency.
+- Drift detection.
+
+## 25.2 Terraform project structure
+
+```text
+s3-infrastructure/
+    |
+    +-- main.tf
+    +-- variables.tf
+    +-- outputs.tf
+    +-- terraform.tfvars
+```
+
+## 25.3 main.tf
+
+```hcl
+terraform {
+  required_version = ">= 1.5.0"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = "ap-south-1"
+}
+
+resource "aws_s3_bucket" "sentinel" {
+
+  bucket = var.bucket_name
+
+  tags = {
+    Project     = "SENTINEL"
+    Environment = var.environment
+    ManagedBy   = "Terraform"
+  }
+}
+
+resource "aws_s3_bucket_versioning" "sentinel" {
+
+  bucket = aws_s3_bucket.sentinel.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "sentinel" {
+
+  bucket = aws_s3_bucket.sentinel.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "sentinel" {
+
+  bucket = aws_s3_bucket.sentinel.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "sentinel" {
+
+  bucket = aws_s3_bucket.sentinel.id
+
+  rule {
+
+    id     = "archive-raw"
+    status = "Enabled"
+
+    filter {
+      prefix = "raw/"
+    }
+
+    transition {
+      days          = 30
+      storage_class = "STANDARD_IA"
+    }
+
+    transition {
+      days          = 90
+      storage_class = "GLACIER"
+    }
+  }
+
+  rule {
+
+    id     = "expire-logs"
+    status = "Enabled"
+
+    filter {
+      prefix = "logs/"
+    }
+
+    expiration {
+      days = 365
+    }
+  }
+
+  rule {
+
+    id     = "abort-incomplete-uploads"
+    status = "Enabled"
+
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [
+    aws_s3_bucket_versioning.sentinel
+  ]
+}
+```
+
+The example is a learning baseline. Production lifecycle configurations must be reviewed for minimum duration, transition eligibility, versioning and retention requirements.
+
+## 25.4 variables.tf
+
+```hcl
+variable "bucket_name" {
+  description = "Globally unique S3 bucket name"
+  type        = string
+}
+
+variable "environment" {
+  description = "Deployment environment"
+  type        = string
+  default     = "dev"
+}
+```
+
+## 25.5 terraform.tfvars
+
+```hcl
+bucket_name = "sentinel-prod-example-12345"
+environment = "production"
+```
+
+## 25.6 outputs.tf
+
+```hcl
+output "bucket_name" {
+  value = aws_s3_bucket.sentinel.bucket
+}
+
+output "bucket_arn" {
+  value = aws_s3_bucket.sentinel.arn
+}
+```
+
+## 25.7 Terraform commands
+
+```bash
+terraform init
+
+terraform fmt -recursive
+
+terraform validate
+
+terraform plan
+
+terraform apply
+```
+
+Destroy:
+
+```bash
+terraform destroy
+```
+
+Never casually destroy a production data bucket.
+
+Consider deletion protection, versioning, retention and backup before changing production infrastructure.
+
+## 25.8 Terraform state
+
+Terraform maintains state describing managed infrastructure.
+
+Understand:
+
+- State files.
+- Remote state.
+- State locking.
+- State encryption.
+- Drift detection.
+- Resource import.
+- Plan review.
+
+Do not commit secrets or sensitive state files to Git.
+
+---
+
+# 26. AWS CLOUDFORMATION
+
+CloudFormation is AWS's native Infrastructure-as-Code service.
+
+It uses YAML or JSON.
+
+Example:
+
+```yaml
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: SENTINEL S3 Bucket
+
+Resources:
+
+  SentinelBucket:
+
+    Type: AWS::S3::Bucket
+
+    Properties:
+
+      VersioningConfiguration:
+        Status: Enabled
+
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+      BucketEncryption:
+
+        ServerSideEncryptionConfiguration:
+
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+      LifecycleConfiguration:
+
+        Rules:
+
+          - Id: ArchiveRawData
+            Status: Enabled
+
+            Prefix: raw/
+
+            Transitions:
+
+              - TransitionInDays: 30
+                StorageClass: STANDARD_IA
+
+              - TransitionInDays: 90
+                StorageClass: GLACIER
+```
+
+Deploy:
+
+```bash
+aws cloudformation deploy \
+  --template-file template.yaml \
+  --stack-name sentinel-storage-stack
+```
+
+Understand:
+
+- Templates.
+- Parameters.
+- Resources.
+- Outputs.
+- Conditions.
+- Mappings.
+- Stack updates.
+- Change sets.
+- Drift detection.
+- Stack rollback.
+
+---
+
+# 27. S3 WITH FASTAPI
+
+A practical enterprise architecture.
+
+```text
+Frontend
+   |
+   v
+FastAPI
+   |
+   v
+Authentication
+   |
+   v
+File Validation
+   |
+   v
+Business Rules
+   |
+   v
+S3 Service Layer
+   |
+   v
+Boto3
+   |
+   v
+S3 Bucket
+```
+
+## 27.1 Suggested project structure
+
+```text
+sentinel-storage/
+    |
+    +-- app/
+    |     |
+    |     +-- main.py
+    |     |
+    |     +-- api/
+    |     |     +-- upload.py
+    |     |
+    |     +-- services/
+    |     |     +-- s3_service.py
+    |     |
+    |     +-- core/
+    |     |     +-- config.py
+    |     |     +-- logging.py
+    |     |
+    |     +-- schemas/
+    |           +-- upload.py
+    |
+    +-- tests/
+    |
+    +-- requirements.txt
+    +-- Dockerfile
+```
+
+## 27.2 S3 Service
+
+```python
+import boto3
+
+from botocore.config import Config
+
+
+class S3Service:
+
+    def __init__(self, bucket_name, region):
+
+        self.bucket = bucket_name
+
+        config = Config(
+            retries={
+                "mode": "standard",
+                "total_max_attempts": 5
+            }
+        )
+
+        self.client = boto3.client(
+            "s3",
+            region_name=region,
+            config=config
+        )
+
+    def upload(self, filename, key):
+
+        self.client.upload_file(
+            filename,
+            self.bucket,
+            key
+        )
+
+        return {
+            "bucket": self.bucket,
+            "key": key,
+            "status": "uploaded"
+        }
+
+    def download(self, key, destination):
+
+        self.client.download_file(
+            self.bucket,
+            key,
+            destination
+        )
+
+    def delete(self, key):
+
+        self.client.delete_object(
+            Bucket=self.bucket,
+            Key=key
+        )
+
+    def list_objects(self, prefix=""):
+
+        paginator = self.client.get_paginator(
+            "list_objects_v2"
+        )
+
+        results = []
+
+        for page in paginator.paginate(
+            Bucket=self.bucket,
+            Prefix=prefix
+        ):
+
+            for obj in page.get("Contents", []):
+
+                results.append({
+                    "key": obj["Key"],
+                    "size": obj["Size"]
+                })
+
+        return results
+```
+
+## 27.3 FastAPI upload endpoint
+
+```python
+from fastapi import FastAPI, UploadFile, File, HTTPException
+
+app = FastAPI()
+
+@app.post("/upload")
+async def upload_file(file: UploadFile = File(...)):
+
+    # Validate content type and filename.
+    # Enforce file size limits.
+    # Generate a safe, unique object key.
+    # Upload using Boto3.
+
+    return {
+        "status": "accepted",
+        "filename": file.filename
+    }
+```
+
+For production:
+
+- Use streaming or temporary files.
+- Enforce maximum upload size.
+- Validate content, not only extensions.
+- Use safe object key generation.
+- Use unique identifiers.
+- Implement structured errors.
+- Do not expose internal AWS errors.
+- Authenticate the API.
+- Apply rate limits.
+- Record audit information.
+
+## 27.4 Direct-to-S3 upload
+
+For large files, consider:
+
+```text
+Browser
+   |
+   v
+FastAPI
+   |
+   v
+Generate Presigned URL
+   |
+   v
+Browser Uploads Directly to S3
+   |
+   v
+S3 ObjectCreated Event
+   |
+   v
+Processing Pipeline
+```
+
+This avoids routing large file payloads through the FastAPI application.
+
+---
+
+# 28. S3 IN DATA ENGINEERING
+
+## 28.1 Data Lake Architecture
+
+S3 is commonly used as the storage foundation for data lakes.
+
+Typical structure:
+
+```text
+data-lake/
+    |
+    +-- raw/
+    |
+    +-- bronze/
+    |
+    +-- silver/
+    |
+    +-- gold/
+    |
+    +-- archive/
+```
+
+### Raw
+
+Original source data.
+
+### Bronze
+
+Ingested data with basic processing and source lineage.
+
+### Silver
+
+Cleaned and standardized data.
+
+### Gold
+
+Business-ready datasets and aggregates.
+
+## 28.2 File formats
+
+| Format | Usage |
+|---|---|
+| CSV | Simple tabular data |
+| JSON | Semi-structured data |
+| JSONL | Line-oriented JSON records |
+| Parquet | Columnar analytics |
+| ORC | Columnar analytics |
+| Avro | Schema-oriented serialization |
+
+For analytical workloads, Parquet is often preferable to CSV.
+
+Reasons:
+
+- Columnar storage.
+- Compression.
+- Predicate pushdown support in compatible readers.
+- Efficient analytical scans.
+
+## 28.3 Partitioning
+
+Example:
+
+```text
+s3://data-lake/sales/
+    year=2026/
+        month=12/
+            day=18/
+                part-0001.parquet
+```
+
+Partitioning helps compatible query engines reduce the amount of data scanned.
+
+Avoid excessive partition fragmentation.
+
+---
+
+# 29. S3 IN AI/ML AND GENAI SYSTEMS
+
+S3 is an important storage layer in AI/ML infrastructure.
+
+## 29.1 ML dataset storage
+
+```text
+ml-platform/
+    |
+    +-- datasets/
+    |     |
+    |     +-- raw/
+    |     +-- cleaned/
+    |     +-- train/
+    |     +-- validation/
+    |     +-- test/
+    |
+    +-- models/
+    |
+    +-- checkpoints/
+    |
+    +-- experiments/
+    |
+    +-- inference-logs/
+```
+
+## 29.2 Training pipeline
+
+```text
+Data Sources
+     |
+     v
+S3 Raw
+     |
+     v
+ETL / Validation
+     |
+     v
+S3 Processed
+     |
+     v
+Training Pipeline
+     |
+     v
+Model Checkpoints
+     |
+     v
+S3 Model Registry Artifacts
+     |
+     v
+Deployment
+```
+
+S3 is storage, not itself a complete model registry.
+
+A model registry adds model versions, lineage, evaluation, approval and deployment metadata.
+
+## 29.3 RAG architecture
+
+```text
+Documents
+    |
+    v
+S3 Raw Storage
+    |
+    v
+Document Processing
+    |
+    v
+Chunking
+    |
+    v
+Embedding Generation
+    |
+    +-------------------+
+    |                   |
+    v                   v
+S3 Document Store   Vector Database
+    |                   |
+    v                   v
+Original Files       Embeddings
+                        |
+                        v
+                   Retrieval
+                        |
+                        v
+                       LLM
+```
+
+S3 stores:
+
+- Original documents.
+- Extracted text.
+- Chunk artifacts.
+- Evaluation datasets.
+- Model artifacts.
+- Logs.
+- Backups.
+
+The vector database handles similarity search.
+
+## 29.4 AI observability
+
+Store:
+
+- Trace exports.
+- Evaluation datasets.
+- Prompt datasets.
+- Model outputs where permitted.
+- Experiment artifacts.
+- Training logs.
+
+Use appropriate encryption, access control, data retention and PII policies.
+
+---
+
+# 30. PRODUCTION ARCHITECTURE PATTERNS
+
+## Pattern 1: Centralized data lake
+
+```text
+ERP / SAP / APIs
+       |
+       v
+Ingestion
+       |
+       v
+S3 Raw
+       |
+       v
+ETL / Spark
+       |
+       v
+S3 Processed
+       |
+       v
+Athena / Redshift / BI
+```
+
+## Pattern 2: Event-driven processing
+
+```text
+Upload
+   |
+   v
+S3
+   |
+   v
+EventBridge / SQS
+   |
+   v
+Lambda / ECS
+   |
+   v
+Validation
+   |
+   v
+Processed S3
+```
+
+## Pattern 3: Large file upload
+
+```text
+Client
+  |
+  v
+FastAPI
+  |
+  v
+Presigned Multipart Upload
+  |
+  v
+S3
+  |
+  v
+Complete Multipart Upload
+```
+
+## Pattern 4: Disaster recovery
+
+```text
+Primary Region
+     |
+     v
+Source S3
+     |
+     v
+Cross-Region Replication
+     |
+     v
+Secondary Region
+     |
+     v
+Recovery Workloads
+```
+
+---
+
+# 31. SECURITY AND RELIABILITY ENGINEERING
+
+## 31.1 Security checklist
+
+- Block public access.
+- Use least-privilege IAM roles.
+- Enable encryption.
+- Enforce TLS.
+- Review bucket policies.
+- Review access points.
+- Protect KMS keys.
+- Enable CloudTrail auditing.
+- Avoid public ACLs.
+- Restrict cross-account access.
+- Monitor policy changes.
+- Protect sensitive data.
+
+## 31.2 Reliability checklist
+
+- Enable versioning where appropriate.
+- Configure replication where needed.
+- Validate upload checksums.
+- Use multipart uploads for large objects.
+- Implement retries.
+- Use idempotent processing.
+- Monitor incomplete uploads.
+- Maintain recovery procedures.
+- Test restore operations.
+- Validate lifecycle behavior.
+
+## 31.3 Data integrity
+
+Understand:
+
+- ETag.
+- Checksums.
+- Content-Length.
+- Version ID.
+- Object metadata.
+
+Do not assume an S3 ETag is always an MD5 hash.
+
+For multipart uploads and certain encryption scenarios, ETag does not represent a simple MD5 checksum of the complete object.
+
+Use explicit S3 checksum features when integrity verification is required.
+
+---
+
+# 32. TESTING AND AUTOMATION
+
+## 32.1 Unit testing
+
+Mock S3 using tools such as:
+
+- unittest.mock.
+- botocore Stubber.
+- Moto.
+
+Example:
+
+```python
+from moto import mock_aws
+import boto3
+
+@mock_aws
+def test_s3_bucket():
+
+    s3 = boto3.client(
+        "s3",
+        region_name="us-east-1"
+    )
+
+    s3.create_bucket(
+        Bucket="test-bucket"
+    )
+
+    buckets = s3.list_buckets()
+
+    assert any(
+        b["Name"] == "test-bucket"
+        for b in buckets["Buckets"]
+    )
+```
+
+Install:
+
+```bash
+pip install moto pytest
+```
+
+## 32.2 Integration testing
+
+Use a dedicated AWS test account or isolated test resources.
+
+Test:
+
+- Upload.
+- Download.
+- Delete.
+- Versioning.
+- Lifecycle configuration.
+- Metadata.
+- Tags.
+- IAM permissions.
+- Presigned URLs.
+- Multipart uploads.
+
+## 32.3 CI/CD
+
+Example:
+
+```text
+Developer Commit
+      |
+      v
+GitHub
+      |
+      v
+CI Pipeline
+      |
+      v
+Terraform Validate
+      |
+      v
+Terraform Plan
+      |
+      v
+Approval
+      |
+      v
+Terraform Apply
+      |
+      v
+AWS Infrastructure
+```
+
+---
+
+# 33. TROUBLESHOOTING
+
+## Error 1: AccessDenied
+
+Potential reasons:
+
+- IAM policy denies action.
+- Bucket policy denies action.
+- KMS permission missing.
+- SCP restricts operation.
+- VPC endpoint policy denies access.
+
+## Error 2: NoSuchBucket
+
+Check:
+
+- Bucket name.
+- AWS account.
+- Region.
+- Resource ARN.
+
+## Error 3: NoSuchKey
+
+Check exact object key.
+
+Remember:
+
+```text
+Raw/inventory.csv
+```
+
+is different from:
+
+```text
+raw/inventory.csv
+```
+
+Keys are case-sensitive.
+
+## Error 4: DNS resolution failure
+
+Check:
+
+```bash
+nslookup s3.us-east-1.amazonaws.com
+
+dig s3.us-east-1.amazonaws.com
+
+getent hosts s3.us-east-1.amazonaws.com
+```
+
+## Error 5: SignatureDoesNotMatch
+
+Investigate:
+
+- Credentials.
+- Signing region.
+- Clock synchronization.
+- Proxy behavior.
+- Request modification.
+- Incorrect signing configuration.
+
+## Error 6: InvalidAccessKeyId
+
+Check AWS identity and credential configuration.
+
+## Error 7: SlowDown
+
+Investigate request patterns and use appropriate retries with exponential backoff and jitter.
+
+## Error 8: Object not immediately downloadable
+
+Investigate storage class.
+
+Glacier Flexible Retrieval and Deep Archive objects generally need a restore operation before ordinary retrieval.
+
+---
+
+# 34. AWS CLI COMMAND CHEAT SHEET
+
+```bash
+# Identity
+aws sts get-caller-identity
+
+# List buckets
+aws s3 ls
+
+# Create bucket
+aws s3 mb s3://my-bucket
+
+# List objects
+aws s3 ls s3://my-bucket/
+
+# Upload
+aws s3 cp file.csv s3://my-bucket/raw/
+
+# Download
+aws s3 cp s3://my-bucket/raw/file.csv .
+
+# Recursive upload
+aws s3 cp ./data/ s3://my-bucket/data/ --recursive
+
+# Synchronize
+aws s3 sync ./data/ s3://my-bucket/data/
+
+# Dry run
+aws s3 sync ./data/ s3://my-bucket/data/ --dryrun
+
+# Delete
+aws s3 rm s3://my-bucket/raw/file.csv
+
+# Recursive delete
+aws s3 rm s3://my-bucket/temp/ --recursive
+
+# Move
+aws s3 mv s3://my-bucket/a.csv s3://my-bucket/archive/a.csv
+
+# Inspect metadata
+aws s3api head-object --bucket my-bucket --key raw/file.csv
+
+# Enable versioning
+aws s3api put-bucket-versioning \
+  --bucket my-bucket \
+  --versioning-configuration Status=Enabled
+
+# List versions
+aws s3api list-object-versions --bucket my-bucket
+
+# Get lifecycle
+aws s3api get-bucket-lifecycle-configuration --bucket my-bucket
+
+# Get encryption
+aws s3api get-bucket-encryption --bucket my-bucket
+
+# Generate presigned URL
+aws s3 presign s3://my-bucket/raw/file.csv --expires-in 3600
+```
+
+---
+
+# 35. BOTO3 API CHEAT SHEET
+
+| Operation | Boto3 API |
+|---|---|
+| Create client | `boto3.client("s3")` |
+| Create resource | `boto3.resource("s3")` |
+| List buckets | `list_buckets()` |
+| Create bucket | `create_bucket()` |
+| Upload | `upload_file()` |
+| Download | `download_file()` |
+| Upload bytes | `put_object()` |
+| Download bytes | `get_object()` |
+| List objects | `list_objects_v2()` |
+| Delete object | `delete_object()` |
+| Copy object | `copy_object()` |
+| Inspect object | `head_object()` |
+| Get tags | `get_object_tagging()` |
+| Set tags | `put_object_tagging()` |
+| Enable versioning | `put_bucket_versioning()` |
+| Get versions | `list_object_versions()` |
+| Set encryption | `put_bucket_encryption()` |
+| Set lifecycle | `put_bucket_lifecycle_configuration()` |
+| Get lifecycle | `get_bucket_lifecycle_configuration()` |
+| Generate presigned URL | `generate_presigned_url()` |
+| Multipart upload | `create_multipart_upload()` |
+| Complete multipart | `complete_multipart_upload()` |
+| Abort multipart | `abort_multipart_upload()` |
+
+---
+
+# 36. INTERVIEW PREPARATION
+
+## Beginner questions
+
+1. What is Amazon S3?
+2. What is object storage?
+3. What is a bucket?
+4. What is an object?
+5. What is an object key?
+6. Does S3 have physical folders?
+7. What is metadata?
+8. What is an S3 storage class?
+9. What is a lifecycle policy?
+10. What is S3 versioning?
+
+## Intermediate questions
+
+11. Difference between S3 Standard and Standard-IA?
+12. What is Intelligent-Tiering?
+13. What is minimum storage duration?
+14. What happens when you delete an object in a versioned bucket?
+15. What is a delete marker?
+16. What is multipart upload?
+17. What is an S3 presigned URL?
+18. What is the difference between metadata and tags?
+19. What is the difference between AWS CLI and Boto3?
+20. How does S3 lifecycle expiration work?
+
+## Advanced questions
+
+21. Explain S3 consistency.
+22. Explain S3 replication.
+23. Explain IAM vs bucket policies.
+24. Explain SSE-S3 vs SSE-KMS.
+25. How do VPC endpoints work?
+26. How do S3 event notifications work?
+27. Explain multipart upload internals.
+28. How do you optimize S3 costs?
+29. How do you prevent accidental deletion?
+30. How do you design an enterprise data lake?
+
+## Expert / Architecture questions
+
+31. Design a highly available data lake using S3.
+32. Design an event-driven document ingestion platform.
+33. How would you implement secure multi-tenant S3 access?
+34. How would you manage millions of objects?
+35. How would you implement lifecycle policies across multiple data domains?
+36. How would you design cross-region disaster recovery?
+37. How would you handle duplicate S3 events?
+38. How would you build a reliable S3 ingestion service?
+39. How would you protect sensitive data in an AI platform?
+40. How would you build a cost-optimized ML artifact repository?
+
+---
+
+# 37. HANDS-ON ENGINEERING PROJECTS
+
+## Project 1: S3 Fundamentals Lab
+
+Objectives:
+
+- Create a bucket.
+- Upload files.
+- Download files.
+- List objects.
+- Delete objects.
+- Inspect metadata.
+
+Tools:
+
+- AWS Console.
+- AWS CLI.
+
+## Project 2: S3 Lifecycle Cost Optimizer
+
+Objectives:
+
+- Configure storage classes.
+- Create lifecycle rules.
+- Implement expiration.
+- Enable versioning.
+- Manage noncurrent versions.
+
+Tools:
+
+- S3.
+- AWS CLI.
+- Boto3.
+
+## Project 3: Python S3 Storage SDK
+
+Build a reusable S3 client abstraction.
+
+Required methods:
+
+```python
+class S3Storage:
+
+    def upload_file():
+        pass
+
+    def download_file():
+        pass
+
+    def delete_file():
+        pass
+
+    def list_objects():
+        pass
+
+    def get_metadata():
+        pass
+
+    def generate_presigned_url():
+        pass
+```
+
+Requirements:
+
+- Logging.
+- Exceptions.
+- Retries.
+- Pagination.
+- Configuration management.
+- IAM role authentication.
+- Unit tests.
+
+## Project 4: FastAPI + S3 Ingestion
+
+Build:
+
+```text
+Client
+  |
+  v
+FastAPI
+  |
+  v
+File Validation
+  |
+  v
+Boto3
+  |
+  v
+S3
+  |
+  v
+Metadata / Tags
+  |
+  v
+Lifecycle Management
+```
+
+Required APIs:
+
+```text
+POST   /files
+GET    /files
+GET    /files/{key}
+DELETE /files/{key}
+GET    /files/{key}/metadata
+POST   /files/{key}/presigned-url
+```
+
+## Project 5: S3 Event-Driven Processing
+
+Build:
+
+```text
+S3 Upload
+   |
+   v
+EventBridge / SQS
+   |
+   v
+Lambda / ECS
+   |
+   v
+Pandas Processing
+   |
+   v
+Parquet Conversion
+   |
+   v
+S3 Processed
+```
+
+## Project 6: S3 Infrastructure with Terraform
+
+Build separate environments:
+
+```text
+Infrastructure/
+    |
+    +-- modules/
+    |     +-- s3/
+    |
+    +-- environments/
+          |
+          +-- dev/
+          +-- qa/
+          +-- prod/
+```
+
+Implement:
+
+- Reusable modules.
+- Variables.
+- Outputs.
+- Remote state.
+- Lifecycle.
+- Encryption.
+- Versioning.
+- Public access blocking.
+- IAM.
+- Environment separation.
+
+---
+
+# 38. ADVANCED DESIGN PROBLEMS
+
+## Problem 1: Millions of small files
+
+An AI platform stores 50 million JSON files.
+
+Questions:
+
+- How do you optimize listing?
+- How do you reduce request costs?
+- Should you compact files?
+- Would Parquet be useful?
+- How would you partition data?
+
+## Problem 2: Large model checkpoints
+
+You have 200 GB model checkpoints.
+
+Questions:
+
+- How do you upload them?
+- How do you implement multipart upload?
+- How do you recover from failures?
+- How do you validate integrity?
+- Which storage class should you use?
+
+## Problem 3: Multi-tenant SaaS
+
+Multiple customers upload documents.
+
+Questions:
+
+- How do you isolate tenants?
+- Separate buckets or prefixes?
+- How do you enforce IAM?
+- How do you prevent cross-tenant access?
+- How do you manage lifecycle per tenant?
+
+## Problem 4: Regulatory retention
+
+A pharmaceutical organization must preserve audit records.
+
+Questions:
+
+- Should you use Object Lock?
+- Governance or Compliance mode?
+- How do you implement retention?
+- How do you prevent accidental deletion?
+- How do you audit access?
+
+## Problem 5: Disaster recovery
+
+An enterprise stores business-critical datasets in S3.
+
+Questions:
+
+- SRR or CRR?
+- Versioning?
+- Replication?
+- Object Lock?
+- Recovery testing?
+- RPO and RTO?
+- Cross-account backup?
+
+---
+
+# 39. PRODUCTION READINESS CHECKLIST
+
+## Bucket Configuration
+
+- [ ] Correct AWS Region.
+- [ ] Globally unique bucket name.
+- [ ] Appropriate bucket ownership.
+- [ ] Block Public Access enabled.
+- [ ] Versioning configured.
+- [ ] Encryption configured.
+- [ ] Lifecycle rules configured.
+- [ ] Object Lock considered where required.
+
+## Access Control
+
+- [ ] IAM roles.
+- [ ] Least privilege.
+- [ ] Bucket policy.
+- [ ] No unnecessary public access.
+- [ ] Cross-account permissions reviewed.
+- [ ] KMS permissions reviewed.
+
+## Reliability
+
+- [ ] Multipart upload.
+- [ ] Retry mechanism.
+- [ ] Idempotency.
+- [ ] Checksum validation.
+- [ ] Version recovery.
+- [ ] Replication where required.
+- [ ] Restore testing.
+
+## Observability
+
+- [ ] CloudTrail.
+- [ ] CloudWatch.
+- [ ] S3 Storage Lens.
+- [ ] S3 Inventory.
+- [ ] Application logs.
+- [ ] Alerting.
+
+## Cost
+
+- [ ] Storage class selection.
+- [ ] Lifecycle transitions.
+- [ ] Minimum storage duration.
+- [ ] Retrieval charges.
+- [ ] Noncurrent versions.
+- [ ] Incomplete multipart uploads.
+- [ ] Data transfer.
+- [ ] Replication cost.
+
+---
+
+# 40. OFFICIAL DOCUMENTATION
+
+Use AWS documentation as the primary technical reference.
+
+1. Amazon S3 User Guide:
+   https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html
+
+2. S3 Storage Classes:
+   https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage-class-intro.html
+
+3. S3 Lifecycle:
+   https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lifecycle-mgmt.html
+
+4. S3 Versioning:
+   https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html
+
+5. S3 Object Keys:
+   https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-keys.html
+
+6. S3 Multipart Upload:
+   https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html
+
+7. S3 Security:
+   https://docs.aws.amazon.com/AmazonS3/latest/userguide/security.html
+
+8. AWS CLI S3:
+   https://docs.aws.amazon.com/cli/latest/reference/s3/
+
+9. Boto3 S3:
+   https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3.html
+
+10. Terraform AWS Provider:
+    https://registry.terraform.io/providers/hashicorp/aws/latest/docs
+
+---
+
+# FINAL LEARNING OBJECTIVE
+
+After studying this handbook, you should be able to:
+
+1. Explain S3 object storage architecture.
+2. Understand buckets, objects, keys and metadata.
+3. Select storage classes based on access patterns.
+4. Design lifecycle policies.
+5. Manage versioning and deletion.
+6. Implement multipart uploads.
+7. Configure S3 using AWS Console.
+8. Operate S3 using AWS CLI.
+9. Build Python storage abstractions using Boto3.
+10. Handle DNS, networking and AWS exceptions.
+11. Implement IAM and encryption.
+12. Build event-driven architectures.
+13. Automate infrastructure using Terraform.
+14. Integrate S3 with FastAPI.
+15. Build production-grade data ingestion and AI/ML storage systems.
+
+**Core engineering principle:**
+
+Amazon S3 is not simply a place to upload files. It is a programmable, scalable object storage foundation that can be integrated with identity, networking, compute, event processing, analytics, security, governance and infrastructure automation.
+
+## How to use this with Claude Code
+
+I recommend saving the handbook as `AWS_S3_Complete_Engineering_Notes.md` and giving Claude Code the following instructions:
+
+# Instructions for Claude Code
+
+You are acting as a Principal Cloud Architect, AWS Engineer, Technical Educator and Engineering Mentor.
+
+Use `AWS_S3_Complete_Engineering_Notes.md` as the primary learning source.
+
+My objective is to develop expert-level AWS engineering and solution architecture skills, not merely memorize AWS services.
+
+## 1. Create a structured learning repository
+
+Organize the content into:
+
+- 01_Fundamentals
+- 02_Architecture
+- 03_Storage_Classes
+- 04_Lifecycle
+- 05_Versioning
+- 06_AWS_Console
+- 07_AWS_CLI
+- 08_Boto3
+- 09_Error_Handling
+- 10_Networking_DNS
+- 11_IAM_Security
+- 12_Encryption
+- 13_Replication
+- 14_Event_Driven_Architecture
+- 15_Terraform
+- 16_CloudFormation
+- 17_FastAPI_Integration
+- 18_Data_Engineering
+- 19_AI_ML_Integration
+- 20_Production_Architecture
+- 21_Interview_Preparation
+- 22_Hands_On_Labs
+
+## 2. Teaching methodology
+
+For every topic, explain:
+
+1. What?
+2. Why?
+3. Where is it used?
+4. How does it work internally?
+5. Architecture and component interactions.
+6. Implementation using AWS Console.
+7. Implementation using AWS CLI.
+8. Implementation using Boto3.
+9. Implementation using Terraform.
+10. Failure scenarios.
+11. Security considerations.
+12. Cost implications.
+13. Production engineering considerations.
+14. Interview questions.
+
+## 3. Visual learning
+
+For each major topic, create:
+
+- Mermaid architecture diagrams.
+- Sequence diagrams.
+- Data flow diagrams.
+- Decision trees.
+- Component interaction diagrams.
+- Failure flow diagrams.
+
+Diagrams must represent actual technical behavior accurately.
+
+## 4. Coding depth
+
+For every important Python implementation, demonstrate:
+
+- Brute-force/basic approach.
+- Idiomatic Python implementation.
+- Optimized implementation.
+- Production-grade implementation.
+- Exception handling.
+- Retry mechanisms.
+- Logging.
+- Type hints.
+- Unit tests.
+- Integration tests.
+- Security considerations.
+
+## 5. Practical engineering
+
+Do not limit the material to isolated examples.
+
+Build one integrated project:
+
+S3 + IAM + Boto3 + FastAPI + Terraform + EventBridge/SQS + Lambda.
+
+The project should demonstrate a complete enterprise data ingestion pipeline.
+
+## 6. Interview preparation
+
+Generate questions at:
+
+- Beginner.
+- Intermediate.
+- Advanced.
+- Senior Engineer.
+- Solution Architect.
+- Principal Architect.
+
+For coding problems, provide brute-force, optimized and production-oriented solutions.
+
+## 7. Accuracy requirements
+
+Use current official AWS documentation to verify:
+
+- API parameters.
+- Service limitations.
+- Storage class constraints.
+- Pricing-related rules.
+- IAM permissions.
+- Terraform resource syntax.
+- CLI commands.
+
+Clearly distinguish conceptual explanations from verified AWS behavior.
+
+Never invent API parameters or pretend that an example has been executed.
+
+Do not execute destructive AWS commands without explicit approval.
+
+## 8. Learning objective
+
+The final outcome should be a professional-grade AWS S3 learning repository that can serve as:
+
+- A technical reference.
+- An interview preparation resource.
+- An implementation guide.
+- A production engineering handbook.
+- A portfolio learning project.
+
+**One important recommendation:** Don't try to memorize all 40 sections at once. Master the Console → CLI → Boto3 → Terraform progression, then build the integrated FastAPI ingestion project. That will demonstrate actual engineering competence rather than just AWS theoretical knowledge.
+# AWS S3 Engineering: Console → AWS CLI → Infrastructure as Code (IaC)
+
+Let's implement an S3 bucket from scratch, configure security and storage, create Lifecycle Rules, and then automate the same infrastructure using AWS CLI and Terraform.
+
+We'll use an enterprise AI/ML platform as our example.
+
+**Project:** `sentinel-data-platform`
+
+**Objective:** Store raw datasets, processed data, ML models and logs with automatic storage cost optimization.
+
+---
+
+# 1. Architecture Overview
+
+First understand what we are building.
+
+```text
+                  AWS CLOUD
+                      |
+                      v
+               Amazon S3
+                      |
+             Bucket: sentinel-prod
+                      |
+        +-------------+-------------+
+        |             |             |
+        v             v             v
+       raw/       processed/      models/
+        |             |             |
+     CSV/Excel     Parquet       Model.pkl
+        |
+        v
+   Lifecycle Configuration
+        |
+        +----------------------+
+        |                      |
+        v                      v
+   Transition                Expiration
+        |                      |
+        v                      v
+   Standard → IA          Delete old logs
+        |
+        v
+     Glacier
+        |
+        v
+   Deep Archive
+```
+
+There are three ways to configure this infrastructure:
+
+| Approach | How it works |
+|---|---|
+| AWS Console | Configure manually through UI |
+| AWS CLI | Configure using terminal commands |
+| IaC | Define infrastructure in code and deploy automatically |
+
+---
+
+# 2. Part A: Configure S3 Through AWS Console
+
+## Step 1. Open S3
+
+Go to:
+
+[Amazon S3 Console](https://s3.console.aws.amazon.com/s3/home?utm_source=chatgpt.com)
+
+Navigation:
+
+```text
+AWS Management Console
+       |
+       v
+Search S3
+       |
+       v
+Amazon S3
+       |
+       v
+General purpose buckets
+       |
+       v
+Create bucket
+```
+
+## Step 2. Create Bucket
+
+Example configuration:
+
+| Parameter | Value |
+|---|---|
+| Bucket name | sentinel-prod-data-2026 |
+| AWS Region | ap-south-1 |
+| Bucket type | General purpose |
+| Object Ownership | Bucket owner enforced |
+| ACLs | Disabled |
+| Block Public Access | All enabled |
+| Versioning | Enabled |
+| Encryption | SSE-S3 |
+
+### Important configurations
+
+**A. Bucket name**
+
+Bucket names must be globally unique within the AWS partition.
+
+Example:
+
+```text
+sentinel-prod-data-2026
+```
+
+**B. Region**
+
+Choose the region where your application and data infrastructure operate.
+
+Example: Mumbai (`ap-south-1`).
+
+Once created, you cannot change a bucket's region.
+
+**C. Object Ownership**
+
+Use Bucket owner enforced for most modern applications.
+
+This disables ACLs and simplifies access management through IAM and bucket policies.
+
+**D. Block Public Access**
+
+Keep all four public-access-block settings enabled unless there is a deliberate, reviewed requirement for public access.
+
+**E. Versioning**
+
+Enable versioning.
+
+Example:
+
+```text
+inventory.csv
+
+Version 1 → Original data
+Version 2 → Updated data
+Version 3 → Latest data
+```
+
+You can recover previous versions after accidental overwrites.
+
+**F. Encryption**
+
+S3 automatically encrypts new objects using SSE-S3 by default.
+
+For enterprise workloads, you can also configure SSE-KMS when you need AWS KMS key management and additional control over key usage.
+
+Reference: [AWS S3 Bucket Creation](https://docs.aws.amazon.com/us_en/AmazonS3/latest/userguide/create-bucket-overview.html?utm_source=chatgpt.com)
+
+---
+
+# 3. Step 3: Upload Objects and Create Folders
+
+Open your bucket.
+
+Select:
+
+```text
+Create folder
+```
+
+Create:
+
+```text
+sentinel-prod-data-2026/
+
+    raw/
+        inventory.csv
+        demand.xlsx
+
+    processed/
+        inventory.parquet
+        demand.parquet
+
+    models/
+        forecasting.pkl
+
+    logs/
+        application.log
+
+    archive/
+```
+
+Remember:
+
+These folders are logical prefixes in S3 object keys.
+
+For example:
+
+```text
+raw/inventory.csv
+```
+
+is the complete object key.
+
+You can upload files directly through the console.
+
+### Add Metadata
+
+When uploading an object, you can specify:
+
+- Content-Type
+- User-defined metadata
+- Object tags
+- Encryption settings
+
+Example:
+
+```text
+Key: raw/inventory.csv
+
+Metadata:
+    project = sentinel
+    environment = production
+
+Tags:
+    data_type = raw
+    retention = historical
+```
+
+Metadata and tags are different. We'll use tags later to filter Lifecycle Rules.
+
+---
+
+# 4. Step 4: Configure Lifecycle Rules
+
+This is the most important part of your current learning.
+
+Navigate:
+
+```text
+S3
+ |
+ v
+Buckets
+ |
+ v
+sentinel-prod-data-2026
+ |
+ v
+Management
+ |
+ v
+Lifecycle rules
+ |
+ v
+Create lifecycle rule
+```
+
+Let's create three different rules.
+
+## Rule 1: Archive raw datasets
+
+**Rule name:** `archive-raw-data`
+
+### A. Lifecycle Rule Scope
+
+Select:
+
+`Limit the scope of this rule using one or more filters`
+
+Prefix:
+
+```text
+raw/
+```
+
+This means only objects whose keys begin with `raw/` are affected.
+
+### B. Lifecycle Rule Actions
+
+Select:
+
+`Transition current versions of objects between storage classes`
+
+Configure:
+
+| Action | Days after object creation |
+|---|---:|
+| Standard → Standard-IA | 30 |
+| Standard-IA → Glacier Flexible Retrieval | 90 |
+| Glacier Flexible → Deep Archive | 180 |
+
+These are days after object creation, not additional waiting periods.
+
+**Important:** Lifecycle transition eligibility depends on storage-class minimum durations and other constraints. A transition at day 90 from Standard-IA, for example, is 90 days after creation, not 90 days after entering Standard-IA.
+
+### C. Create Rule
+
+Review and select:
+
+`Create rule`
+
+Your first Lifecycle Rule is configured.
+
+## Rule 2: Automatically delete logs
+
+Rule name:
+
+```text
+delete-old-logs
+```
+
+Filter:
+
+```text
+Prefix = logs/
+```
+
+Action:
+
+```text
+Expire current versions of objects
+```
+
+Days:
+
+```text
+365
+```
+
+Result:
+
+```text
+logs/application.log
+
+Day 0    → Uploaded
+Day 365  → Eligible for expiration
+```
+
+Because versioning is enabled, expiration generally creates a delete marker for the current version. It does not automatically permanently remove all previous versions.
+
+## Rule 3: Manage old versions
+
+Rule name:
+
+```text
+archive-old-versions
+```
+
+Enable:
+
+`Transition noncurrent versions of objects`
+
+Example:
+
+| Action | Days |
+|---|---:|
+| Move noncurrent versions to Standard-IA | 30 |
+| Move to Glacier Flexible Retrieval | 90 |
+| Permanently delete noncurrent versions | 365 |
+
+You can also specify how many newer noncurrent versions to retain.
+
+This prevents historical versions from consuming storage indefinitely.
+
+### Lifecycle configuration summary
+
+| Rule | Prefix | Action |
+|---|---|---|
+| archive-raw-data | raw/ | Transition |
+| delete-old-logs | logs/ | Expiration |
+| archive-old-versions | All or selected objects | Noncurrent version management |
+
+AWS documentation: [S3 Lifecycle Configuration](https://docs.aws.amazon.com/AmazonS3/latest/userguide/how-to-set-lifecycle-configuration-intro.html?utm_source=chatgpt.com)
+
+---
+
+# 5. Part B: Configure S3 Through AWS CLI
+
+Now let's automate the same work.
+
+## Step 1. Install AWS CLI
+
+Official documentation:
+
+[AWS CLI Installation Guide](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html?utm_source=chatgpt.com)
+
+Check installation:
+
+```bash
+aws --version
+```
+
+## Step 2. Configure AWS Credentials
+
+```bash
+aws configure
+```
+
+Provide:
+
+```text
+AWS Access Key ID
+AWS Secret Access Key
+Default region name: ap-south-1
+Default output format: json
+```
+
+Use an IAM role or AWS IAM Identity Center where possible instead of long-lived access keys.
+
+Check identity:
+
+```bash
+aws sts get-caller-identity
+```
+
+This tells you which AWS account and identity you're using.
+
+## Step 3. Create S3 Bucket
+
+```bash
+aws s3api create-bucket \
+    --bucket sentinel-prod-data-2026 \
+    --region ap-south-1 \
+    --create-bucket-configuration LocationConstraint=ap-south-1
+```
+
+Note: `LocationConstraint` is needed for this example because the region is not `us-east-1`.
+
+## Step 4. Enable Versioning
+
+```bash
+aws s3api put-bucket-versioning \
+    --bucket sentinel-prod-data-2026 \
+    --versioning-configuration Status=Enabled
+```
+
+Verify:
+
+```bash
+aws s3api get-bucket-versioning \
+    --bucket sentinel-prod-data-2026
+```
+
+## Step 5. Configure Public Access Block
+
+```bash
+aws s3api put-public-access-block \
+    --bucket sentinel-prod-data-2026 \
+    --public-access-block-configuration \
+    BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+```
+
+## Step 6. Configure Encryption
+
+```bash
+aws s3api put-bucket-encryption \
+    --bucket sentinel-prod-data-2026 \
+    --server-side-encryption-configuration '{
+      "Rules": [
+        {
+          "ApplyServerSideEncryptionByDefault": {
+            "SSEAlgorithm": "AES256"
+          },
+          "BucketKeyEnabled": true
+        }
+      ]
+    }'
+```
+
+This configures SSE-S3.
+
+## Step 7. Upload an Object
+
+```bash
+aws s3 cp inventory.csv \
+s3://sentinel-prod-data-2026/raw/inventory.csv
+```
+
+Upload a directory:
+
+```bash
+aws s3 sync ./datasets/ \
+s3://sentinel-prod-data-2026/raw/
+```
+
+List objects:
+
+```bash
+aws s3 ls s3://sentinel-prod-data-2026/
+```
+
+---
+
+# 6. Step 8: Configure Lifecycle Using AWS CLI
+
+This is where we translate our console configuration into JSON.
+
+Create a file:
+
+`lifecycle.json`
+
+```json
+{
+  "Rules": [
+    {
+      "ID": "archive-raw-data",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "raw/"
+      },
+      "Transitions": [
+        {
+          "Days": 30,
+          "StorageClass": "STANDARD_IA"
+        },
+        {
+          "Days": 90,
+          "StorageClass": "GLACIER"
+        },
+        {
+          "Days": 180,
+          "StorageClass": "DEEP_ARCHIVE"
+        }
+      ]
+    },
+    {
+      "ID": "delete-old-logs",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "logs/"
+      },
+      "Expiration": {
+        "Days": 365
+      }
+    },
+    {
+      "ID": "cleanup-incomplete-uploads",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": ""
+      },
+      "AbortIncompleteMultipartUpload": {
+        "DaysAfterInitiation": 7
+      }
+    }
+  ]
+}
+```
+
+### Understand the JSON structure
+
+```text
+Lifecycle Configuration
+        |
+        v
+      Rules[]
+        |
+        +-------------------+
+        |                   |
+        v                   v
+      Rule 1              Rule 2
+        |                   |
+        v                   v
+      Filter              Filter
+        |                   |
+        v                   v
+      Prefix              Prefix
+        |                   |
+        v                   v
+     Actions              Actions
+        |                   |
+        v                   v
+    Transition           Expiration
+```
+
+### Apply the configuration
+
+```bash
+aws s3api put-bucket-lifecycle-configuration \
+    --bucket sentinel-prod-data-2026 \
+    --lifecycle-configuration file://lifecycle.json
+```
+
+### Verify configuration
+
+```bash
+aws s3api get-bucket-lifecycle-configuration \
+    --bucket sentinel-prod-data-2026
+```
+
+### Delete lifecycle configuration
+
+```bash
+aws s3api delete-bucket-lifecycle \
+    --bucket sentinel-prod-data-2026
+```
+
+**Important engineering detail:** `put-bucket-lifecycle-configuration` replaces the existing lifecycle configuration. It does not append a new rule. Always retrieve and merge existing rules before updating.
+
+Also, lifecycle configurations apply to existing as well as newly uploaded objects. [AWS Documentation](https://docs.aws.amazon.com/AmazonS3/latest/userguide/how-to-set-lifecycle-configuration-intro.html?utm_source=chatgpt.com)
+
+---
+
+# 7. Part C: Infrastructure as Code (IaC)
+
+Now let's move to production-grade infrastructure engineering.
+
+What is IaC?
+
+Instead of manually creating AWS resources, you describe infrastructure in code.
+
+```text
+Developer
+    |
+    v
+Infrastructure Code
+    |
+    v
+Terraform / CloudFormation
+    |
+    v
+AWS Provider / AWS APIs
+    |
+    v
+AWS S3
+    |
+    +------------------+
+    |                  |
+    v                  v
+  Bucket           Lifecycle
+    |               Rules
+    v                  v
+ Security          Transitions
+```
+
+Benefits:
+
+- Reproducibility.
+- Version control.
+- Automation.
+- Consistency across Dev, QA and Production.
+- Easier infrastructure review.
+- Reduced manual errors.
+
+There are three popular AWS IaC approaches:
+
+| Tool | Language |
+|---|---|
+| Terraform | HCL |
+| AWS CloudFormation | YAML / JSON |
+| AWS CDK | Python, TypeScript, Java, etc. |
+
+Let's implement using Terraform first.
+
+## 7.1 Terraform
+
+Official documentation:
+
+[Terraform AWS S3 Provider](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_lifecycle_configuration?utm_source=chatgpt.com)
+
+### Project structure
+
+```text
+sentinel-infrastructure/
+
+    main.tf
+    variables.tf
+    outputs.tf
+    terraform.tfvars
+```
+
+### main.tf
+
+This defines the S3 bucket and its configurations.
+
+```hcl
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = "ap-south-1"
+}
+
+resource "aws_s3_bucket" "sentinel" {
+
+  bucket = "sentinel-prod-data-2026"
+
+  tags = {
+    Project     = "SENTINEL"
+    Environment = "Production"
+    ManagedBy   = "Terraform"
+  }
+}
+
+# Enable versioning
+
+resource "aws_s3_bucket_versioning" "sentinel" {
+
+  bucket = aws_s3_bucket.sentinel.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+# Block public access
+
+resource "aws_s3_bucket_public_access_block" "sentinel" {
+
+  bucket = aws_s3_bucket.sentinel.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+# Encryption
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "sentinel" {
+
+  bucket = aws_s3_bucket.sentinel.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+```
+
+### Lifecycle configuration
+
+Add the following to `main.tf`:
+
+```hcl
+resource "aws_s3_bucket_lifecycle_configuration" "sentinel" {
+
+  bucket = aws_s3_bucket.sentinel.id
+
+  rule {
+
+    id     = "archive-raw-data"
+    status = "Enabled"
+
+    filter {
+      prefix = "raw/"
+    }
+
+    transition {
+      days          = 30
+      storage_class = "STANDARD_IA"
+    }
+
+    transition {
+      days          = 90
+      storage_class = "GLACIER"
+    }
+
+    transition {
+      days          = 180
+      storage_class = "DEEP_ARCHIVE"
+    }
+  }
+
+  rule {
+
+    id     = "delete-old-logs"
+    status = "Enabled"
+
+    filter {
+      prefix = "logs/"
+    }
+
+    expiration {
+      days = 365
+    }
+  }
+
+  rule {
+
+    id     = "cleanup-incomplete-uploads"
+    status = "Enabled"
+
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [
+    aws_s3_bucket_versioning.sentinel
+  ]
+}
+```
+
+**Important:** The lifecycle configuration is a single resource per bucket in Terraform. Put all lifecycle rules inside that resource, rather than declaring multiple lifecycle configuration resources for the same bucket.
+
+Also, validate transition eligibility and minimum storage duration before applying this example.
+
+### outputs.tf
+
+```hcl
+output "bucket_name" {
+  value = aws_s3_bucket.sentinel.bucket
+}
+
+output "bucket_arn" {
+  value = aws_s3_bucket.sentinel.arn
+}
+```
+
+### Deploy Terraform
+
+Initialize:
+
+```bash
+terraform init
+```
+
+Validate:
+
+```bash
+terraform validate
+```
+
+Preview changes:
+
+```bash
+terraform plan
+```
+
+Deploy:
+
+```bash
+terraform apply
+```
+
+Terraform creates:
+
+- S3 Bucket.
+- Versioning.
+- Public access restrictions.
+- Encryption.
+- Lifecycle rules.
+
+To remove the resources:
+
+```bash
+terraform destroy
+```
+
+**Production warning:** Do not run `terraform destroy` against a production bucket without an explicit data-retention and deletion plan. Protect important buckets with appropriate deletion safeguards.
+
+---
+
+# 8. Alternative: AWS CloudFormation (Native IaC)
+
+CloudFormation is AWS's native infrastructure-as-code service.
+
+Instead of Terraform HCL, you write YAML or JSON.
+
+Example:
+
+`template.yaml`
+
+```yaml
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: SENTINEL S3 Infrastructure
+
+Resources:
+
+  SentinelBucket:
+    Type: AWS::S3::Bucket
+
+    Properties:
+
+      BucketName: sentinel-prod-data-2026
+
+      VersioningConfiguration:
+        Status: Enabled
+
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+      LifecycleConfiguration:
+
+        Rules:
+
+          - Id: ArchiveRawData
+            Status: Enabled
+
+            Prefix: raw/
+
+            Transitions:
+              - TransitionInDays: 30
+                StorageClass: STANDARD_IA
+
+              - TransitionInDays: 90
+                StorageClass: GLACIER
+
+              - TransitionInDays: 180
+                StorageClass: DEEP_ARCHIVE
+
+          - Id: DeleteOldLogs
+            Status: Enabled
+
+            Prefix: logs/
+
+            ExpirationInDays: 365
+```
+
+Deploy:
+
+```bash
+aws cloudformation deploy \
+    --template-file template.yaml \
+    --stack-name sentinel-storage-stack
+```
+
+CloudFormation documentation: [AWS CloudFormation S3 Resource](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-s3-bucket.html?utm_source=chatgpt.com)
+
+---
+
+# 9. Terraform vs CloudFormation vs CLI
+
+| Feature | Console | CLI | Terraform | CloudFormation |
+|---|---|---|---|---|
+| Create bucket | Yes | Yes | Yes | Yes |
+| Configure encryption | Yes | Yes | Yes | Yes |
+| Versioning | Yes | Yes | Yes | Yes |
+| Lifecycle | Yes | Yes | Yes | Yes |
+| Automation | Limited | Scripts | Excellent | Excellent |
+| Version control | No | Scripts | Yes | Yes |
+| Multi-cloud | No | No | Yes | No |
+| AWS native | Yes | Yes | No | Yes |
+
+### When should you use what?
+
+- **Console:** Learning, exploration and debugging.
+- **CLI:** Operational automation and quick configuration.
+- **Terraform:** Reusable infrastructure across environments and potentially cloud providers.
+- **CloudFormation:** AWS-native infrastructure deployment.
+
+---
+
+# 10. Production Engineering: What Else Should You Configure?
+
+Creating a bucket and lifecycle rules is not sufficient for enterprise production.
+
+Consider these additional components:
+
+| Component | Purpose |
+|---|---|
+| IAM Roles | Control who can access S3 |
+| Bucket Policy | Resource-level access control |
+| SSE-KMS | Managed encryption keys |
+| Versioning | Recover previous versions |
+| Replication | Copy data across buckets/regions |
+| CloudWatch | Monitoring |
+| S3 Storage Lens | Storage usage and cost visibility |
+| CloudTrail | Audit API activity |
+| Object Lock | Immutable retention |
+| VPC Endpoint | Private connectivity to S3 |
+| S3 Inventory | Periodic object metadata reports |
+
+For an enterprise AI platform, I would pay particular attention to IAM, encryption, versioning, CloudTrail and S3 Inventory.
+
+---
+
+# 11. Hands-on Assignment
+
+Build this yourself rather than just reading the code.
+
+**Project: SENTINEL S3 Storage Infrastructure**
+
+| Task | Implementation |
+|---|---|
+| 1 | Create S3 bucket using Console |
+| 2 | Enable versioning |
+| 3 | Enable encryption |
+| 4 | Block public access |
+| 5 | Create raw/, processed/, models/, logs/ prefixes |
+| 6 | Upload CSV and Parquet files |
+| 7 | Configure lifecycle rules |
+| 8 | Repeat bucket setup using AWS CLI |
+| 9 | Configure lifecycle using JSON |
+| 10 | Recreate infrastructure using Terraform |
+
+### What you should be able to explain in an interview
+
+1. What happens internally when you upload an object to S3?
+2. How does S3 represent folders?
+3. How do Lifecycle Rules work?
+4. Difference between Transition and Expiration?
+5. What happens when versioning is enabled?
+6. How do you prevent accidental public access?
+7. How would you provision 20 S3 buckets consistently?
+8. How do you manage infrastructure changes across Dev, QA and Production?
+
+---
+
+## 12. Recommended Learning Sequence
+
+For AWS engineering and AI solution architecture, follow this progression:
+
+```text
+S3
+ |
+ +-- Bucket & Objects
+ |
+ +-- Metadata & Tags
+ |
+ +-- Storage Classes
+ |
+ +-- Lifecycle Policies
+ |
+ +-- Versioning
+ |
+ +-- Replication
+ |
+ +-- Encryption
+ |
+ +-- IAM & Bucket Policies
+ |
+ +-- CLI & SDK (Boto3)
+ |
+ +-- Terraform / CloudFormation
+ |
+ +-- Monitoring & Cost Optimization
+ |
+ +-- Production Data Architecture
+```
+
+**My recommendation:** Become comfortable with all three configuration approaches. In real-world AI engineering, Terraform is particularly useful because you can provision S3, IAM, networking, compute and monitoring as one reproducible infrastructure stack.
+
+Next, build a complete **S3 + IAM + FastAPI + Boto3 ingestion pipeline**, where your Python application uploads pharmaceutical datasets to S3, attaches metadata, and automatically manages storage through lifecycle policies.# **AWS CLI — S3 Handling: Complete Flow**
+
+Your screenshot demonstrates how to interact with an S3 bucket from a Linux terminal using AWS CLI.
+
+The key concept is:
+
+**Local machine → AWS CLI → AWS Authentication → S3 Bucket → Object Operations**
+
+You are using the high-level `aws s3` commands to list buckets, navigate prefixes, create local files and upload them to S3.
+
+Let's understand every command in your screenshot and then build the complete S3 handling workflow.
+
+## **1. Visual architecture: How AWS CLI communicates with S3**
+
+**Developer / Linux Terminal**
+
+Local files and AWS CLI commands
+
+**AWS CLI**
+
+aws s3 ls · cp · sync · rm
+
+**AWS Authentication & Authorization**
+
+IAM User / IAM Role / Identity Center credentials
+
+**Amazon S3 Service**
+
+AWS API receives and executes the requested operation
+
+**Bucket**
+
+f...-us-east-1-an
+
+**Prefix**
+
+work-order-photos/
+
+**S3 Objects**
+
+local-test.txt · local-test-2.txt · local-test-3.txt
+
+There are two important things happening:
+
+1. AWS CLI authenticates your identity and sends an API request to AWS.
+2. S3 checks permissions and performs the requested object operation.
+
+## **2. Understand the commands from your screenshot**
+
+Your screenshot shows these commands.
+
+### **Step 1 — List all buckets**
+
+```
+aws s3 ls
+```
+
+Purpose: List all S3 buckets accessible in your AWS account.
+
+Example output:
+
+```
+2026-12-01  sentinel-prod-data
+2026-12-02  pharma-ai-storage
+2026-12-03  fde-lab-kna-m-1
+```
+
+### **Step 2 — List objects in a bucket**
+
+```
+aws s3 ls \
+s3://fde-lab-kna-m-1-423082503607-us-east-1-an/
+```
+
+Purpose: List objects and common prefixes at the bucket's root.
+
+### **Step 3 — List objects inside a prefix**
+
+```
+aws s3 ls \
+s3://fde-lab-kna-m-1-423082503607-us-east-1-an/work-order-photos/
+```
+
+This is equivalent to viewing a folder in the AWS Console.
+
+Remember: `work-order-photos/` is a key prefix, not a physical directory.
+
+## **3. Step 4 — Create a local file**
+
+Your screenshot:
+
+```
+echo "dummy aws fde lab content" > local-test.txt
+```
+
+What happens?
+
+**Linux Local Filesystem**
+
+**local-test.txt**
+
+Content: dummy aws fde lab content
+
+The `echo` command generates text. The `>` operator writes it into a local file, overwriting the file if it already exists.
+
+Verify:
+
+```
+ls -l
+cat local-test.txt
+```
+
+## **4. Step 5 — Upload local file to S3**
+
+Your screenshot:
+
+```
+aws s3 cp local-test.txt \
+s3://fde-lab-kna-m-1-423082503607-us-east-1-an/work-order-photos/
+```
+
+Here:
+
+| Component            | Meaning            |
+| -------------------- | ------------------ |
+| `aws s3`             | AWS S3 CLI         |
+| `cp`                 | Copy operation     |
+| `local-test.txt`     | Source file        |
+| `s3://`              | S3 URI             |
+| Bucket name          | Destination bucket |
+| `work-order-photos/` | Destination prefix |
+
+**Upload flow**
+
+**local-test.txt**
+
+Local Linux machine
+
+aws s3 cp
+
+**S3 Bucket**\
+`fde-lab-kna-m-1-423082503607-us-east-1-an`
+
+**work-order-photos/**
+
+`local-test.txt`
+
+Upload successful
+
+The resulting object key is:
+
+```
+work-order-photos/local-test.txt
+```
+
+**Important:** The local file remains on your machine. `aws s3 cp` copies it; it does not move or delete it.
+
+## **5. Step 6 — Upload multiple files**
+
+Your screenshot creates multiple files:
+
+```
+echo "dummy aws fde lab content" > local-test.txt
+
+echo "dummy aws fde lab content" > local-test-2.txt
+
+echo "dummy aws fde lab content" > local-test-3.txt
+```
+
+Upload:
+
+```
+aws s3 cp local-test.txt \
+s3://YOUR-BUCKET/work-order-photos/
+
+aws s3 cp local-test-2.txt \
+s3://YOUR-BUCKET/work-order-photos/
+
+aws s3 cp local-test-3.txt \
+s3://YOUR-BUCKET/work-order-photos/
+```
+
+Result:
+
+```
+S3 Bucket
+   |
+   └── work-order-photos/
+          |
+          ├── local-test.txt
+          ├── local-test-2.txt
+          └── local-test-3.txt
+```
+
+# **6. Complete AWS S3 CLI Command Reference**
+
+These are the commands you should practise.
+
+## **A. List and inspect**
+
+| Command                                               | Purpose                        |
+| ----------------------------------------------------- | ------------------------------ |
+| `aws s3 ls`                                           | List all buckets               |
+| `aws s3 ls s3://bucket/`                              | List bucket contents           |
+| `aws s3 ls s3://bucket/prefix/`                       | List objects under prefix      |
+| `aws s3 ls s3://bucket/ --recursive`                  | List all objects recursively   |
+| `aws s3 ls s3://bucket/ --human-readable --summarize` | Show readable sizes and totals |
+
+## **B. Upload — Local to S3**
+
+```
+# Upload one file
+aws s3 cp data.csv s3://my-bucket/raw/
+
+# Upload with a different object key
+aws s3 cp data.csv s3://my-bucket/raw/inventory.csv
+
+# Upload an entire directory
+aws s3 cp ./datasets/ s3://my-bucket/raw/ --recursive
+```
+
+## **C. Download — S3 to Local**
+
+```
+# Download one file
+aws s3 cp \
+s3://my-bucket/raw/inventory.csv \
+./inventory.csv
+
+# Download entire prefix
+aws s3 cp \
+s3://my-bucket/raw/ \
+./raw/ \
+--recursive
+```
+
+## **D. Synchronize — Local and S3**
+
+```
+# Local → S3
+aws s3 sync ./datasets/ s3://my-bucket/datasets/
+
+# S3 → Local
+aws s3 sync s3://my-bucket/datasets/ ./datasets/
+```
+
+`sync` compares source and destination and transfers new or changed files.
+
+## **E. Copy — S3 to S3**
+
+```
+aws s3 cp \
+s3://bucket-a/raw/data.csv \
+s3://bucket-b/backup/data.csv
+```
+
+## **F. Delete objects**
+
+```
+# Delete one object
+aws s3 rm s3://my-bucket/raw/data.csv
+
+# Delete all objects under a prefix
+aws s3 rm s3://my-bucket/temp/ --recursive
+```
+
+Be careful with recursive deletion, particularly in production.
+
+# **7. AWS CLI: High-level S3 vs Low-level S3 API**
+
+This is an important interview concept.
+
+AWS provides two command families.
+
+**AWS CLI**
+
+**High-level**
+
+# **aws s3**
+
+Simplified file operations
+
+`cp`, `ls`, `sync`, `mv`, `rm`
+
+**Low-level**
+
+# **aws s3api**
+
+Direct S3 API operations
+
+`create-bucket`, `put-object`, `get-object`, `put-bucket-lifecycle-configuration`
+
+For example:
+
+**High-level upload**
+
+```
+aws s3 cp data.csv s3://my-bucket/raw/
+```
+
+**Low-level upload**
+
+```
+aws s3api put-object \
+  --bucket my-bucket \
+  --key raw/data.csv \
+  --body data.csv
+```
+
+The high-level command handles many details for you, including multipart uploads for sufficiently large files. The low-level command gives you more direct control over API parameters.
+
+# **8. S3 Handling with Python (Boto3)**
+
+In an AI/ML engineering project, you will often interact with S3 from Python applications.
+
+Install:
+
+```
+pip install boto3
+```
+
+Example:
+
+```
+import boto3s3 = boto3.client("s3")BUCKET = "sentinel-prod-data"# 1. List bucketsresponse = s3.list_buckets()for bucket in response["Buckets"]:    print(bucket["Name"])# 2. Uploads3.upload_file(    "inventory.csv",    BUCKET,    "raw/inventory.csv")# 3. List objectsresponse = s3.list_objects_v2(    Bucket=BUCKET,    Prefix="raw/")for obj in response.get("Contents", []):    print(obj["Key"], obj["Size"])# 4. Downloads3.download_file(    BUCKET,    "raw/inventory.csv",    "downloaded_inventory.csv"
+```
+
+For production, also account for pagination, retries, IAM permissions and error handling.
+
+# **9. Your hands-on S3 lab**
+
+Follow this sequence in your AWS lab terminal.
+
+**S3 CLI practical checklist**
+
+0/12 completed
+
+Check AWS CLI installation
+
+Check authenticated AWS identity
+
+List all accessible buckets
+
+List objects inside the target bucket
+
+List work-order-photos prefix
+
+Create local-test.txt
+
+Upload local-test.txt to S3
+
+Upload two more files
+
+Verify all uploaded objects
+
+Download one object
+
+Synchronize a local directory with S3
+
+Inspect object metadata using s3api
+
+Reset checklist
+
+## **10. What you should understand technically**
+
+When you run:
+
+```
+aws s3 cp local-test.txt s3://my-bucket/work-order-photos/
+```
+
+The underlying conceptual flow is:
+
+1. AWS CLI reads the local file.
+2. AWS CLI obtains credentials from its configured credential provider chain.
+3. It signs the AWS API request.
+4. The request reaches the S3 service over HTTPS.
+5. S3 evaluates IAM and bucket policies.
+6. S3 stores the object under the specified key.
+7. S3 returns a successful response.
+8. The object can be accessed through subsequent S3 API calls, subject to permissions.
+
+**Three things to remember**
+
+- `aws s3` → Everyday file handling.
+- `aws s3api` → Fine-grained S3 resource and object management.
+- `boto3` → Programmatic S3 handling inside Python applications.
+
+**Next practical step:** Connect this exact S3 workflow to a FastAPI ingestion service: receive an Excel/CSV upload, validate it, attach metadata and tags, upload it to S3, and retrieve it later for ML processing.# **AWS S3 CLI — Error Handling, Try/Except and DNS Explained**
+
+Your latest screenshot shows an interesting real-world AWS CLI failure.
+
+You are executing an S3 delete command:
+
+```
+aws s3 rm \
+s3://fde-lab-kna-m-1-423082503607-us-east-1-an/work-order-photos/titanic.csv
+```
+
+Initially, the terminal returns:
+
+```
+delete failed:
+AWS_IO_DNS_INVALID_NAME:
+Host name was invalid for DNS resolution
+```
+
+Then you execute the command again, and it succeeds:
+
+```
+delete:
+s3://fde-lab-kna-m-1-423082503607-us-east-1-an/work-order-photos/titanic.csv
+```
+
+Let's understand why this happens, how DNS works, and how to handle such failures in production.
+
+# **1. First understand DNS**
+
+DNS = Domain Name System.
+
+**DNS translates a human-readable domain name into an IP address.**
+
+For example:
+
+```
+s3.amazonaws.com
+       |
+       v
+DNS Resolver
+       |
+       v
+IP Address
+       |
+       v
+Connect to AWS S3
+```
+
+Think of DNS as the internet's phonebook.
+
+You know a person's name, but the phone network needs their phone number.
+
+Similarly, your computer knows:
+
+```
+s3.amazonaws.com
+```
+
+But it needs an IP address to establish a network connection.
+
+## **2. What happens when you execute an AWS CLI command?**
+
+Consider:
+
+```
+aws s3 ls
+```
+
+The flow is:
+
+**1. AWS CLI**
+
+aws s3 ls
+
+**2. AWS Endpoint Resolution**
+
+Determine the S3 service endpoint and region
+
+**3. DNS Resolution**
+
+Resolve endpoint hostname to IP address
+
+**4. HTTPS Connection**
+
+Establish secure connection to AWS
+
+**5. Authentication**
+
+Sign request using AWS credentials
+
+**6. S3 API**
+
+Authorize and execute requested operation
+
+Note: Authentication signing can happen before the network request is sent; this diagram is conceptual, not a strict internal execution sequence.
+
+# **3. What does DNS error mean in your screenshot?**
+
+The error:
+
+```
+AWS_IO_DNS_INVALID_NAME:
+Host name was invalid for DNS resolution
+```
+
+This indicates that the AWS CLI's underlying networking layer could not resolve the endpoint hostname into an IP address.
+
+Possible causes:
+
+| Cause              | Explanation                                  |
+| ------------------ | -------------------------------------------- |
+| DNS resolver issue | DNS server temporarily failed                |
+| Network issue      | Internet or lab network interruption         |
+| Invalid endpoint   | Incorrect hostname or endpoint configuration |
+| Region mismatch    | Incorrect endpoint or region configuration   |
+| DNS configuration  | Local resolver or `/etc/resolv.conf` problem |
+
+**What happened in your screenshot?**
+
+The same delete operation succeeded on the second attempt. This suggests a transient DNS or network-resolution problem.
+
+It does not prove that the bucket or object was invalid.
+
+## **4. How to debug DNS from Linux**
+
+Run these commands in your terminal.
+
+**A. Check internet connectivity**
+
+```
+ping -c 4 8.8.8.8
+```
+
+**B. Check DNS resolution**
+
+```
+nslookup s3.us-east-1.amazonaws.com
+```
+
+Or:
+
+```
+dig s3.us-east-1.amazonaws.com
+```
+
+**C. Check Linux hostname resolution**
+
+```
+getent hosts s3.us-east-1.amazonaws.com
+```
+
+**D. Check HTTPS connectivity**
+
+```
+curl -I https://s3.us-east-1.amazonaws.com
+```
+
+An HTTP response, including an authorization-related error, can still demonstrate that DNS and HTTPS connectivity are working.
+
+**E. Check AWS configuration**
+
+```
+aws configure list
+```
+
+```
+aws configure get region
+```
+
+Your bucket appears to be in `us-east-1`, so explicitly specify that region when troubleshooting:
+
+```
+aws s3 ls \
+s3://YOUR-BUCKET/ \
+--region us-east-1
+```
+
+# **5. Try/Except — Error Handling in Python**
+
+Now let's connect this to programming.
+
+In Python, `try/except` allows us to handle errors without crashing the entire application.
+
+The execution flow:
+
+**TRY**
+
+Execute an operation
+
+Success
+
+**No exception**
+
+Continue normally
+
+Failure
+
+**Exception raised**
+
+Jump to except
+
+**EXCEPT**
+
+Handle the specific error
+
+**FINALLY**
+
+Execute cleanup, whether successful or not
+
+### **Basic Python example**
+
+```
+try:    x = 10 / 0except ZeroDivisionError:    print("Cannot divide by zero")finally:    print("Execution completed")
+```
+
+Output:
+
+```
+Cannot divide by zero
+Execution completed
+```
+
+### **Multiple exceptions**
+
+```
+try:    file = open("data.csv", "r")    data = file.read()except FileNotFoundError:    print("File does not exist")except PermissionError:    print("Permission denied")except Exception as e:    print("Unexpected error:", e)finally:    print("Operation completed")
+```
+
+Important: `finally` executes even when an exception occurs, but it does not automatically resolve the exception.
+
+# **6. Handle S3 errors using Boto3**
+
+Let's implement your screenshot's delete operation in Python.
+
+Install:
+
+```
+pip install boto3
+```
+
+### **Example 1: Basic error handling**
+
+```
+import boto3from botocore.exceptions import (    ClientError,    BotoCoreError,    EndpointConnectionError)s3 = boto3.client(    "s3",    region_name="us-east-1")bucket = "YOUR-BUCKET"key = "work-order-photos/titanic.csv"try:    s3.delete_object(        Bucket=bucket,        Key=key    )    print("Object deleted successfully")except EndpointConnectionError as e:    print("Network / endpoint error:", e)except ClientError as e:    print("AWS service error:", e.response["Error"])except BotoCoreError as e:    print("AWS SDK error:", e)except Exception as e:    print("Unexpected error:", e)
+```
+
+Notice the different exception types:
+
+| Exception                 | Meaning                       |
+| ------------------------- | ----------------------------- |
+| `EndpointConnectionError` | Could not connect to endpoint |
+| `ClientError`             | AWS returned a service error  |
+| `BotoCoreError`           | General SDK-level error       |
+| `Exception`               | Unexpected Python error       |
+
+A DNS resolution failure can surface as an endpoint connection error, depending on the SDK and underlying networking stack.
+
+# **7. Production approach — Retry with Exponential Backoff**
+
+In production systems, we don't want to fail immediately because of a temporary network problem.
+
+We retry the operation.
+
+**Exponential backoff:**
+
+```
+Attempt 1 → Failed
+     |
+     v
+Wait 1 second
+     |
+     v
+Attempt 2 → Failed
+     |
+     v
+Wait 2 seconds
+     |
+     v
+Attempt 3 → Failed
+     |
+     v
+Wait 4 seconds
+     |
+     v
+Attempt 4 → Success
+```
+
+### **Python implementation**
+
+```
+import boto3import timefrom botocore.exceptions import (    EndpointConnectionError,    ConnectTimeoutError,    ConnectionClosedError)s3 = boto3.client(    "s3",    region_name="us-east-1")def delete_s3_object(bucket, key, max_retries=4):    for attempt in range(max_retries):        try:            s3.delete_object(                Bucket=bucket,                Key=key            )            print("Deleted successfully")            return True        except (            EndpointConnectionError,            ConnectTimeoutError,            ConnectionClosedError        ) as e:            print("Temporary network error:", e)            if attempt == max_retries - 1:
+```
+
+This example retries only selected connection errors. Boto3 also has configurable automatic retries, so production applications should avoid accidentally stacking excessive retry layers.
+
+### **Configure AWS CLI retries**
+
+You can configure retries using environment variables:
+
+```
+export AWS_RETRY_MODE=standard
+export AWS_MAX_ATTEMPTS=5
+```
+
+Then execute:
+
+```
+aws s3 rm \
+s3://YOUR-BUCKET/work-order-photos/titanic.csv \
+--region us-east-1
+```
+
+The AWS CLI automatically retries certain transient errors.
+
+# **8. Try/Except directly in Bash**
+
+One distinction: Bash does not have Python's `try/except`.
+
+Use conditional execution:
+
+```
+if aws s3 rm \
+    s3://YOUR-BUCKET/work-order-photos/titanic.csv \
+    --region us-east-1
+then
+    echo "Delete successful"
+else
+    echo "S3 delete failed"
+fi
+```
+
+You can also implement retry logic:
+
+```
+for i in {1..4}
+do
+    if aws s3 rm \
+        s3://YOUR-BUCKET/work-order-photos/titanic.csv \
+        --region us-east-1
+    then
+        echo "Success"
+        break
+    fi
+
+    echo "Attempt $i failed"
+    sleep $((2 ** (i-1)))
+done
+```
+
+This basic shell example retries every failure. In production, inspect the error and retry only transient failures rather than permission errors or invalid bucket names.
+
+# **9. Important: Different AWS errors**
+
+You should distinguish these during interviews and debugging.
+
+| Error                  | Meaning                  | What to investigate                |
+| ---------------------- | ------------------------ | ---------------------------------- |
+| DNS resolution failure | Hostname cannot resolve  | DNS/network                        |
+| AccessDenied           | Insufficient permissions | IAM / bucket policy                |
+| NoSuchBucket           | Bucket does not exist    | Bucket name                        |
+| NoSuchKey              | Object does not exist    | Object key                         |
+| InvalidAccessKeyId     | Invalid credentials      | AWS credentials                    |
+| SignatureDoesNotMatch  | Request signing mismatch | Credentials, signing configuration |
+| RequestTimeout         | Request timed out        | Network / retry                    |
+| SlowDown               | S3 throttling response   | Retry with backoff                 |
+
+# **10. Test your understanding**
+
+**AWS troubleshooting quiz**
+
+**1. What does DNS do?**
+
+Encrypts files
+
+Maps domain names to IP addresses
+
+Authenticates IAM users
+
+
+
+**2. Which exception is relevant when Boto3 cannot connect to an AWS endpoint?**
+
+ZeroDivisionError
+
+EndpointConnectionError
+
+FileNotFoundError
+
+
+
+**3. What is exponential backoff?**
+
+Increasing retry delays
+
+Deleting failed objects
+
+Increasing bucket size
+
+
+
+**4. What handles AWS service errors such as AccessDenied in Boto3?**
+
+ClientError
+
+SyntaxError
+
+KeyError
+
+
+
+Submit answers
+
+## **What to learn next**
+
+For your AWS engineering progression, the next important concepts are:
+
+1. DNS, VPC, subnets, Route 53 and VPC endpoints.
+2. IAM roles and policies.
+3. S3 error handling and multipart uploads.
+4. Boto3 retries, logging and exception handling.
+5. S3 event notifications with Lambda and SQS.
+
+The key engineering lesson from today's lab: **A cloud operation can fail because of networking, authentication, authorization or the service itself. Correct error classification determines whether you retry, fix configuration or reject the request.**# **AWS S3 with Python API — Boto3 Complete Practical Guide**
+
+Let's extend your AWS CLI lab into Python application development.
+
+You have already learned:
+
+- Bucket → Object storage.
+- Object → Data + Metadata.
+- Storage classes → Hot and cold storage.
+- Lifecycle → Transition and expiration.
+- AWS CLI → `aws s3 cp`, `ls`, `rm`.
+- DNS → Endpoint resolution.
+- Error handling → Try/Except and retries.
+
+Now we'll implement the same operations using **Boto3, the AWS SDK for Python**.
+
+The objective is to build a reusable S3 service that can be integrated into FastAPI, ML pipelines, data ingestion and enterprise applications.
+
+# **1. Architecture: Python → Boto3 → S3**
+
+**Python Application / FastAPI**
+
+Upload, download, delete, list files
+
+**Boto3 SDK**
+
+Python client and resource interfaces
+
+**Botocore**
+
+Request signing, serialization, retries, HTTP communication
+
+**AWS S3 API**
+
+HTTPS requests → IAM authorization → S3 operations
+
+**S3 Bucket → Objects**
+
+Raw / Processed / Models / Logs
+
+Important distinction:
+
+- Boto3 is the Python SDK.
+- Botocore is the lower-level engine used by Boto3.
+- S3 is the AWS storage service.
+
+# **2. Setup: Install and configure**
+
+### **Install dependencies**
+
+```
+pip install boto3 botocore
+```
+
+### **Configure credentials**
+
+For your AWS lab environment:
+
+```
+aws configure
+```
+
+Or use IAM roles when running inside EC2, ECS, Lambda or other supported AWS environments.
+
+Check identity:
+
+```
+aws sts get-caller-identity
+```
+
+### **Python connection**
+
+```
+import boto3s3 = boto3.client(    "s3",    region_name="us-east-1")print("S3 client initialized")
+```
+
+The client uses the AWS credential provider chain. You generally should not hardcode access keys inside Python source code.
+
+# **3. Boto3 Client vs Resource**
+
+Boto3 has two common interfaces.
+
+**Client API**
+
+Low-level
+
+```
+s3 = boto3.client("s3")
+```
+
+Direct access to AWS service operations and API parameters.
+
+**Resource API**
+
+Higher-level
+
+```
+s3 = boto3.resource("s3")
+```
+
+Object-oriented interface for buckets and objects.
+
+For engineering and production examples, we'll primarily use `boto3.client()` because it exposes the S3 API operations directly.
+
+# **4. Boto3 API — Complete S3 operations**
+
+Let's map your AWS CLI commands to their Python equivalents.
+
+## **A. List all buckets**
+
+CLI:
+
+```
+aws s3 ls
+```
+
+Boto3:
+
+```
+response = s3.list_buckets()for bucket in response["Buckets"]:    print(bucket["Name"])
+```
+
+Example response:
+
+```
+{    "Buckets": [        {"Name": "sentinel-prod"},        {"Name": "pharma-data"}    ]}
+```
+
+API concept: `ListBuckets`.
+
+## **B. List objects in a bucket**
+
+CLI:
+
+```
+aws s3 ls s3://sentinel-prod/
+```
+
+Boto3:
+
+```
+response = s3.list_objects_v2(    Bucket="sentinel-prod")for obj in response.get("Contents", []):    print(        obj["Key"],        obj["Size"],        obj["LastModified"]    )
+```
+
+Example:
+
+```
+raw/inventory.csv     25000
+raw/demand.xlsx       12000
+models/model.pkl      500000
+```
+
+**Important:** `list_objects_v2` returns a maximum of 1,000 objects per API response. For large datasets, use a paginator.
+
+```
+paginator = s3.get_paginator("list_objects_v2")for page in paginator.paginate(    Bucket="sentinel-prod",    Prefix="raw/"):    for obj in page.get("Contents", []):        print(obj["Key"])
+```
+
+## **C. Upload a file**
+
+CLI:
+
+```
+aws s3 cp inventory.csv s3://sentinel-prod/raw/
+```
+
+Boto3:
+
+```
+s3.upload_file(    Filename="inventory.csv",    Bucket="sentinel-prod",    Key="raw/inventory.csv")
+```
+
+Now add metadata, tags and storage class.
+
+```
+s3.upload_file(    Filename="inventory.csv",    Bucket="sentinel-prod",    Key="raw/inventory.csv",    ExtraArgs={        "ContentType": "text/csv",        "Metadata": {            "project": "sentinel",            "environment": "production"        },        "Tagging": "department=analytics&data_type=raw",        "StorageClass": "STANDARD"    })
+```
+
+This is useful when implementing enterprise ingestion pipelines.
+
+## **D. Download a file**
+
+CLI:
+
+```
+aws s3 cp s3://sentinel-prod/raw/inventory.csv .
+```
+
+Boto3:
+
+```
+s3.download_file(    "sentinel-prod",    "raw/inventory.csv",    "downloaded_inventory.csv")
+```
+
+## **E. Delete an object**
+
+CLI:
+
+```
+aws s3 rm s3://sentinel-prod/raw/inventory.csv
+```
+
+Boto3:
+
+```
+s3.delete_object(    Bucket="sentinel-prod",    Key="raw/inventory.csv")
+```
+
+Note: In a versioned bucket, this normally creates a delete marker rather than permanently deleting all object versions.
+
+## **F. Copy an object**
+
+```
+s3.copy_object(    Bucket="sentinel-prod",    Key="processed/inventory.csv",    CopySource={        "Bucket": "sentinel-prod",        "Key": "raw/inventory.csv"    })
+```
+
+## **G. Check object metadata**
+
+```
+response = s3.head_object(    Bucket="sentinel-prod",    Key="raw/inventory.csv")print("Size:", response["ContentLength"])print("Type:", response.get("ContentType"))print("ETag:", response["ETag"])print("Metadata:", response["Metadata"])
+```
+
+This retrieves object information without downloading the entire file.
+
+## **H. Read an object directly into Python**
+
+```
+response = s3.get_object(    Bucket="sentinel-prod",    Key="raw/inventory.csv")content = response["Body"].read()print(content.decode("utf-8"))
+```
+
+For a CSV dataset:
+
+```
+import pandas as pdfrom io import BytesIOresponse = s3.get_object(    Bucket="sentinel-prod",    Key="raw/inventory.csv")df = pd.read_csv(    BytesIO(response["Body"].read()))print(df.head())
+```
+
+This is especially useful in data science pipelines because you can process an S3 dataset without first saving it to disk.
+
+# **5. Boto3 — Bucket configuration and Lifecycle API**
+
+Now let's implement the configuration you learned through the AWS Console and CLI.
+
+### **A. Enable Versioning**
+
+```
+s3.put_bucket_versioning(    Bucket="sentinel-prod",    VersioningConfiguration={        "Status": "Enabled"    })
+```
+
+### **B. Configure Encryption**
+
+```
+s3.put_bucket_encryption(    Bucket="sentinel-prod",    ServerSideEncryptionConfiguration={        "Rules": [            {                "ApplyServerSideEncryptionByDefault": {                    "SSEAlgorithm": "AES256"                }            }        ]    })
+```
+
+### **C. Configure Lifecycle Rules**
+
+```
+lifecycle = {    "Rules": [        {            "ID": "archive-raw-data",            "Status": "Enabled",            "Filter": {                "Prefix": "raw/"            },            "Transitions": [                {                    "Days": 30,                    "StorageClass": "STANDARD_IA"                },                {                    "Days": 90,                    "StorageClass": "GLACIER"                }            ]        },        {            "ID": "expire-old-logs",            "Status": "Enabled",            "Filter": {                "Prefix": "logs/"            },            "Expiration": {                "Days": 365            }        }    ]}s3.put_bucket_lifecycle_configuration(    Bucket="sentinel-prod",    LifecycleConfiguration=lifecycle)
+```
+
+Retrieve the configuration:
+
+```
+response = s3.get_bucket_lifecycle_configuration(    Bucket="sentinel-prod")for rule in response["Rules"]:    print(rule["ID"], rule["Status"])
+```
+
+Note: This replaces the bucket's existing lifecycle configuration, so retrieve and merge existing rules before updating. Transition timing must respect minimum storage durations and S3 eligibility rules.
+
+# **6. Error Handling — Try/Except with Boto3**
+
+This connects directly to the DNS error in your screenshot.
+
+Boto3 exceptions can broadly be divided into:
+
+1. AWS service errors.
+2. Network and endpoint errors.
+3. SDK and configuration errors.
+4. Application errors.
+
+### **Example: Production-style upload handling**
+
+```
+import boto3import loggingfrom botocore.exceptions import (    ClientError,    BotoCoreError,    EndpointConnectionError,    ConnectTimeoutError,    ConnectionClosedError)logging.basicConfig(level=logging.INFO)s3 = boto3.client(    "s3",    region_name="us-east-1")def upload_file(file_path, bucket, key):    try:        s3.upload_file(            file_path,            bucket,            key        )        logging.info("Upload successful: %s", key)        return True    except (EndpointConnectionError,            ConnectTimeoutError,            ConnectionClosedError) as e:
+```
+
+### **What happens for different errors?**
+
+| Situation                    | Expected handling        |
+| ---------------------------- | ------------------------ |
+| DNS resolution fails         | Network error handler    |
+| AccessDenied                 | ClientError              |
+| Invalid bucket               | ClientError              |
+| Credentials unavailable      | Credential-related error |
+| Local file missing           | FileNotFoundError        |
+| Unexpected programming error | Exception handler        |
+
+An important distinction: A DNS error is not an IAM permission error. Retrying DNS/network failures may help; retrying `AccessDenied` will not.
+
+# **7. Retry and Exponential Backoff in Boto3**
+
+Boto3 supports automatic retries through Botocore.
+
+Configure the client:
+
+```
+import boto3from botocore.config import Configconfig = Config(    region_name="us-east-1",    retries={        "mode": "standard",        "total_max_attempts": 5    },    connect_timeout=5,    read_timeout=30)s3 = boto3.client(    "s3",    config=config)
+```
+
+What happens?
+
+**Automatic retry mechanism**
+
+1. **Request 1**
+
+   Network failure
+2. **Retry**
+
+   Wait with exponential backoff and jitter.
+3. **Request 2**
+
+   Temporary failure
+4. **Retry**
+
+   Wait again.
+5. **Request 3**
+
+   Success
+
+`total_max_attempts=5` means up to five total attempts, including the initial request.
+
+The standard retry mode handles several transient service and connection errors. Not every DNS or configuration error is necessarily retryable.
+
+# **8. Debug DNS using Python**
+
+You can diagnose the same issue as your terminal screenshot from Python.
+
+```
+import sockethostname = "s3.us-east-1.amazonaws.com"try:    ip = socket.gethostbyname(hostname)    print("DNS resolved successfully")    print("IP address:", ip)except socket.gaierror as e:    print("DNS resolution failed")    print("Error:", e)
+```
+
+Check HTTPS connectivity:
+
+```
+import requestsurl = "https://s3.us-east-1.amazonaws.com"try:    response = requests.get(        url,        timeout=10    )    print("HTTP status:", response.status_code)except requests.exceptions.RequestException as e:    print("Connection failed:", e)
+```
+
+An HTTP 403 or another AWS response can still indicate that DNS and HTTPS connectivity work. It doesn't mean your S3 operation is authorized.
+
+# **9. Complete CLI vs Boto3 Mapping**
+
+Keep this table for interviews.
+
+| AWS CLI                                        | Boto3 Client API                                                   |
+| ---------------------------------------------- | ------------------------------------------------------------------ |
+| `aws s3 ls`                                    | `list_buckets()`                                                   |
+| `aws s3 ls s3://bucket/`                       | `list_objects_v2()`                                                |
+| `aws s3 cp`                                    | `upload_file()` / `download_file()`                                |
+| `aws s3 sync`                                  | `sync` equivalent requires custom comparison or a transfer utility |
+| `aws s3 rm`                                    | `delete_object()`                                                  |
+| `aws s3 mv`                                    | `copy_object()` + `delete_object()`                                |
+| `aws s3api head-object`                        | `head_object()`                                                    |
+| `aws s3api put-bucket-versioning`              | `put_bucket_versioning()`                                          |
+| `aws s3api put-bucket-encryption`              | `put_bucket_encryption()`                                          |
+| `aws s3api put-bucket-lifecycle-configuration` | `put_bucket_lifecycle_configuration()`                             |
+
+# **10. Build a reusable S3 service for an enterprise application**
+
+Rather than putting S3 logic everywhere in your FastAPI application, create a separate service layer.
+
+Suggested project structure:
+
+```
+sentinel/
+│
+├── app/
+│   ├── main.py
+│   │
+│   ├── config/
+│   │   └── settings.py
+│   │
+│   ├── services/
+│   │   └── s3_service.py
+│   │
+│   ├── api/
+│   │   └── upload.py
+│   │
+│   └── utils/
+│       └── logging.py
+│
+└── requirements.txt
+```
+
+### **s3_service.py**
+
+```
+import boto3from botocore.config import Configfrom botocore.exceptions import ClientError, BotoCoreErrorclass S3Service:    def __init__(self, bucket):        self.bucket = bucket        self.s3 = boto3.client(            "s3",            region_name="us-east-1",            config=Config(                retries={                    "mode": "standard",                    "total_max_attempts": 5                }            )        )    def upload(self, file_path, key):        try:            self.s3.upload_file(                file_path,                self.bucket,                key            )            return {                "status": "success",                "key": key            }
+```
+
+This gives you a reusable storage abstraction.
+
+### **Connect with FastAPI**
+
+```
+from fastapi import FastAPI, UploadFile, File, HTTPExceptionfrom pathlib import Pathimport tempfilefrom app.services.s3_service import S3Serviceapp = FastAPI()storage = S3Service("sentinel-prod")@app.post("/upload")async def upload(file: UploadFile = File(...)):    suffix = Path(file.filename).suffix    try:        with tempfile.NamedTemporaryFile(            suffix=suffix        ) as temp:            content = await file.read()            temp.write(content)            temp.flush()            key = f"raw/{file.filename}"            result = storage.upload(                temp.name,                key            )            if result["status"] != "success":                raise HTTPException(                    status_code=502,                    detail=result["message"]                )            return result    except HTTPException:        raise    except Exception as e:        raise HTTPException(            status_code=500,            detail=str(e)        )@app.get("/objects")def list_objects():    return storage.list_objects("raw/")
+```
+
+For a production version, add filename sanitization, size limits, content validation, unique object keys, structured logging and cleanup. Also avoid exposing raw internal exception messages to API clients.
+
+# **11. Hands-on learning: What to execute next**
+
+**Boto3 practical lab**
+
+Progress
+
+0/10
+
+**1. Initialize Boto3 S3 client**
+
+boto3.client('s3')
+
+**2. List all buckets**
+
+s3.list_buckets()
+
+**3. List objects with paginator**
+
+s3.get_paginator('list_objects_v2')
+
+**4. Upload CSV with metadata**
+
+s3.upload_file(..., ExtraArgs={'Metadata': {...}})
+
+**5. Download object**
+
+s3.download_file(...)
+
+**6. Read CSV with Pandas**
+
+pd.read_csv(BytesIO(response['Body'].read()))
+
+**7. Inspect metadata**
+
+s3.head_object(...)
+
+**8. Delete object**
+
+s3.delete_object(...)
+
+**9. Configure lifecycle**
+
+s3.put_bucket_lifecycle_configuration(...)
+
+**10. Implement exception handling and retries**
+
+ClientError + Botocore retries
+
+## **My recommended learning progression**
+
+For your AI Solution Architect / Senior AI Engineer preparation, understand these four layers:
+
+1. **AWS CLI:** Operate cloud infrastructure from a terminal.
+2. **Boto3:** Integrate AWS services into Python applications.
+3. **FastAPI:** Expose cloud storage operations through REST APIs.
+4. **Terraform:** Provision and manage the infrastructure reproducibly.
+
+The most important practical project is an end-to-end ingestion pipeline:
+
+```
+Excel / CSV
+     |
+     v
+FastAPI Upload API
+     |
+     v
+Validation + Pandas
+     |
+     v
+Boto3 S3 Service
+     |
+     v
+S3 Raw Bucket
+     |
+     v
+S3 Lifecycle Policy
+     |
+     v
+Processed Data → ML Pipeline
+```
+
+This brings together your Python, AWS, data engineering and ML engineering skills.

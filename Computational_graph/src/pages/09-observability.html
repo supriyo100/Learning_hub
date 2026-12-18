@@ -1,0 +1,99 @@
+<div class="crumb">Part 9 of 12</div>
+<h1>Debugging and observability</h1>
+<p class="lede">A reusable inspector that attaches to any <code>nn.Module</code> and records, per module and per step, the forward and
+backward facts needed to debug an architecture. It does this without changing what the model computes or how much memory the graph holds.
+The design rules matter as much as the code: an instrument that retains graphs or silently synchronises the GPU measures itself, not your model.</p>
+
+<h2>What it captures, and from where</h2>
+<pre class="mermaid">flowchart TB
+  M["model"] --> GI["GraphInspector(model, names | depth)"]
+  GI --> FPH["forward pre-hook<br/>push module stack, t0,<br/>input shapes"]
+  GI --> FH["forward hook<br/>latency, output shape, requires_grad,<br/>grad_fn, activation stats, NaN/Inf,<br/>completion order"]
+  GI --> PK["saved_tensors_hooks pack<br/>bytes saved → innermost module"]
+  GI --> BPH["full backward pre-hook<br/>t0, ‖grad_output‖"]
+  GI --> BH["full backward hook<br/>latency, ‖grad_input‖, non-finite grads"]
+  GI --> ES["end_step()<br/>‖θ‖, ‖∇θ‖, ratio, loss, lr"]
+  FPH & FH & PK & BPH & BH & ES --> R[("records: Python floats and strings only")]
+  R --> J["to_jsonl()"] --> T["experiment tracker<br/>(MLflow, W&amp;B, pandas)"]
+  R --> TB["table()"]
+</pre>
+<table>
+<thead><tr><th>Field</th><th>Source</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><code>module</code>, <code>type</code>, <code>n_params</code></td><td>named_modules</td><td>Tracked set: explicit names, or all modules up to <code>depth</code></td></tr>
+<tr><td><code>in_shape</code>, <code>out_shape</code></td><td>Forward pre-hook / hook</td><td>Nested lists for tuple inputs (cross-attention)</td></tr>
+<tr><td><code>fwd_ms</code>, <code>bwd_ms</code></td><td><code>perf_counter</code> between paired hooks</td><td>On CUDA the inspector calls <code>synchronize()</code>: measurement mode only</td></tr>
+<tr><td><code>act</code>: mean, std, min, max, frac_zero, nonfinite</td><td>Forward hook, under <code>no_grad</code> on a detached view</td><td>frac_zero exposes dead ReLUs; nonfinite localises NaN</td></tr>
+<tr><td><code>requires_grad</code>, <code>grad_fn</code></td><td>Forward hook</td><td>Catches accidental <code>no_grad</code> or <code>detach</code> inside a module</td></tr>
+<tr><td><code>saved_bytes</code></td><td>Pack hook + module stack</td><td>Attributed to the innermost tracked module running when the tensor was saved</td></tr>
+<tr><td><code>grad_out_norm</code>, <code>grad_in_norm</code>, <code>grad_nonfinite</code></td><td>Full backward pre-hook / hook</td><td>Their ratio is the module's backward gain (Part 5)</td></tr>
+<tr><td><code>param_norm</code>, <code>grad_norm</code>, <code>grad_to_param</code></td><td><code>end_step()</code> after backward</td><td>Update-size proxy per module</td></tr>
+<tr><td><code>fwd_seq</code></td><td>Forward hook completion counter</td><td>Inner modules finish first; used for NaN localisation</td></tr>
+</tbody></table>
+
+<h2>The implementation</h2>
+{{code:graph_inspector.py}}
+
+<h2>Design rules that prevent the instrument from distorting the model</h2>
+<ol>
+<li><strong>Records hold only Python scalars and strings.</strong> No tensor from a hook is stored, so no graph can be pinned (Part 4, leak types 1 and 2).</li>
+<li><strong>Statistics are computed under <code>torch.no_grad()</code> on <code>.detach()</code>.</strong> Otherwise the statistic itself would be recorded into the graph and save tensors.</li>
+<li><strong>The pack hook stores a detached alias.</strong> Storing the tensor itself recreates the output → grad_fn → box → output cycle that leaked in Part 2.</li>
+<li><strong>Handles are removed on exit</strong> (<code>with GraphInspector(...) as gi</code>), so a forgotten inspector cannot keep adding overhead or references.</li>
+<li><strong>Timing is opt-in measurement.</strong> <code>float(t.sum())</code> and <code>cuda.synchronize()</code> each force a host-device sync, which serialises the GPU. Run the inspector on a few diagnostic steps, not on every production step.</li>
+</ol>
+
+<h2>Running it in a training loop</h2>
+{{code:p09_observability.py||print("\n== 2.}}
+{{out:p09_observability.py||== 2.}}
+<p>Each JSONL line is one module at one step, which is the natural long format for analysis
+(<code>pandas.read_json(path, lines=True).pivot_table(index="step", columns="module", values="grad_norm")</code>). Sending the same records to
+an experiment tracker is a few lines (not executed here):</p>
+<pre><code class="language-python">import mlflow
+with mlflow.start_run(run_name="hybrid-diag"):
+    for r in gi.records:
+        mlflow.log_metrics({f"{r['module']}/{k}": r[k] for k in ("grad_norm", "bwd_ms", "saved_bytes")
+                            if r.get(k) is not None}, step=r["step"])</code></pre>
+<p>Note <code>blocks</code> in this table: tracked as one module at <code>depth=1</code>, it reports 2.1 MiB saved, the sum of both
+Transformer blocks.</p>
+
+<h2>Localising a NaN</h2>
+<p>Non-finite values propagate forward through every later op and backward through every earlier one. The useful question is "which module
+produced the first one?" Because forward hooks fire on completion, inner modules finish before their parents, and sorting by completion order
+gives the earliest producer. Search coarse first, then drill down:</p>
+{{code:p09_observability.py|print("\n== 2.|print("\n== 3.}}
+{{out:p09_observability.py|== 2.|== 3.}}
+<div class="warn"><p><span class="tag">The first version got this wrong.</span> It reported records in the order they were stored, which is
+module registration order, so the outer <code>blocks</code> container appeared to be the culprit at every depth. Completion order (the
+<code>fwd_seq</code> field) fixed it: at depth 3 the first non-finite output is <code>blocks.1.ffn</code>, where the fault was injected. On the
+gradient side, everything <em>upstream</em> of the fault (conv, embedding) receives non-finite gradients. Backward contamination points to the
+consumers of the bad value, not its source.</p></div>
+<p>For NaNs born <em>in backward</em> (a finite forward whose derivative is infinite), anomaly mode records a forward stack trace for every Node
+and checks every backward output:</p>
+{{code:p09_observability.py|print("\n== 3.|print("\n== 4.}}
+{{out:p09_observability.py|== 3.|== 4.}}
+<p>Anomaly mode also prints the forward call that created the failing Node (to stderr, so it is not in the captured output above):
+<code>File "p09_observability.py", line 51 … (x.sqrt() * 0).sum().backward()</code>. Here \(\frac{d}{dx}\sqrt x\) at 0 is \(+\infty\), and
+\(\infty\cdot 0 = \mathrm{NaN}\). It slows execution noticeably, so enable it only to reproduce a failure.</p>
+
+<h2>Ablation with the same instrument</h2>
+{{code:p09_observability.py|print("\n== 4.}}
+{{out:p09_observability.py|== 4.}}
+<p><code>ablate()</code> swaps a submodule for <code>PassThrough</code>, which returns its first input, so a residual block becomes the
+identity and the cross-attention block ignores its context. <code>nn.Identity</code> cannot stand in for a two-input module (that raised a
+<code>TypeError</code> in the first run). The deltas here come from an untrained model and illustrate only the mechanism. Real attributions need
+a trained model, held-out data, several seeds and, for residual stacks, the knowledge that removing one block in a deep pre-LN network is often
+nearly harmless (Veit et al., 2016, "Residual networks behave like ensembles of relatively shallow networks").</p>
+
+<h2>Limitations of hooks</h2>
+<table>
+<thead><tr><th>Limitation</th><th>Consequence</th><th>Mitigation</th></tr></thead>
+<tbody>
+<tr><td>Hooks see module boundaries only</td><td>Functional ops in <code>forward</code> (<code>F.relu</code>, <code>x + y</code>, <code>torch.cat</code>) are invisible</td><td>Wrap them in modules; or use the autograd walk / profiler for op-level detail</td></tr>
+<tr><td>A module called twice per step</td><td>Its record is overwritten (keyed by name)</td><td>Key by (name, call index) if you share modules across positions</td></tr>
+<tr><td>Full backward hooks insert identity <code>BackwardHookFunction</code> Nodes around the module</td><td>In-place ops on the module's inputs or outputs raise errors; graph census changes slightly</td><td>Avoid in-place on module boundaries; detach the inspector for census counts</td></tr>
+<tr><td>Full backward hook when no input requires grad</td><td>Fires with <code>grad_input</code> = None and warns (seen for <code>embed</code>)</td><td>Expected for first layers; read <code>grad_out_norm</code> instead</td></tr>
+<tr><td>Hooks and <code>torch.compile</code></td><td>Python hooks may cause graph breaks or be traced into the graph, changing what is measured</td><td>Diagnose in eager mode; profile compiled code with the profiler instead</td></tr>
+<tr><td>Synchronisation</td><td><code>.item()</code>, <code>float()</code> and <code>synchronize()</code> stall the GPU pipeline</td><td>Sample steps; on GPU, accumulate statistics as device tensors and read them once</td></tr>
+<tr><td>Saved-bytes attribution</td><td>Bytes go to the innermost <em>tracked</em> module on the stack; tensors saved outside every tracked module (e.g. the loss) are not counted</td><td>Track a consistent depth; cross-check totals with <code>SavedTensorMeter</code></td></tr>
+</tbody></table>

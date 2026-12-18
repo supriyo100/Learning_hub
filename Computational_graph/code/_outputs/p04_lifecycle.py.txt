@@ -1,0 +1,39 @@
+== 1-4. Creation, expansion and saved-activation growth during forward ==
+after block 0: live saved activations =    1.000 MiB
+after block 3: live saved activations =    4.000 MiB
+after block 7: live saved activations =    8.000 MiB
+after loss       : live saved activations =    8.501 MiB  (26 saved slots)
+theory per block : Linear saves input (B*D*4 B) + GELU saves its input ->    1.000 MiB x 8 =    8.000 MiB
+
+== 5-7. backward(): gradients flow, saved tensors are FREED ==
+after backward   : live saved activations =    0.000 MiB
+loss.grad_fn still exists?  True -> the node objects survive while `loss` lives;
+second backward  : Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed)
+accessing a saved tensor after backward: Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed)
+
+== retain_graph=True keeps the saved tensors for another pass ==
+after backward(retain_graph=True): live =    8.501 MiB
+second backward allowed, grad doubled: True
+after final backward             : live =    0.000 MiB
+
+== 8. Graph reclamation is reference counting: the last reference to the root frees it ==
+graph built, no backward : live =    8.501 MiB
+after `del loss`         : live =    0.000 MiB  (no backward needed to free it)
+
+== Leak: storing the loss TENSOR keeps every graph alive ==
+5 un-backwarded losses kept in a list : live =   40.505 MiB
+same loop storing loss.item()         : live =    8.501 MiB (only the most recent `loss` is alive)
+
+== Leak via closure: a hook or lambda capturing a graph-connected tensor ==
+closure alive : live =    4.000 MiB   <- ...yet the subgraph is still alive
+closure freed : live =    0.000 MiB
+
+== detach / no_grad / inference_mode ==
+detach: shares storage: True | requires_grad: False | grad_fn: None
+no_grad: z.requires_grad = False | z.grad_fn = None
+inference_mode: w.is_inference() = True
+using an inference tensor in autograd -> Inference tensors cannot be saved for backward
+
+== create_graph=True: the backward pass itself is recorded (needed for higher-order grads) ==
+grad has grad_fn: AddBackward0 | saved slots grew to 8
+gradient penalty backward OK; p.grad norm = 77.304
