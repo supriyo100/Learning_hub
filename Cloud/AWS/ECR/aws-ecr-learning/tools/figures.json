@@ -1,0 +1,289 @@
+[
+ {
+  "source": "AWS CodePipeline _ AWS 기술 블로그.jpg",
+  "slug": "ecr-dev-prod-accounts",
+  "module": "production",
+  "caption": "Development account builds and scans; the production account only pulls.",
+  "credit": "AWS CodePipeline _ AWS 기술 블로그"
+ },
+ {
+  "source": "Amazon ECR in Multi-Account and Multi-Region Architectures _ Containers.jpg",
+  "slug": "ecr-multi-account-multi-region",
+  "module": "production",
+  "caption": "Library, dev-tools, production and backup accounts, with a quarantine repository for failed scans.",
+  "credit": "Amazon ECR in Multi-Account and Multi-Region Architectures _ Containers"
+ },
+ {
+  "source": "Amazon ECR in Multi-Account and Multi-Region Architectures _ Containers2.jpg",
+  "slug": "ml-webapp-codepipeline",
+  "module": "cicd",
+  "caption": "Two pipelines: one ships the web containers, one retrains the SageMaker model.",
+  "credit": "Amazon ECR in Multi-Account and Multi-Region Architectures _ Containers2"
+ },
+ {
+  "source": "Building a Container for AWS Batch vs. AWS Lambda _ by Teri Radichel _ Cloud Security _ Medium.jpg",
+  "slug": "public-gallery-home",
+  "module": "public",
+  "caption": "The ECR Public Gallery search page.",
+  "credit": "Building a Container for AWS Batch vs. AWS Lambda _ by Teri Radichel _ Cloud Security _ Medium"
+ },
+ {
+  "source": "Choosing between storage mechanisms for ML inferencing with AWS Lambda _ AWS Compute Blog.jpg",
+  "slug": "lambda-model-storage",
+  "module": "lambda",
+  "caption": "A Lambda container image for code, with S3, EFS or ECR as places to keep a model.",
+  "credit": "Choosing between storage mechanisms for ML inferencing with AWS Lambda _ AWS Compute Blog"
+ },
+ {
+  "source": "Clean up Your Container Images with Amazon ECR Lifecycle Policies _ AWS Compute Blog.jpg",
+  "slug": "console-dry-run",
+  "module": "lifecycle",
+  "caption": "Older console: a lifecycle dry run listing the digests it would expire.",
+  "credit": "Clean up Your Container Images with Amazon ECR Lifecycle Policies _ AWS Compute Blog"
+ },
+ {
+  "source": "Code 360 by Coding Ninjas.jpg",
+  "slug": "github-actions-to-ecr",
+  "module": "cicd",
+  "caption": "GitHub Actions tests the code, then builds and publishes the image.",
+  "credit": "Code 360 by Coding Ninjas"
+ },
+ {
+  "source": "Deploy multiple machine learning models for inference on AWS Lambda and Amazon EFS _ Artificial Intelligence.jpg",
+  "slug": "lambda-inference-efs",
+  "module": "lambda",
+  "caption": "Inference on a Lambda container image, loading models from EFS.",
+  "credit": "Deploy multiple machine learning models for inference on AWS Lambda and Amazon EFS _ Artificial Intelligence"
+ },
+ {
+  "source": "Deploy one life-cycle policy to all your existing AWS ECR Repository _ by Nesma _ Medium.jpg",
+  "slug": "lifecycle-expire-idea",
+  "module": "lifecycle",
+  "caption": "The idea in one picture: a policy expires images you no longer need.",
+  "credit": "Deploy one life-cycle policy to all your existing AWS ECR Repository _ by Nesma _ Medium"
+ },
+ {
+  "source": "Deploying a Docker NGINX Image using Amazon ECR and ECS _ by Ahmed Salem _ Medium.jpg",
+  "slug": "docker-to-ecs-steps",
+  "module": "ecs",
+  "caption": "Seven steps from Dockerfile to a running ECS service.",
+  "credit": "Deploying a Docker NGINX Image using Amazon ECR and ECS _ by Ahmed Salem _ Medium"
+ },
+ {
+  "source": "Detect mitotic figures in whole slide images with Amazon Rekognition _ Artificial Intelligence.jpg",
+  "slug": "streamlit-fargate-cicd",
+  "module": "ecs",
+  "caption": "A Streamlit app on Fargate, built by CodePipeline and stored in ECR.",
+  "credit": "Detect mitotic figures in whole slide images with Amazon Rekognition _ Artificial Intelligence"
+ },
+ {
+  "source": "Dive deep into Amazon ECR (ECRの裏側の仕組みを知ろう).jpg",
+  "slug": "ecr-to-ecs-eks",
+  "module": "overview",
+  "caption": "ECR sits between the developer and the orchestrators.",
+  "credit": "Dive deep into Amazon ECR (ECRの裏側の仕組みを知ろう)"
+ },
+ {
+  "source": "Docker Hub に上がっている AWS Lambda node.js ベースイメージが古かった _ zu-min.com.jpg",
+  "slug": "gallery-lambda-nodejs",
+  "module": "public",
+  "caption": "A gallery page: verified publisher, architectures and the pull URI.",
+  "credit": "Docker Hub に上がっている AWS Lambda node.js ベースイメージが古かった _ zu-min.com"
+ },
+ {
+  "source": "Docker HubからECR Public Galleryへ移行する _ KINTO Tech Blog _ キントテックブログ.jpg",
+  "slug": "gallery-image-tags",
+  "module": "public",
+  "caption": "The Image tags tab, where manifest lists show multi-architecture images.",
+  "credit": "Docker HubからECR Public Galleryへ移行する _ KINTO Tech Blog _ キントテックブログ"
+ },
+ {
+  "source": "Docker Repository Cleaning _ Stephen's Tech Blog.jpg",
+  "slug": "console-rule-form",
+  "module": "lifecycle",
+  "caption": "Console rule form. Older screenshot: lifecycle actions now include archive as well as expire.",
+  "credit": "Docker Repository Cleaning _ Stephen's Tech Blog"
+ },
+ {
+  "source": "Explorando as 5 principais funcionalidades do Amazon Elastic Container Registry (Amazon ECR). _ O blog da AWS.jpg",
+  "slug": "manifest-config-layers",
+  "module": "fundamentals",
+  "caption": "An image manifest points to one config and an ordered list of layers.",
+  "credit": "Explorando as 5 principais funcionalidades do Amazon Elastic Container Registry (Amazon ECR). _ O blog da AWS"
+ },
+ {
+  "source": "Fully Managed Container Orchestration – Amazon Elastic Container Service (Amazon ECS) Features – Amazon Web Services.jpg",
+  "slug": "ecr-in-delivery-flow",
+  "module": "architecture",
+  "caption": "Where the registry sits between build service and orchestration.",
+  "credit": "Fully Managed Container Orchestration – Amazon Elastic Container Service (Amazon ECS) Features – Amazon Web Services"
+ },
+ {
+  "source": "Fully Managed Container Registry – Amazon Elastic Container Registry – Amazon Web Services.jpg",
+  "slug": "ecr-how-it-works",
+  "module": "overview",
+  "caption": "AWS's summary: write, store, secure, version, then run anywhere.",
+  "credit": "Fully Managed Container Registry – Amazon Elastic Container Registry – Amazon Web Services"
+ },
+ {
+  "source": "Getting Started with Amazon Elastic Container Registry - DEV Community.jpg",
+  "slug": "pull-and-run-targets",
+  "module": "pull",
+  "caption": "Many runtimes pull the same stored image.",
+  "credit": "Getting Started with Amazon Elastic Container Registry - DEV Community"
+ },
+ {
+  "source": "Guidance for Low Latency, High Throughput Inference using Efficient Compute on Amazon EKS _ AWS Solutions Library Samples.jpg",
+  "slug": "eks-model-inference",
+  "module": "eks",
+  "caption": "Model microservices on EKS node groups pulling from ECR.",
+  "credit": "Guidance for Low Latency, High Throughput Inference using Efficient Compute on Amazon EKS _ AWS Solutions Library Samples"
+ },
+ {
+  "source": "Guidance for Low-Latency High-Throughput Model Inference Using Amazon ECS.jpg",
+  "slug": "ecs-inference-ec2",
+  "module": "ecs",
+  "caption": "Low-latency inference on ECS with EC2 capacity across two zones.",
+  "credit": "Guidance for Low-Latency High-Throughput Model Inference Using Amazon ECS"
+ },
+ {
+  "source": "Guidance for Processing Overhead Imagery on AWS.jpg",
+  "slug": "ecs-imagery-processing",
+  "module": "ecs",
+  "caption": "Queue-driven image processing on ECS and Fargate.",
+  "credit": "Guidance for Processing Overhead Imagery on AWS"
+ },
+ {
+  "source": "How to Deploy AWS Lambda with an Image from ECR Public Gallery Using CDK or CloudFormation _ by Yikai Hu _ Medium.jpg",
+  "slug": "ecr-push-event-deploy",
+  "module": "cicd",
+  "caption": "An ECR push raises an EventBridge event; a Lambda updates the ECS service.",
+  "credit": "How to Deploy AWS Lambda with an Image from ECR Public Gallery Using CDK or CloudFormation _ by Yikai Hu _ Medium"
+ },
+ {
+  "source": "How to Deploy a Machine Learning Project on AWS Using ECR, ECS Fargate, and EFS. - DEV Community.jpg",
+  "slug": "sagemaker-bring-your-own",
+  "module": "architecture",
+  "caption": "SageMaker pulls separate training and inference images.",
+  "credit": "How to Deploy a Machine Learning Project on AWS Using ECR, ECS Fargate, and EFS. - DEV Community"
+ },
+ {
+  "source": "How to auto-deploy a new Docker image from ECR when a new image version is pushed and ready to deploy to an ECS Cluster using AWS CDK (CloudFormation) for the Infrastructure as Code _ by Paris Nakita Kejser _ DevOps Engineer, Software Architect and S.jpg",
+  "slug": "dockerfile-to-registry",
+  "module": "fundamentals",
+  "caption": "Dockerfile to image to registry to running containers or pods.",
+  "credit": "How to auto-deploy a new Docker image from ECR when a new image version is pushed and ready to deploy to an ECS Cluster using AWS CDK (CloudFormation)"
+ },
+ {
+  "source": "How to build, train and deploy your own ML algorithms on AWS SageMaker from scratch _ by Mert Oz _ Testinium Tech _ Medium.jpg",
+  "slug": "fargate-efs-ml-app",
+  "module": "ecs",
+  "caption": "UI and inference services on Fargate sharing an EFS volume.",
+  "credit": "How to build, train and deploy your own ML algorithms on AWS SageMaker from scratch _ by Mert Oz _ Testinium Tech _ Medium"
+ },
+ {
+  "source": "How to deploy a container image to Amazon Elastic Container Service (ECS) with Fargate_ a beginner’s tutorial.jpg",
+  "slug": "public-to-private-lambda",
+  "module": "public",
+  "caption": "Copy a public image into a private repository before Lambda uses it.",
+  "credit": "How to deploy a container image to Amazon Elastic Container Service (ECS) with Fargate_ a beginner’s tutorial"
+ },
+ {
+  "source": "How to push docker image to ECR. ECR stands for Amazon Elastic Container… _ by Mousab Aidoud _ Medium.jpg",
+  "slug": "login-build-tag-push",
+  "module": "push",
+  "caption": "The four commands in order: login, build, tag, push.",
+  "credit": "How to push docker image to ECR. ECR stands for Amazon Elastic Container… _ by Mousab Aidoud _ Medium"
+ },
+ {
+  "source": "Improving containerized CI_CD pipelines from performance efficiency and cost perspective - Container Build Lens.jpg",
+  "slug": "codepipeline-artifacts",
+  "module": "cicd",
+  "caption": "CodePipeline pushes libraries to CodeArtifact and images to ECR.",
+  "credit": "Improving containerized CI_CD pipelines from performance efficiency and cost perspective - Container Build Lens"
+ },
+ {
+  "source": "KDDIアジャイル開発センターの AWS 生成 AI 事例：Amazon Bedrock 統合のチャットボットをグループ4社に展開 _ Amazon Web Services ブログ.jpg",
+  "slug": "genai-chatbot-ecs",
+  "module": "production",
+  "caption": "A generative AI chat bot on Fargate with scanning in ECR.",
+  "credit": "KDDIアジャイル開発センターの AWS 生成 AI 事例：Amazon Bedrock 統合のチャットボットをグループ4社に展開 _ Amazon Web Services ブログ"
+ },
+ {
+  "source": "More secure Python Docker images with Amazon Linux 🔐 - DEV Community.jpg",
+  "slug": "terminal-push-session",
+  "module": "push",
+  "caption": "A real login, tag and push session; the last line reports the digest.",
+  "credit": "More secure Python Docker images with Amazon Linux 🔐 - DEV Community"
+ },
+ {
+  "source": "Publishing Docker Images Using ECR _ Docker on Amazon Web Services.jpg",
+  "slug": "registry-anatomy",
+  "module": "architecture",
+  "caption": "One registry: auth, repositories, permissions and lifecycle policies.",
+  "credit": "Publishing Docker Images Using ECR _ Docker on Amazon Web Services"
+ },
+ {
+  "source": "Rede Mater Dei_ Como a Fila Virtual reduziu em 60% o tempo de espera no pronto-socorro _ O blog da AWS.jpg",
+  "slug": "virtual-queue-platform",
+  "module": "production",
+  "caption": "A production platform on Fargate with images in ECR and a SageMaker workflow.",
+  "credit": "Rede Mater Dei_ Como a Fila Virtual reduziu em 60% o tempo de espera no pronto-socorro _ O blog da AWS"
+ },
+ {
+  "source": "Save Money with AWS ECR Lifecycle Policies _ by Erik A. Ekberg _ Medium.jpg",
+  "slug": "rule-decision-flow",
+  "module": "lifecycle",
+  "caption": "The per-image decision a lifecycle evaluation makes.",
+  "credit": "Save Money with AWS ECR Lifecycle Policies _ by Erik A. Ekberg _ Medium"
+ },
+ {
+  "source": "Securing containerized build pipelines - Container Build Lens.jpg",
+  "slug": "container-ci-pipeline",
+  "module": "cicd",
+  "caption": "A CI pipeline with static analysis, image scanning and manifest checks.",
+  "credit": "Securing containerized build pipelines - Container Build Lens"
+ },
+ {
+  "source": "Signing and Validating OCI Artifacts with AWS Signer _ Containers.jpg",
+  "slug": "sign-and-verify",
+  "module": "security",
+  "caption": "AWS Signer signs images so deploys can verify them.",
+  "credit": "Signing and Validating OCI Artifacts with AWS Signer _ Containers"
+ },
+ {
+  "source": "Storage _ Artificial Intelligence.jpg",
+  "slug": "batch-and-realtime-inference",
+  "module": "lambda",
+  "caption": "Real-time inference on Lambda, batch on Fargate from an ECR image.",
+  "credit": "Storage _ Artificial Intelligence"
+ },
+ {
+  "source": "Streamlining Container Image Management with Amazon ECR Lifecycle Policies.jpg",
+  "slug": "console-policy-history",
+  "module": "lifecycle",
+  "caption": "Console view: two keep-newest-5 rules and the lifecycle event history.",
+  "credit": "Streamlining Container Image Management with Amazon ECR Lifecycle Policies"
+ },
+ {
+  "source": "Vulnerability scanning for Docker Images _ by Manish Poddar _ Medium.jpg",
+  "slug": "static-dynamic-scanning",
+  "module": "security",
+  "caption": "Scan before the registry, and keep watching after deployment.",
+  "credit": "Vulnerability scanning for Docker Images _ by Manish Poddar _ Medium"
+ },
+ {
+  "source": "Your Docker Registry Has 500 Unused Images Costing You Every Month 🐳 - DEV Community.jpg",
+  "slug": "registry-cost-cleanup",
+  "module": "lifecycle",
+  "caption": "Before and after automated cleanup. The percentage is the author's illustration, not a measured figure.",
+  "credit": "Your Docker Registry Has 500 Unused Images Costing You Every Month 🐳 - DEV Community"
+ },
+ {
+  "source": "𝗞𝗲𝗲𝗽𝗶𝗻𝗴 𝗔𝗺𝗮𝘇𝗼𝗻 𝗘𝗖𝗥 𝗖𝗹𝗲𝗮𝗻 𝘄𝗶𝘁𝗵 𝗟𝗶𝗳𝗲𝗰𝘆𝗰𝗹𝗲 𝗣𝗼𝗹𝗶𝗰𝗶𝗲𝘀 _ Inna Goldshtein.jpg",
+  "slug": "lifecycle-multi-region",
+  "module": "lifecycle",
+  "caption": "One policy enforced in every Region.",
+  "credit": "𝗞𝗲𝗲𝗽𝗶𝗻𝗴 𝗔𝗺𝗮𝘇𝗼𝗻 𝗘𝗖𝗥 𝗖𝗹𝗲𝗮𝗻 𝘄𝗶𝘁𝗵 𝗟𝗶𝗳𝗲𝗰𝘆𝗰𝗹𝗲 𝗣𝗼𝗹𝗶𝗰𝗶𝗲𝘀 _ Inna Goldshtein"
+ }
+]

@@ -1,0 +1,6 @@
+flowchart LR
+  Dev[Developer] --> B[docker build] --> R[(ECR repo, same Region)]
+  R --> F[CreateFunction / UpdateFunctionCode]
+  F --> O[Lambda copies and optimises the image]
+  O --> E[Execution environment] --> A[Handler runs]
+  P[Repository policy:<br/>BatchGetImage, GetDownloadUrlForLayer] -.-> R

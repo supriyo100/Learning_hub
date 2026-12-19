@@ -1,0 +1,12 @@
+sequenceDiagram
+  participant U as You / CI role
+  participant I as IAM
+  participant E as ECR
+  participant D as Docker
+  U->>E: aws ecr get-login-password (signed with IAM credentials)
+  E->>I: ecr:GetAuthorizationToken allowed?
+  I-->>E: Allow
+  E-->>U: Token, valid 12 hours
+  U->>D: docker login -u AWS --password-stdin
+  D->>E: push / pull with token
+  E->>I: Repository action allowed?

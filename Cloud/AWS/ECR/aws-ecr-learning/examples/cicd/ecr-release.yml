@@ -1,0 +1,41 @@
+# Copy to .github/workflows/. Needs an IAM role that trusts GitHub's OIDC provider.
+name: release-image
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      REPOSITORY: ai-inference-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.ECR_PUSH_ROLE_ARN }}
+          aws-region: ap-south-1
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Test
+        run: |
+          pip install -r examples/fastapi-app/requirements.txt httpx
+          cd examples/fastapi-app && python -c "from fastapi.testclient import TestClient; import main; assert TestClient(main.app).get('/health').status_code == 200"
+      - name: Build
+        run: docker build --build-arg APP_VERSION="$GITHUB_REF_NAME" -t candidate examples/fastapi-app
+      - name: Push
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/ai-inference-api
+        run: |
+          docker tag candidate "$IMAGE:$GITHUB_REF_NAME"
+          docker push "$IMAGE:$GITHUB_REF_NAME"
+          aws ecr describe-images --repository-name "$REPOSITORY" --image-ids imageTag="$GITHUB_REF_NAME" --query "imageDetails[0].imageDigest" --output text
+      - name: Scan gate
+        # ECR's own scan, so the gate sits after push and before any deploy.
+        # Needs scan on push with basic scanning on the repository.
+        run: |
+          aws ecr wait image-scan-complete --repository-name "$REPOSITORY" --image-id imageTag="$GITHUB_REF_NAME"
+          critical=$(aws ecr describe-image-scan-findings --repository-name "$REPOSITORY" --image-id imageTag="$GITHUB_REF_NAME" --query "imageScanFindings.findingSeverityCounts.CRITICAL" --output text)
+          if [ "$critical" != "None" ]; then echo "Critical findings: $critical"; exit 1; fi

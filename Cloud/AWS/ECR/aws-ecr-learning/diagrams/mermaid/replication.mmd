@@ -1,0 +1,13 @@
+flowchart LR
+  subgraph tools[Tooling account, ap-south-1]
+    S[(Source repo)]
+    RC[Replication rule]
+  end
+  subgraph prod[Production account]
+    P[Registry policy allows<br/>ecr:ReplicateImage + CreateRepository]
+    D1[(ap-south-1)]
+    D2[(ap-southeast-1, DR)]
+  end
+  S --> RC --> D1
+  RC --> D2
+  P -.-> D1

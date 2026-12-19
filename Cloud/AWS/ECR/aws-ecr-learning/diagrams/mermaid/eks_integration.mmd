@@ -1,0 +1,11 @@
+sequenceDiagram
+  participant K as Kubernetes API
+  participant N as kubelet on node
+  participant E as ECR
+  K->>N: Pod scheduled with image URI
+  N->>N: Image cached and pull policy allows it?
+  N->>E: Get token using the node IAM role
+  E-->>N: Token
+  N->>E: Pull manifest and missing layers
+  N->>N: Start container
+  Note over N: Pod Identity / IRSA give AWS access to the app, not to the image pull

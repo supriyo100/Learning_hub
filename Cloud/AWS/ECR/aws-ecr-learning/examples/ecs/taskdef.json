@@ -1,0 +1,16 @@
+{
+  "family": "ai-inference-api",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "arn:aws:iam::123456789012:role/ecsTaskExecutionRole",
+  "containerDefinitions": [
+    {
+      "name": "api",
+      "image": "123456789012.dkr.ecr.ap-south-1.amazonaws.com/ai-inference-api@sha256:REPLACE_WITH_DIGEST",
+      "essential": true,
+      "portMappings": [{ "containerPort": 8000 }]
+    }
+  ]
+}

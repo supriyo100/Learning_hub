@@ -1,0 +1,10 @@
+flowchart TD
+  Acc[AWS account 123456789012] --> Reg[Region ap-south-1]
+  Reg --> R[Private registry<br/>123456789012.dkr.ecr.ap-south-1.amazonaws.com]
+  R --> A[Repository ai-inference-api]
+  R --> B[Repository feature-store]
+  A --> I1[Image sha256:4f1c...]
+  A --> I2[Image sha256:9ab2...]
+  T1([v1.0.0]) -.-> I1
+  T2([v1.0.1]) -.-> I2
+  T3([latest]) -.-> I2

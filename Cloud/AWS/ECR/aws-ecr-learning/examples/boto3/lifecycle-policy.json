@@ -1,0 +1,34 @@
+{
+  "rules": [
+    {
+      "rulePriority": 1,
+      "description": "Protect production releases from every later rule",
+      "selection": {"tagStatus": "tagged", "tagPatternList": ["v*"], "countType": "imageCountMoreThan", "countNumber": 100},
+      "action": {"type": "expire"}
+    },
+    {
+      "rulePriority": 2,
+      "description": "Expire dev builds after 7 days",
+      "selection": {"tagStatus": "tagged", "tagPatternList": ["dev-*"], "countType": "sinceImagePushed", "countUnit": "days", "countNumber": 7},
+      "action": {"type": "expire"}
+    },
+    {
+      "rulePriority": 3,
+      "description": "Keep the newest 5 test builds",
+      "selection": {"tagStatus": "tagged", "tagPatternList": ["test-*"], "countType": "imageCountMoreThan", "countNumber": 5},
+      "action": {"type": "expire"}
+    },
+    {
+      "rulePriority": 4,
+      "description": "Keep the newest 3 staging builds",
+      "selection": {"tagStatus": "tagged", "tagPatternList": ["staging-*"], "countType": "imageCountMoreThan", "countNumber": 3},
+      "action": {"type": "expire"}
+    },
+    {
+      "rulePriority": 5,
+      "description": "Expire untagged images after 14 days",
+      "selection": {"tagStatus": "untagged", "countType": "sinceImagePushed", "countUnit": "days", "countNumber": 14},
+      "action": {"type": "expire"}
+    }
+  ]
+}

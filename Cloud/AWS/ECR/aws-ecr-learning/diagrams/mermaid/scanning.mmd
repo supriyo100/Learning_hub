@@ -1,0 +1,5 @@
+flowchart TD
+  B[Build] --> P[Push] --> S[Scan: basic or enhanced] --> V{Findings above the gate?}
+  V -- yes --> F[Fix base image or dependencies] --> R[Rebuild] --> P
+  V -- no --> D[Deploy that exact digest]
+  S -. enhanced: new CVE .-> EB[EventBridge event] --> F

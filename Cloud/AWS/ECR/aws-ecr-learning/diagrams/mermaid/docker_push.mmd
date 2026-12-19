@@ -1,0 +1,12 @@
+sequenceDiagram
+  participant D as Docker client
+  participant E as ECR
+  D->>E: BatchCheckLayerAvailability
+  E-->>D: Which layers are missing
+  loop each missing layer
+    D->>E: InitiateLayerUpload
+    D->>E: UploadLayerPart (repeated)
+    D->>E: CompleteLayerUpload (with digest)
+  end
+  D->>E: PutImage (manifest + tag)
+  E-->>D: Image digest

@@ -1,0 +1,9 @@
+flowchart TD
+  GH[GitHub] --> CI[CI: test, build, scan]
+  CI --> ECR[(ECR: immutable tags, lifecycle, signing)]
+  ECR --> ECS[ECS on Fargate: FastAPI inference]
+  U[Frontend] --> APIGW[API Gateway] --> ECS
+  ECR --> DR[(Replica Region)]
+  ECS --> CW[CloudWatch logs, metrics, alarms]
+  ECR --> CT[CloudTrail audit]
+  INS[Amazon Inspector] -.-> ECR

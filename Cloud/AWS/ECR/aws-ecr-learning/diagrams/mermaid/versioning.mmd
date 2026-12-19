@@ -1,0 +1,11 @@
+flowchart LR
+  subgraph before[Monday]
+    L1([latest]) --> A[(sha256:aaa)]
+    V1([v1.0.0]) --> A
+  end
+  subgraph after[Tuesday, after a new push]
+    V1b([v1.0.0]) --> A2[(sha256:aaa)]
+    L2([latest]) --> B[(sha256:bbb)]
+    V2([v1.0.1]) --> B
+  end
+  before --> after

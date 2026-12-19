@@ -1,0 +1,5 @@
+flowchart LR
+  S[Source code] --> D[Dockerfile] --> B[docker build] --> L[Layers + config]
+  L --> T[docker tag] --> A[ECR login] --> P[docker push]
+  P --> R[(ECR repository)] --> G[Manifest digest] --> C[Scan]
+  C --> U[Pull by digest] --> X[ECS / EKS / Lambda]

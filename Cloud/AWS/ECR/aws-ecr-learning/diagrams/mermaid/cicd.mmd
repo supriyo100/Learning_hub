@@ -1,0 +1,6 @@
+flowchart LR
+  G[Git push] --> T[Test] --> B[Build once] --> S[Scan] --> P[Push to ECR<br/>immutable tag]
+  P --> D[Deploy staging by digest] --> H{Health check}
+  H -- pass --> Pr[Promote same digest to prod]
+  H -- fail --> Rb[Roll back to previous digest]
+  O[OIDC: CI assumes an IAM role] -.-> P

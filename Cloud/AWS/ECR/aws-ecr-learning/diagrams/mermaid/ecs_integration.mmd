@@ -1,0 +1,7 @@
+flowchart LR
+  Dev[Developer] --> R[(ECR)]
+  TD[Task definition<br/>image URI@digest] --> S[ECS service]
+  S --> H[Fargate or EC2]
+  X[Task execution role] -. auth + pull .-> R
+  R --> H --> C[Running container]
+  C -. app permissions .- TR[Task role]

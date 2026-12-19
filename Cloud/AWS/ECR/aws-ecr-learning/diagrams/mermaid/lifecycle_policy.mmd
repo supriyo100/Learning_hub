@@ -1,0 +1,9 @@
+flowchart TD
+  S[Evaluate every rule against every image] --> O[Apply rules from lowest priority number]
+  O --> C{Already claimed by an earlier rule?}
+  C -- yes --> K[Skip]
+  C -- no --> M{Tags match this rule?}
+  M -- no --> N[Try the next rule]
+  M -- yes --> T{Over the age or count limit?}
+  T -- yes --> E[Expire or archive]
+  T -- no --> P[Retain, and protect from later rules]

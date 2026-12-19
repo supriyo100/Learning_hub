@@ -1,0 +1,13 @@
+sequenceDiagram
+  participant C as Cluster
+  participant E as Your ECR
+  participant U as Upstream registry
+  C->>E: pull 123456789012.dkr.ecr.REGION.amazonaws.com/ecr-public/nginx/nginx
+  alt first pull
+    E->>U: fetch image
+    U-->>E: image
+    E-->>C: image (repository created and cached)
+  else later pull
+    E->>U: at most once per 24 h: is there a newer version?
+    E-->>C: cached image
+  end
