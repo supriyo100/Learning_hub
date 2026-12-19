@@ -1,6 +1,6 @@
 """Offline model of ECR lifecycle policy evaluation. Never calls AWS.
 
-Mirrors src/components/lifecycle-engine.js; tests/test_parity.py keeps the two in step.
+Mirrors src/components/lifecycle-engine.ts; tests/test_parity.py keeps the two in step.
 For a real repository use `aws ecr start-lifecycle-policy-preview`.
 """
 

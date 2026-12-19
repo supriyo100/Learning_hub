@@ -6,29 +6,9 @@
 <title>Amazon ECR: from first image to production registry</title>
 <link rel="icon" href="data:,">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Barlow+Semi+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="src/styles/app.css">
 </head>
 <body>
-<button id="menu" type="button" aria-controls="rail" aria-expanded="false">Menu</button>
-<aside id="rail">
-  <a class="brand" href="#/overview">Amazon ECR<small>from first image to production</small></a>
-  <label class="search"><span class="sr">Search the guide</span><input id="q" type="search" placeholder="Search ( / )" autocomplete="off"></label>
-  <nav id="nav" aria-label="Modules"></nav>
-  <div class="progress"><progress id="bar" max="18" value="0"></progress><span id="count"></span></div>
-  <button id="theme" type="button">Dark theme</button>
-</aside>
-<main id="main" tabindex="-1"></main>
-<dialog id="zoom"><img alt=""><p></p><form method="dialog"><button>Close</button></form></dialog>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
-<script src="src/components/lifecycle-engine.js"></script>
-<script src="src/diagrams/diagrams.js"></script>
-<script src="src/labs/labs.js"></script>
-<script src="src/modules/figures.js"></script>
-<script src="src/components/helpers.js"></script>
-<script src="src/components/sims.js"></script>
-<script src="src/modules/basics.js"></script>
-<script src="src/modules/operate.js"></script>
-<script src="src/modules/integrate.js"></script>
-<script src="src/components/app.js"></script>
+<div id="root"></div>
+<script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

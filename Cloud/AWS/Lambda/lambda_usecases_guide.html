@@ -1,0 +1,1534 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AWS Lambda in Production — how it works, what it connects to, 11 designs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#EEF1EC; --card:#FBFCFA; --ink:#0F1B2D; --mute:#51607A; --line:#CBD3CB;
+  --night:#0C1626; --night2:#14253D; --lambda:#ED7100; --lambda-d:#B85500;
+  --compute:#ED7100; --storage:#3F8624; --db:#3B48CC; --integ:#E7157B; --ml:#01A88D; --sec:#DD344C; --net:#8C4FFF; --gen:#232F3E;
+  --ok:#1D7A46; --warn:#B26A00;
+  --display:'Bricolage Grotesque',system-ui,sans-serif; --body:'IBM Plex Sans',system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--body)}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--lambda);outline-offset:2px;border-radius:4px}
+.shell{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100vh}
+nav.rail{position:sticky;top:0;height:100vh;overflow:auto;padding:26px 18px;background:var(--night);color:#C9D5E8;border-right:1px solid #223653}
+nav.rail .brand{display:flex;gap:10px;align-items:center;font:700 1.05rem/1.1 var(--display);color:#fff;margin-bottom:26px}
+nav.rail .brand svg{width:34px;height:34px;flex:none}
+nav.rail a{display:block;padding:7px 10px;border-radius:6px;text-decoration:none;font-size:.9rem;color:#B5C3DA;border-left:3px solid transparent}
+nav.rail a:hover{background:#15263F;color:#fff}
+nav.rail a.on{border-left-color:var(--lambda);color:#fff;background:#15263F}
+nav.rail .grp{margin:18px 10px 6px;font-size:.78rem;color:#7F90AE}
+main{min-width:0}
+.wrap{max-width:1120px;margin:0 auto;padding:0 clamp(18px,3.4vw,44px)}
+section.blk{padding:68px 0 10px}
+h2{font:800 clamp(1.8rem,3.2vw,2.5rem)/1.08 var(--display);letter-spacing:-.02em;margin:0 0 10px;max-width:22ch}
+h3{font:700 1.22rem/1.2 var(--display);margin:0 0 6px}
+h4{font:600 .98rem/1.3 var(--body);margin:14px 0 6px}
+p{margin:.5em 0;max-width:68ch}
+.lede{font-size:1.1rem;color:var(--mute);max-width:64ch;margin-bottom:26px}
+code,.mono{font-family:var(--mono);font-size:.86em}
+p code,li code,td code{background:#E1E7DF;padding:1px 5px;border-radius:4px}
+
+/* hero */
+.hero{background:var(--night);color:#fff;padding:54px 0 44px;position:relative;overflow:hidden}
+.hero:before{content:"";position:absolute;inset:0;background-image:linear-gradient(#ffffff0d 1px,transparent 1px),linear-gradient(90deg,#ffffff0d 1px,transparent 1px);background-size:36px 36px;mask-image:linear-gradient(90deg,#000 0,transparent 80%)}
+.hero .wrap{position:relative}
+.hero h1{font:800 clamp(2.3rem,5.2vw,4.1rem)/1.02 var(--display);letter-spacing:-.03em;margin:0 0 16px;max-width:15ch}
+.hero h1 em{font-style:normal;color:var(--lambda)}
+.hero p.lede{color:#B5C3DA}
+.sim{margin-top:30px;background:var(--night2);border:1px solid #2A4468;border-radius:14px;padding:18px}
+.sim-top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px}
+.sim-top .stats{display:flex;gap:22px;flex-wrap:wrap}
+.stat b{display:block;font:800 1.7rem/1 var(--display)}
+.stat span{font-size:.8rem;color:#8FA2C2}
+.btn{font:600 .95rem var(--body);background:var(--lambda);color:#1A0F00;border:0;border-radius:8px;padding:10px 16px;cursor:pointer}
+.btn:hover{background:#FF8A1F}
+.btn.ghost{background:transparent;color:#C9D5E8;border:1px solid #38557F}
+.btn.ghost:hover{background:#1B3150}
+.lane{display:grid;grid-template-columns:150px 1fr;gap:14px;align-items:stretch;min-height:150px}
+.lane .src{display:flex;flex-direction:column;justify-content:center;gap:6px;font-size:.84rem;color:#9FB1CF}
+.pool{display:flex;flex-wrap:wrap;gap:12px;align-content:flex-start;padding:12px;border:1px dashed #38557F;border-radius:10px;min-height:150px}
+.pool .empty{color:#6F83A6;font-size:.9rem;align-self:center}
+.env{width:132px;border-radius:10px;background:#0E1D33;border:1px solid #38557F;padding:9px;font-size:.78rem;transition:border-color .2s,background .2s}
+.env .nm{display:flex;justify-content:space-between;color:#9FB1CF;margin-bottom:7px}
+.env .bar{height:10px;border-radius:5px;background:#1B3150;overflow:hidden;display:flex}
+.env .bar i{display:block;height:100%;width:0}
+.env .st{margin-top:7px;font-weight:600}
+.env.init{border-color:#E7B84A}.env.init .st{color:#F0C763}
+.env.busy{border-color:var(--lambda);background:#2A1A0A}.env.busy .st{color:#FFA24D}
+.env.idle{border-color:#2F7D5B}.env.idle .st{color:#58C795}
+.env.gone{opacity:0;transform:scale(.9);transition:all .5s}
+.env .ttl{height:3px;background:#2F7D5B;margin-top:7px;border-radius:2px;transform-origin:left}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.8rem;color:#9FB1CF;margin-top:12px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+
+/* generic */
+.grid{display:grid;gap:14px}
+.g3{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.g2{grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+.card.flat{background:transparent}
+.diagram{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;overflow-x:auto}
+.diagram svg{display:block;margin:0 auto;max-width:none}
+.mermaid{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;overflow-x:auto;text-align:center}
+.mermaid svg{max-width:100%;height:auto}
+.cap{font-size:.86rem;color:var(--mute);margin:8px 2px 0}
+.chip{display:inline-block;font:500 .76rem var(--mono);padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:#fff;margin:0 5px 5px 0}
+.chip.sync{border-color:#2D6CDF;color:#2D6CDF}.chip.async{border-color:var(--integ);color:var(--integ)}.chip.poll{border-color:var(--ml);color:#007A66}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:14px 0 12px;flex-wrap:wrap}
+.tab{font:600 .9rem var(--body);background:none;border:0;padding:9px 14px;cursor:pointer;color:var(--mute);border-bottom:3px solid transparent;margin-bottom:-1px}
+.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--lambda)}
+pre{margin:0;background:#0C1626;color:#DCE6F5;border-radius:8px;padding:14px 16px;overflow:auto;font:400 .83rem/1.6 var(--mono);tab-size:4}
+pre .k{color:#FFA24D}pre .s{color:#8EE0B8}pre .c{color:#7F90AE}
+ul.tight{margin:6px 0;padding-left:1.15rem}ul.tight li{margin:4px 0}
+table{border-collapse:collapse;width:100%;font-size:.92rem;background:var(--card)}
+th,td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+th{background:#E3E9E1;font-weight:600}
+.note{border-left:4px solid var(--lambda);background:#FFF3E5;padding:12px 16px;border-radius:0 8px 8px 0;margin:16px 0;max-width:80ch}
+.note.info{border-color:var(--db);background:#EAEEFB}
+
+/* service map */
+.svc-group{margin:26px 0 8px}
+.svc-group h3{display:flex;align-items:center;gap:10px}
+.svc{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.svc svg{width:46px;height:46px;flex:none}
+.svc b{font:700 .98rem var(--display);display:block}
+.svc p{font-size:.86rem;color:var(--mute);margin:2px 0 6px;max-width:none;line-height:1.45}
+
+/* use cases */
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 22px;position:sticky;top:0;z-index:5;padding:10px 0;background:linear-gradient(var(--paper) 80%,transparent)}
+.pill{font:600 .9rem var(--body);padding:8px 16px;border-radius:999px;border:1px solid var(--ink);background:transparent;cursor:pointer;color:var(--ink)}
+.pill[aria-pressed=true]{background:var(--ink);color:#fff}
+.case{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:0 0 26px;overflow:hidden}
+.case>header{display:flex;gap:16px;align-items:flex-start;padding:20px 22px;border-bottom:1px solid var(--line)}
+.case .badge{flex:none;width:6px;align-self:stretch;border-radius:3px}
+.case header h3{font-size:1.45rem}
+.case header .cat{font-size:.84rem;color:var(--mute)}
+.case .body{padding:6px 22px 22px}
+.case .two{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:22px;margin-top:6px}
+.case .why li{margin:6px 0}
+.case .prod{background:#E7EEE5;border-radius:8px;padding:12px 16px;margin-top:12px}
+.case .prod h4{margin-top:0}
+.pre-lbl{font:500 .78rem var(--mono);color:var(--mute);margin:12px 0 4px}
+
+/* calc */
+.calc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
+.calc label{display:block;font-size:.88rem;font-weight:600;margin:12px 0 4px}
+.calc input,.calc select{width:100%;font:500 1rem var(--mono);padding:9px 10px;border:1px solid var(--line);border-radius:7px;background:#fff}
+.calc .out{background:var(--night);color:#fff;border-radius:10px;padding:20px}
+.calc .out b{font:800 2.6rem/1 var(--display);color:var(--lambda);display:block}
+.calc .out small{color:#9FB1CF}
+.calc .row{display:flex;justify-content:space-between;border-top:1px solid #2A4468;padding:8px 0;font-size:.92rem}
+footer{padding:50px 0 70px;color:var(--mute);font-size:.88rem}
+
+@media (max-width:980px){
+  .shell{grid-template-columns:1fr}
+  nav.rail{position:static;height:auto;display:flex;flex-wrap:wrap;gap:2px;padding:12px}
+  nav.rail .brand,nav.rail .grp{display:none}
+  .case .two,.calc{grid-template-columns:1fr}
+  .g2{grid-template-columns:1fr}
+  .lane{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+<nav class="rail" aria-label="Sections">
+  <div class="brand"><span id="brandIcon"></span><span>Lambda,<br>in production</span></div>
+  <a href="#top">Event to return</a>
+  <a href="#how">How it works</a>
+  <a href="#services">What attaches to it</a>
+  <a href="#design">Your sketch, built</a>
+  <div class="grp">Designs that ship</div>
+  <a href="#cases">11 use cases</a>
+  <a href="#boto3">Develop with boto3</a>
+  <a href="#runtime">Bring your own runtime</a>
+  <a href="#trigger">Pick a trigger</a>
+  <a href="#limits">Limits and tuning</a>
+  <a href="#cost">Cost calculator</a>
+</nav>
+<main id="top">
+
+<header class="hero">
+  <div class="wrap">
+    <h1>From <em>event</em> to <em>return</em>, and everything in between.</h1>
+    <p class="lede">Lambda runs your function when something happens and charges for the milliseconds it uses. Below: how that works, which AWS services plug into it, and eleven production designs for apps, NLP and ML.</p>
+    <div class="sim" aria-label="Lambda concurrency simulator">
+      <div class="sim-top">
+        <div class="stats">
+          <div class="stat"><b id="sCold">0</b><span>cold starts</span></div>
+          <div class="stat"><b id="sWarm">0</b><span>warm reuses</span></div>
+          <div class="stat"><b id="sEnv">0</b><span>environments alive</span></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="bOne">Send one request</button>
+          <button class="btn ghost" id="bBurst">Send a burst of 4</button>
+          <button class="btn ghost" id="bReset">Reset</button>
+        </div>
+      </div>
+      <div class="lane">
+        <div class="src"><span id="simSrc"></span>Each click is one event. Lambda needs one environment per request in flight.</div>
+        <div class="pool" id="pool"><span class="empty">No environments yet. Send a request and Lambda creates one.</span></div>
+      </div>
+      <div class="legend"><span><i style="background:#E7B84A"></i>init: download code, start runtime, run top-level code</span><span><i style="background:var(--lambda)"></i>handler running</span><span><i style="background:#58C795"></i>warm and idle, reusable until it expires</span></div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<section class="blk" id="how">
+  <h2>How Lambda actually runs your code</h2>
+  <p class="lede">Your sketch ends with <code>event → process → return</code>. That is the handler. Three things around it decide your latency and your bill: the environment lifecycle, who calls you, and how.</p>
+  <div class="grid g2">
+    <div>
+      <h3>One execution environment, four states</h3>
+      <div class="mermaid" id="mLife"></div>
+      <p class="cap">Code outside the handler runs once per environment (init). Code inside runs per request. Load models and clients outside.</p>
+    </div>
+    <div>
+      <h3>Where the time goes</h3>
+      <div class="diagram" id="timeline"></div>
+      <p class="cap">Illustrative timings for a Python function. Container images with big models spend longer in init; Provisioned Concurrency and SnapStart exist to pay that cost ahead of time.</p>
+    </div>
+  </div>
+
+  <h3 style="margin-top:34px">Three ways Lambda gets invoked</h3>
+  <div class="tabs" role="tablist" id="invTabs"></div>
+  <div id="invBody"></div>
+</section>
+
+<section class="blk" id="services">
+  <h2>The services that attach to Lambda</h2>
+  <p class="lede">Every integration is one of three shapes: something pushes to Lambda, Lambda polls something, or Lambda calls out. Icons follow AWS category colors: orange compute, green storage, blue database, pink integration, teal AI/ML, red security.</p>
+  <div id="svcMap"></div>
+  <div class="note info"><b>About the icons.</b> They are drawn inline in the AWS architecture style so the page works offline and stays one file. For official artwork, download the AWS Architecture Icons package and swap the <code>icon()</code> function.</div>
+</section>
+
+<section class="blk" id="design">
+  <h2>Your sketch, built end to end</h2>
+  <p class="lede">The problem: a Streamlit page takes a key and some data, sends it to a URL, and shows what comes back. The design on your page: Streamlit calls <code>requests.post(url_endpoint)</code>, an HTTP API routes <code>POST /endpoint</code> to a Lambda integration, and Lambda reads the <code>event</code>, processes it and returns.</p>
+  <div class="diagram" id="sketchDiagram"></div>
+  <div class="tabs" role="tablist" id="sketchTabs"></div>
+  <div id="sketchBody"></div>
+  <div class="grid g2" style="margin-top:18px">
+    <div class="card"><h3>What the Lambda receives</h3>
+      <p>HTTP API payload format 2.0. Note that <code>body</code> is always a string, so parse it yourself.</p>
+      <div id="eventJson"></div></div>
+    <div class="card"><h3>What the Lambda must return</h3>
+      <p>Return a dict with <code>statusCode</code> and a string <code>body</code>. Anything else becomes a 500 from the gateway.</p>
+      <div id="respJson"></div>
+      <h4>Three mistakes that cost an afternoon</h4>
+      <ul class="tight"><li>Posting to the base URL, not <code>/endpoint</code>. A <code>$default</code> stage hides the stage name; named stages add <code>/prod</code>.</li>
+      <li>Returning a dict as <code>body</code> instead of <code>json.dumps(...)</code>.</li>
+      <li>Missing CORS headers when a browser app, not Streamlit's server, makes the call.</li></ul>
+    </div>
+  </div>
+</section>
+
+<section class="blk" id="cases">
+  <h2>Eleven designs you can ship</h2>
+  <p class="lede">Each one has the problem, the architecture, the request journey, the code that matters and what production adds. Filter by type.</p>
+  <div class="filters" id="filters" role="group" aria-label="Filter use cases"></div>
+  <div id="caseList"></div>
+</section>
+
+<section class="blk" id="boto3">
+  <h2>Develop it with boto3</h2>
+  <p class="lede">Boto3 does two jobs here. Deploy scripts use it as the <b>control plane</b>: create the role, ship the code, wire the trigger. The handler uses it as the <b>data plane</b>: read S3, write DynamoDB, call Bedrock. They run with different credentials. All the code below is in <a href="python/boto3_dev/">python/boto3_dev/</a> and <a href="python/handlers/">python/handlers/</a>.</p>
+  <div class="mermaid" id="mDev"></div>
+  <h3 style="margin-top:28px">The scripts, in the order you run them</h3>
+  <table><thead><tr><th>Script</th><th>What it does</th><th>Clients</th></tr></thead><tbody><tr><td><a href="python/boto3_dev/common.py"><code>common.py</code></a></td><td>Shared client factory with adaptive retries and a 15-minute read timeout, zip helper, IAM propagation retry.</td><td>sts</td></tr><tr><td><a href="python/boto3_dev/01_create_role.py"><code>01_create_role.py</code></a></td><td>Execution role: trust policy, basic logging policy, optional scoped inline policy.</td><td>iam</td></tr><tr><td><a href="python/boto3_dev/02_create_function.py"><code>02_create_function.py</code></a></td><td>Zip a handler, create or update the function, wait with waiters.</td><td>lambda</td></tr><tr><td><a href="python/boto3_dev/03_invoke_sync.py"><code>03_invoke_sync.py</code></a></td><td>Synchronous invoke, decode the log tail, detect FunctionError.</td><td>lambda</td></tr><tr><td><a href="python/boto3_dev/04_invoke_async.py"><code>04_invoke_async.py</code></a></td><td>Event invoke, retry limits, on-failure destination.</td><td>lambda</td></tr><tr><td><a href="python/boto3_dev/05_http_api.py"><code>05_http_api.py</code></a></td><td>HTTP API, proxy integration, POST /endpoint route, invoke permission. The sketch.</td><td>apigatewayv2, lambda</td></tr><tr><td><a href="python/boto3_dev/06_s3_trigger.py"><code>06_s3_trigger.py</code></a></td><td>S3 notification with prefix and suffix filter, merged with existing rules.</td><td>s3, lambda</td></tr><tr><td><a href="python/boto3_dev/07_sqs_trigger.py"><code>07_sqs_trigger.py</code></a></td><td>Queue, DLQ, redrive policy, event source mapping with partial batch responses.</td><td>sqs, lambda, iam</td></tr><tr><td><a href="python/boto3_dev/07b_kinesis_trigger.py"><code>07b_kinesis_trigger.py</code></a></td><td>Kinesis mapping with bisect, retry limit and failure destination.</td><td>lambda</td></tr><tr><td><a href="python/boto3_dev/08_schedule.py"><code>08_schedule.py</code></a></td><td>EventBridge Scheduler cron with time zone and retries, plus its invoke role.</td><td>scheduler, iam</td></tr><tr><td><a href="python/boto3_dev/09_layers.py"><code>09_layers.py</code></a></td><td>Build a layer from pip packages for arm64, publish and attach it.</td><td>lambda</td></tr><tr><td><a href="python/boto3_dev/10_container_ecr.py"><code>10_container_ecr.py</code></a></td><td>ECR repo, docker login with a boto3 token, build, push, container-image function.</td><td>ecr, lambda</td></tr><tr><td><a href="python/boto3_dev/11_versions_aliases.py"><code>11_versions_aliases.py</code></a></td><td>Publish a version, canary 10 percent, promote, roll back.</td><td>lambda</td></tr><tr><td><a href="python/boto3_dev/12_logs_metrics.py"><code>12_logs_metrics.py</code></a></td><td>Filter error logs, read metrics, create an alarm, set log retention.</td><td>logs, cloudwatch</td></tr><tr><td><a href="python/boto3_dev/13_cleanup.py"><code>13_cleanup.py</code></a></td><td>Delete everything in reverse order.</td><td>lambda, iam, apigatewayv2</td></tr></tbody></table>
+  <p class="cap">Setup: <code>pip install boto3</code>, then <code>export AWS_REGION=us-east-1 FUNCTION=demo-fn</code> and <code>cd python/boto3_dev</code>. Try <code>python 01_create_role.py &amp;&amp; python 02_create_function.py &amp;&amp; python 03_invoke_sync.py</code>.</p>
+  <h3 style="margin-top:28px">Key calls, with the reasoning</h3>
+  <div class="tabs" role="tablist" id="b3Tabs"></div>
+  <div id="b3Body"></div>
+  <h3 style="margin-top:28px">Ten things that bite</h3>
+  <div class="grid g2"><ul class="tight"><li><b>Lambda returns 200 when your handler crashes.</b> <code>StatusCode</code> is the HTTP status of the invoke call. Check <code>"FunctionError" in response</code> to know the handler failed.</li><li><b>Wait before you invoke or update.</b> Use <code>get_waiter("function_active_v2")</code> after create and <code>"function_updated_v2"</code> after each update. Config calls made mid-update raise <code>ResourceConflictException</code>.</li><li><b>The default read timeout is 60 seconds.</b> A synchronous invoke that runs longer fails on the client even though Lambda keeps running. Set <code>Config(read_timeout=910, retries={"max_attempts":0})</code> on the invoking client, and do not auto-retry a non-idempotent call.</li><li><b>New IAM roles are not usable for a few seconds.</b> <code>create_function</code> fails with <code>InvalidParameterValueException</code> right after <code>create_role</code>. Retry for about 30 seconds.</li><li><b><code>add_permission</code> is not idempotent.</b> A repeated <code>StatementId</code> raises <code>ResourceConflictException</code>. Catch it, or call <code>remove_permission</code> first.</li></ul><ul class="tight"><li><b><code>put_bucket_notification_configuration</code> replaces everything.</b> Read the current configuration, append your rule, then write it back.</li><li><b>The <code>Payload</code> is a stream.</b> Call <code>.read()</code> once. Decode JSON from the bytes it returns.</li><li><b>Use paginators for every list call.</b> <code>list_functions</code>, <code>list_versions_by_function</code> and <code>filter_log_events</code> all page.</li><li><b>Two roles of boto3.</b> Deploy scripts are the <em>control plane</em> and run with your credentials. The handler is the <em>data plane</em> and runs with the function's execution role. Never put access keys in either.</li><li><b>Create clients outside the handler.</b> <code>boto3.client(...)</code> at module level is reused by every warm invocation.</li></ul></div>
+</section>
+
+<section class="blk" id="runtime">
+  <h2>Bring your own runtime with ECR</h2>
+  <p class="lede">Managed runtimes (Python, Node.js, Java and others) are a convenience, not a limit. Lambda only asks that something speaks its Runtime API. Package that something as a zip with a <code>bootstrap</code> file, or as a container image in ECR.</p>
+  <h3>Four ways to package a function</h3>
+  <table>
+    <thead><tr><th>Option</th><th>Size limit</th><th>Pick it when</th><th>You own</th></tr></thead>
+    <tbody>
+      <tr><td><b>Zip on a managed runtime</b></td><td>50 MB zipped, 250 MB unzipped</td><td>Plain Python, Node or Java with small dependencies.</td><td>Your code</td></tr>
+      <tr><td><b>Zip plus layers</b></td><td>Same 250 MB, shared across functions</td><td>Several functions share the same libraries or a binary.</td><td>Code and layer versions</td></tr>
+      <tr><td><b>Custom runtime in a zip</b></td><td>Same 250 MB</td><td>Rust, Go, C++, Bun, Deno or any compiled binary. Runtime <code>provided.al2023</code>.</td><td>The <code>bootstrap</code> loop</td></tr>
+      <tr><td><b>Container image from ECR</b></td><td>10 GB</td><td>Big ML libraries or models, system packages, a specific OS or language version, or a Docker-based team workflow.</td><td>The whole image, including patching</td></tr>
+    </tbody>
+  </table>
+
+  <div class="grid g2" style="margin-top:26px">
+    <div>
+      <h3>The build and deploy path</h3>
+      <div class="diagram" id="ecrDiagram"></div>
+      <p class="cap">Lambda copies the image when you create or update the function and pins it by digest. Pushing the same tag again later does not change a running function. Run <code>update-function-code</code> to pick up the new image.</p>
+    </div>
+    <div>
+      <h3>What a runtime actually does</h3>
+      <div class="mermaid" id="mRuntime"></div>
+      <p class="cap">That loop is the whole contract. Managed runtimes, <code>awslambdaric</code> and your own <code>bootstrap</code> all run it.</p>
+    </div>
+  </div>
+
+  <h3 style="margin-top:30px">Recipes</h3>
+  <div class="tabs" role="tablist" id="rtTabs"></div>
+  <div id="rtBody"></div>
+
+  <h3 style="margin-top:34px">The other knobs around a function</h3>
+  <div class="grid g3" id="knobs"></div>
+  <div class="note"><b>Container gotchas that waste an afternoon.</b> Build for the architecture you deploy (<code>--platform linux/arm64</code> for Graviton). Use <code>--provenance=false</code> with buildx, because Lambda rejects images whose manifest is a list or has attestations. The ECR repository must be in the same Region as the function. Cross-account pulls need a repository policy that allows the Lambda service principal.</div>
+</section>
+
+<section class="blk" id="trigger">
+  <h2>Pick a trigger</h2>
+  <p class="lede">Start from what the caller needs, not from what you already know.</p>
+  <div class="mermaid" id="mDecide"></div>
+</section>
+
+<section class="blk" id="limits">
+  <h2>Limits and tuning</h2>
+  <p class="lede">The numbers that shape a design. Quotas change, so confirm against the Lambda quotas page before you commit.</p>
+  <div class="grid g2">
+    <table>
+      <thead><tr><th>Limit</th><th>Value</th><th>What to do</th></tr></thead>
+      <tbody id="limRows"></tbody>
+    </table>
+    <div>
+      <div class="card"><h3>Production checklist</h3>
+        <ul class="tight" id="checklist"></ul></div>
+    </div>
+  </div>
+</section>
+
+<section class="blk" id="cost">
+  <h2>What will it cost?</h2>
+  <p class="lede">You pay per request and per GB-second. Memory also sets CPU, so more memory can finish faster and cost the same or less.</p>
+  <div class="card calc">
+    <div>
+      <label for="cReq">Requests per month</label><input id="cReq" type="number" value="5000000" min="0" step="100000">
+      <label for="cMs">Average duration (ms)</label><input id="cMs" type="number" value="120" min="1">
+      <label for="cMem">Memory</label>
+      <select id="cMem"><option>128</option><option>256</option><option selected>512</option><option>1024</option><option>2048</option><option>3008</option><option>5120</option><option>10240</option></select>
+      <label for="cArch">Architecture</label>
+      <select id="cArch"><option value="x86">x86_64</option><option value="arm">arm64 (Graviton)</option></select>
+    </div>
+    <div class="out"><small>Estimated monthly bill, compute and requests only</small><b id="cTotal">$0</b>
+      <div class="row"><span>GB-seconds used</span><span id="cGbs"></span></div>
+      <div class="row"><span>Request charge</span><span id="cRq"></span></div>
+      <div class="row"><span>Duration charge</span><span id="cDur"></span></div>
+      <div class="row"><span>Free tier applied</span><span>1M requests, 400k GB-s</span></div>
+      <p style="font-size:.8rem;color:#9FB1CF;margin-top:10px">Assumes us-east-1 on-demand rates: $0.20 per million requests, $0.0000166667 per GB-s on x86, $0.0000133334 on arm64. API Gateway, data transfer and downstream services bill separately.</p></div>
+  </div>
+</section>
+
+<footer>Built for the Learning Hub AWS notes. Services and limits as understood at the time of writing; check the AWS documentation for current values.</footer>
+</div>
+</main>
+</div>
+<script type="module">
+const R = String.raw;
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/* ---------- icons: AWS-architecture style, category colours ---------- */
+const COL = { compute:'#ED7100', storage:'#3F8624', db:'#3B48CC', integ:'#E7157B', ml:'#01A88D', sec:'#DD344C', net:'#8C4FFF', gen:'#232F3E' };
+const G = {
+  lambda:[COL.compute,'M6 4h3l8 16M11.5 13.5L6 20'],
+  apigw:[COL.integ,'M8 6l-5 6 5 6M16 6l5 6-5 6M13.5 5l-3 14'],
+  s3:[COL.storage,'M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7l2 12c0 1 2.7 2 6 2s6-1 6-2l2-12'],
+  sqs:[COL.integ,'M3 8h5v8H3zM10 8h5v8h-5zM17 8h4v8h-4z'],
+  sns:[COL.integ,'M6 17v-6a6 6 0 0112 0v6l2 2H4zM10 21h4'],
+  eventbridge:[COL.integ,'M12 9a3 3 0 100 6 3 3 0 000-6zM12 3v6M12 15v6M3 12h6M15 12h6'],
+  sched:[COL.integ,'M12 4a8 8 0 100 16 8 8 0 000-16zM12 8v4l3 2'],
+  dynamodb:[COL.db,'M5 6c0-1.4 3-2.5 7-2.5s7 1.1 7 2.5-3 2.5-7 2.5S5 7.4 5 6zM5 6v12c0 1.4 3 2.5 7 2.5s7-1.1 7-2.5V6M5 12c0 1.4 3 2.5 7 2.5s7-1.1 7-2.5'],
+  rds:[COL.db,'M5 6c0-1.4 3-2.5 7-2.5s7 1.1 7 2.5-3 2.5-7 2.5S5 7.4 5 6zM5 6v12c0 1.4 3 2.5 7 2.5s7-1.1 7-2.5V6M9 12h6M9 15h6'],
+  kinesis:[COL.integ,'M3 8c3-3 5 3 9 0s6 3 9 0M3 13c3-3 5 3 9 0s6 3 9 0M3 18c3-3 5 3 9 0s6 3 9 0'],
+  firehose:[COL.integ,'M12 3c3 4 5 6 5 9a5 5 0 01-10 0c0-3 2-5 5-9z'],
+  cloudwatch:[COL.integ,'M4 19V5M4 19h16M7 15l4-5 3 3 5-7'],
+  iam:[COL.sec,'M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6zM9 12l2 2 4-4'],
+  secrets:[COL.sec,'M14.5 4a5 5 0 100 10 5 5 0 000-10zM11 13l-8 8M6 18l2 2M8.5 15.5l2 2'],
+  cognito:[COL.sec,'M12 4a4 4 0 100 8 4 4 0 000-8zM4 21c0-4.5 3.5-7 8-7s8 2.5 8 7'],
+  bedrock:[COL.ml,'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z'],
+  sagemaker:[COL.ml,'M12 4a2 2 0 100 4 2 2 0 000-4zM5 16a2 2 0 100 4 2 2 0 000-4zM19 16a2 2 0 100 4 2 2 0 000-4zM11 8l-5 8M13 8l5 8M7 18h10'],
+  comprehend:[COL.ml,'M4 5h16v11H11l-5 4v-4H4zM8 9h8M8 12h5'],
+  textract:[COL.ml,'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6'],
+  rekognition:[COL.ml,'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z'],
+  opensearch:[COL.ml,'M10.5 4a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM15.5 15.5L21 21'],
+  ecr:[COL.compute,'M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8'],
+  efs:[COL.storage,'M3 6h6l2 2h10v11H3z'],
+  ses:[COL.integ,'M3 6h18v12H3zM3 7l9 7 9-7'],
+  stepfn:[COL.integ,'M5 4h5v5H5zM14 15h5v5h-5zM5 15h5v5H5zM10 6.5h4v9M7.5 9v6'],
+  xray:[COL.integ,'M4 4l16 16M20 4L4 20M12 9a3 3 0 100 6 3 3 0 000-6z'],
+  vpc:[COL.net,'M7 18a4 4 0 01-.5-8A5.5 5.5 0 0117 8.5 4.8 4.8 0 0117 18z'],
+  cloudfront:[COL.net,'M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18'],
+  alb:[COL.net,'M12 4v6M12 10L5 16M12 10l7 6M5 16v4M19 16v4'],
+  user:[COL.gen,'M4 5h16v11H4zM9 20h6M12 16v4'],
+};
+const ico = (n, x = 0, y = 0, s = 48) => {
+  const [c, d] = G[n] || G.user;
+  return `<g transform="translate(${x} ${y}) scale(${s / 48})"><rect width="48" height="48" rx="7" fill="${c}"/><rect y="30" width="48" height="18" rx="7" fill="#000" opacity=".09"/><g transform="translate(12 12)" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></g></g>`;
+};
+const icoSVG = (n, s = 46) => `<svg viewBox="0 0 48 48" width="${s}" height="${s}" aria-hidden="true">${ico(n)}</svg>`;
+$('#brandIcon').innerHTML = icoSVG('lambda', 34);
+$('#simSrc').innerHTML = icoSVG('user', 40) + '<br>';
+
+/* ---------- architecture diagram renderer ---------- */
+const EC = { s:'#3A4A66', a:'#E7157B', p:'#00897A' };
+function diagram(spec) {
+  const colW = spec.colW || 200, rowH = spec.rowH || 122;
+  const nc = spec.cols.length, mr = Math.max(...spec.cols.map(c => c.length));
+  const W = nc * colW + 20, H = mr * rowH + 24;
+  const pos = {}; let nodes = '';
+  spec.cols.forEach((col, ci) => col.forEach((n, i) => {
+    const cx = 10 + colW * (ci + .5), cy = 12 + (mr - col.length) * rowH / 2 + (i + .5) * rowH;
+    pos[n[0]] = { cx, cy, ci };
+    nodes += ico(n[1], cx - 26, cy - 44, 52) +
+      `<text x="${cx}" y="${cy + 28}" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0F1B2D">${esc(n[2])}</text>` +
+      `<text x="${cx}" y="${cy + 44}" text-anchor="middle" font-size="11" fill="#51607A">${esc(n[3] || '')}</text>`;
+  }));
+  let edges = '';
+  spec.edges.forEach(([f, t, lab, st = 's']) => {
+    const a = pos[f], b = pos[t], c = EC[st];
+    let d, lx, ly;
+    if (a.ci === b.ci) {
+      const dir = b.cy > a.cy ? 1 : -1;
+      const x = a.cx, y1 = a.cy - 18 + 34 * dir + (dir > 0 ? 30 : -4), y2 = b.cy - 18 - 36 * dir + (dir > 0 ? -6 : 30);
+      d = `M${x} ${y1}L${x} ${y2}`; lx = x + 8; ly = (y1 + y2) / 2 + 4;
+      edges += `<path d="${d}" fill="none" stroke="${c}" stroke-width="1.8" ${st !== 's' ? 'stroke-dasharray="6 4"' : ''} marker-end="url(#ar${st})"/>`;
+      if (lab) edges += `<text x="${lx}" y="${ly}" font-size="11" fill="${c}" font-weight="600">${esc(lab)}</text>`;
+      return;
+    }
+    const dir = b.ci > a.ci ? 1 : -1;
+    const x1 = a.cx + 32 * dir, y1 = a.cy - 18, x2 = b.cx - 38 * dir, y2 = b.cy - 18, mx = (x1 + x2) / 2;
+    d = `M${x1} ${y1}C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`;
+    lx = mx; ly = (y1 + y2) / 2 - 7;
+    edges += `<path d="${d}" fill="none" stroke="${c}" stroke-width="1.8" ${st !== 's' ? 'stroke-dasharray="6 4"' : ''} marker-end="url(#ar${st})"/>`;
+    if (lab) edges += `<text x="${lx}" y="${ly}" text-anchor="middle" font-size="11" fill="${c}" font-weight="600" paint-order="stroke" stroke="#FBFCFA" stroke-width="4">${esc(lab)}</text>`;
+  });
+  const mk = Object.entries(EC).map(([k, c]) => `<marker id="ar${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" style="max-width:100%;min-width:620px;height:auto" font-family="IBM Plex Sans,system-ui,sans-serif" role="img" aria-label="${esc(spec.alt || 'Architecture diagram')}"><defs>${mk}</defs>${edges}${nodes}</svg>` +
+    `<div class="cap" style="display:flex;gap:18px;flex-wrap:wrap;margin-top:6px"><span><b style="color:${EC.s}">━━</b> synchronous call</span><span><b style="color:${EC.a}">╍╍</b> asynchronous event</span><span><b style="color:${EC.p}">╍╍</b> Lambda polls</span></div>`;
+}
+
+/* ---------- code highlight (tiny) ---------- */
+function hl(code) {
+  return esc(code).replace(/(#.*$)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|\b(def|return|import|from|if|else|elif|for|in|try|except|raise|with|as|class|not|and|or|None|True|False|lambda|while|yield)\b/gm,
+    (m, c, s, k) => c ? `<span class="c">${c}</span>` : s ? `<span class="s">${s}</span>` : `<span class="k">${k}</span>`);
+}
+const codeBlock = (code, lbl, plain) => `${lbl ? `<div class="pre-lbl">${esc(lbl)}</div>` : ''}<pre><code>${plain ? esc(code.trim()) : hl(code.trim())}</code></pre>`;
+
+/* ---------- mermaid ---------- */
+let mermaid = null, mid = 0;
+try {
+  mermaid = (await import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs')).default;
+  mermaid.initialize({ startOnLoad:false, theme:'base', securityLevel:'loose',
+    themeVariables:{ fontFamily:'IBM Plex Sans, system-ui, sans-serif', fontSize:'14px', primaryColor:'#FFF3E5', primaryBorderColor:'#ED7100', primaryTextColor:'#0F1B2D', lineColor:'#51607A', secondaryColor:'#EAEEFB', tertiaryColor:'#FBFCFA', noteBkgColor:'#FFF3E5', noteTextColor:'#0F1B2D', actorBkg:'#0C1626', actorTextColor:'#fff', actorBorder:'#0C1626', signalColor:'#3A4A66', signalTextColor:'#0F1B2D' },
+    flowchart:{ curve:'basis', htmlLabels:true }, sequence:{ mirrorActors:false, wrap:true, width:150 } });
+} catch (e) { console.warn('Mermaid failed to load', e); }
+async function mm(el, code) {
+  if (!mermaid) { el.innerHTML = `<p class="cap">Mermaid could not load (offline?). Source:</p><pre>${esc(code)}</pre>`; return; }
+  try { const { svg } = await mermaid.render('mm' + (++mid), code.trim()); el.innerHTML = svg; }
+  catch (e) { el.innerHTML = `<pre>${esc(code)}</pre>`; console.warn(e); }
+}
+function tabsUI(host, body, items, onShow) {
+  host.innerHTML = items.map((t, i) => `<button class="tab" role="tab" aria-selected="${i === 0}" data-i="${i}">${esc(t.label)}</button>`).join('');
+  const show = i => { [...host.children].forEach((b, j) => b.setAttribute('aria-selected', j === i)); body.innerHTML = ''; onShow(items[i], body); };
+  host.addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) show(+b.dataset.i); });
+  show(0);
+}
+
+/* ---------- hero simulator ---------- */
+(() => {
+  const pool = $('#pool'); let envs = [], n = 0, cold = 0, warm = 0;
+  const INIT = 900, RUN = 1100, TTL = 12000;
+  const stat = () => { $('#sCold').textContent = cold; $('#sWarm').textContent = warm; $('#sEnv').textContent = envs.length; };
+  function bar(e, ms, color) {
+    const i = e.el.querySelector('.bar i'); i.style.transition = 'none'; i.style.width = '0'; i.style.background = color; i.offsetWidth;
+    i.style.transition = `width ${ms}ms linear`; i.style.width = '100%';
+  }
+  function setS(e, s, label) { e.el.className = 'env ' + s; e.el.querySelector('.st').textContent = label; e.s = s; }
+  function run(e) {
+    setS(e, 'busy', 'running handler'); bar(e, RUN, '#ED7100');
+    const t = e.el.querySelector('.ttl'); t.style.transition = 'none'; t.style.transform = 'scaleX(0)';
+    e.t = setTimeout(() => {
+      setS(e, 'idle', 'idle, warm'); i0(e);
+    }, RUN);
+  }
+  function i0(e) {
+    const i = e.el.querySelector('.bar i'); i.style.transition = 'none'; i.style.width = '100%'; i.style.background = '#2F7D5B';
+    const t = e.el.querySelector('.ttl'); t.style.transition = 'none'; t.style.transform = 'scaleX(1)'; t.offsetWidth;
+    t.style.transition = `transform ${TTL}ms linear`; t.style.transform = 'scaleX(0)';
+    e.t = setTimeout(() => { e.el.classList.add('gone'); setTimeout(() => { e.el.remove(); envs = envs.filter(x => x !== e); stat(); if (!envs.length) pool.innerHTML = '<span class="empty">All environments reclaimed. The next request is cold again.</span>'; }, 500); }, TTL);
+  }
+  function send() {
+    const free = envs.find(e => e.s === 'idle');
+    if (free) { clearTimeout(free.t); warm++; run(free); stat(); return; }
+    pool.querySelector('.empty')?.remove();
+    const el = document.createElement('div'); el.className = 'env init';
+    const e = { id: ++n, el, s: 'init' };
+    el.innerHTML = `<div class="nm"><span>env ${e.id}</span><span>#${e.id}</span></div><div class="bar"><i></i></div><div class="st">init, cold start</div><div class="ttl"></div>`;
+    pool.appendChild(el); envs.push(e); cold++; stat();
+    bar(e, INIT, '#E7B84A');
+    e.t = setTimeout(() => run(e), INIT);
+  }
+  $('#bOne').onclick = send;
+  $('#bBurst').onclick = () => { for (let k = 0; k < 4; k++) send(); };
+  $('#bReset').onclick = () => { envs.forEach(e => clearTimeout(e.t)); envs = []; cold = warm = n = 0; pool.innerHTML = '<span class="empty">No environments yet. Send a request and Lambda creates one.</span>'; stat(); };
+})();
+
+/* ---------- lifecycle + timeline ---------- */
+mm($('#mLife'), `
+stateDiagram-v2
+  direction LR
+  [*] --> Init: first event or scale out
+  Init --> Invoke: handler called
+  Invoke --> Idle: handler returns
+  Idle --> Invoke: next event reuses it
+  Idle --> Shutdown: unused for a while
+  Shutdown --> [*]
+`);
+(() => {
+  const rows = [
+    ['Cold start', [['Download code', 80, '#C9D5E8'], ['Start runtime', 110, '#E7B84A'], ['Run init code', 190, '#E7B84A'], ['Handler', 45, '#ED7100']]],
+    ['Warm start', [['Handler', 45, '#ED7100']]],
+    ['Provisioned', [['Init paid ahead', 0, '#fff'], ['Handler', 45, '#ED7100']]],
+  ];
+  const s = 1.15, x0 = 112; let y = 18, out = '';
+  rows.forEach(([name, segs]) => {
+    out += `<text x="0" y="${y + 18}" font-size="13" font-weight="700" fill="#0F1B2D">${name}</text>`;
+    let x = x0;
+    segs.forEach(([l, ms, c]) => {
+      if (name === 'Provisioned' && l === 'Init paid ahead') { out += `<text x="${x}" y="${y + 18}" font-size="11" fill="#51607A">init done before traffic arrives</text>`; x += 200; return; }
+      const w = ms * s;
+      out += `<rect x="${x}" y="${y}" width="${w}" height="26" rx="4" fill="${c}"/>`;
+      if (w > 60) out += `<text x="${x + w / 2}" y="${y + 17}" font-size="10.5" text-anchor="middle" fill="#0F1B2D">${l}</text>`;
+      else out += `<text x="${x + w + 6}" y="${y + 17}" font-size="10.5" fill="#0F1B2D">${l} ${ms} ms</text>`;
+      x += w;
+    });
+    if (name === 'Cold start') out += `<text x="${x + 8}" y="${y + 17}" font-size="11" fill="#B85500" font-weight="700">about 425 ms</text>`;
+    y += 48;
+  });
+  out += `<text x="${x0}" y="${y + 6}" font-size="11" fill="#51607A">time, not to scale across rows of different services</text>`;
+  $('#timeline').innerHTML = `<svg viewBox="0 0 640 ${y + 14}" width="640" style="max-width:100%;height:auto" font-family="IBM Plex Sans,sans-serif">${out}</svg>`;
+})();
+
+/* ---------- invocation models ---------- */
+const INV = [
+  { label:'Synchronous', chips:[['sync','API Gateway'],['sync','ALB'],['sync','Function URL'],['sync','SDK RequestResponse']],
+    pts:['The caller waits for your return value, so errors go straight back to the caller.','No automatic retry. The client or gateway decides what to do.','Right for APIs and anything a person is waiting on. Keep it under a few seconds.'],
+    code:`
+sequenceDiagram
+  autonumber
+  participant C as Client
+  participant G as API Gateway
+  participant L as Lambda
+  participant D as DynamoDB
+  C->>G: POST /orders
+  G->>L: Invoke and wait
+  L->>D: PutItem
+  D-->>L: ok
+  L-->>G: statusCode 201 and body
+  G-->>C: 201 Created
+  Note over G,L: HTTP API integrations time out at about 30 seconds` },
+  { label:'Asynchronous', chips:[['async','S3'],['async','SNS'],['async','EventBridge'],['async','SDK Event']],
+    pts:['Lambda queues the event and answers 202 at once. The sender never sees your result.','On failure Lambda retries (2 more times by default), then sends the event to a DLQ or on-failure destination.','Right for fire and forget work. Make handlers idempotent: an event can arrive twice.'],
+    code:`
+sequenceDiagram
+  autonumber
+  participant S as S3
+  participant Q as Lambda internal queue
+  participant L as Lambda
+  participant F as DLQ or on-failure destination
+  S->>Q: ObjectCreated event
+  Q-->>S: 202 Accepted
+  Q->>L: Invoke
+  alt handler fails
+    L-->>Q: error
+    Q->>L: retry, up to 2 more times
+    Q->>F: park the event
+  else handler succeeds
+    L-->>Q: success
+  end` },
+  { label:'Polling (event source mapping)', chips:[['poll','SQS'],['poll','Kinesis'],['poll','DynamoDB Streams'],['poll','Kafka']],
+    pts:['A managed poller reads the source and invokes you with a batch. You never write the loop.','Failures are about the batch. Return batchItemFailures so only the bad records come back.','Right for work you cannot lose, bursts, and ordered streams. Concurrency becomes your throttle.'],
+    code:`
+sequenceDiagram
+  autonumber
+  participant Q as SQS queue
+  participant P as Managed poller
+  participant L as Lambda
+  loop while messages exist
+    P->>Q: long poll
+    Q-->>P: up to 10 messages
+    P->>L: invoke with the batch
+    alt all succeed
+      L-->>P: success
+      P->>Q: delete the batch
+    else some fail
+      L-->>P: batchItemFailures
+      P->>Q: delete only the good ones
+    end
+  end` },
+];
+tabsUI($('#invTabs'), $('#invBody'), INV, (t, b) => {
+  b.innerHTML = `<div class="grid g2"><div class="mermaid"></div><div><div>${t.chips.map(c => `<span class="chip ${c[0]}">${c[1]}</span>`).join('')}</div><ul class="tight">${t.pts.map(p => `<li>${p}</li>`).join('')}</ul></div></div>`;
+  mm($('.mermaid', b), t.code);
+});
+
+/* ---------- service map ---------- */
+const SVC = [
+  ['Pushes events to Lambda', 'These call your function. Most are async; API Gateway, ALB and Function URLs are synchronous.', [
+    ['apigw','API Gateway','sync','HTTP, REST and WebSocket front door. Routing, JWT auth, throttling, CORS.'],
+    ['alb','Application Load Balancer','sync','Lambda as a target next to containers and instances. Good for migrations.'],
+    ['cloudfront','Function URL and CloudFront','sync','A built-in HTTPS URL for one function. Put CloudFront in front for caching and WAF.'],
+    ['s3','S3','async','ObjectCreated and ObjectRemoved notifications. The classic file pipeline.'],
+    ['sns','SNS','async','Fan one event out to many functions, queues and emails.'],
+    ['eventbridge','EventBridge and Scheduler','async','Rules on business events from AWS and SaaS, plus cron and one-off schedules.'],
+  ]],
+  ['Lambda pulls from', 'A managed poller reads and invokes you with batches. You set batch size, window and retry policy.', [
+    ['sqs','SQS','poll','Durable buffer. Standard for throughput, FIFO for order. Pair with a DLQ.'],
+    ['kinesis','Kinesis Data Streams','poll','Ordered per shard, replayable. Use for telemetry, clickstreams, payments.'],
+    ['dynamodb','DynamoDB Streams','poll','React to item changes: audit logs, search indexing, projections.'],
+  ]],
+  ['Orchestrates Lambda', 'When a job needs steps, waits, branches or human approval, do not chain Lambdas by hand.', [
+    ['stepfn','Step Functions','sync','State machine over many functions and 200+ AWS APIs. Retries, catch, wait for callback.'],
+  ]],
+  ['Lambda calls out to', 'Your function is the glue. Each of these is an SDK call from inside the handler.', [
+    ['dynamodb','DynamoDB','sync','Single-digit ms key-value store. The default state store for serverless.'],
+    ['rds','RDS and Aurora','sync','Relational data. Put RDS Proxy in between to pool connections.'],
+    ['s3','S3','sync','Objects in, objects out. Use presigned URLs for large files.'],
+    ['secrets','Secrets Manager and SSM','sync','Fetch credentials at init and cache them. Never bake secrets into env vars in plain text.'],
+    ['bedrock','Bedrock','sync','Foundation models, knowledge bases, guardrails, agents.'],
+    ['sagemaker','SageMaker endpoints','sync','Host custom models. Lambda validates and enriches, the endpoint scores.'],
+    ['comprehend','Comprehend','sync','Sentiment, entities, language, PII detection. No model to run.'],
+    ['textract','Textract','async','OCR plus forms and tables from PDFs and scans.'],
+    ['rekognition','Rekognition','sync','Labels, faces, moderation for images and video.'],
+    ['opensearch','OpenSearch','sync','Full text and vector search.'],
+    ['efs','EFS','sync','Shared file system for big models or shared libraries. Needs a VPC.'],
+    ['ecr','ECR','sync','Where container-image functions live, up to 10 GB.'],
+    ['firehose','Firehose','async','Buffer records to S3, Redshift or OpenSearch without code.'],
+    ['ses','SES','sync','Send transactional email.'],
+  ]],
+  ['Guardrails and operations', 'Not optional in production.', [
+    ['iam','IAM execution role','sync','Every function gets a role. Grant only the actions and ARNs it uses.'],
+    ['cognito','Cognito and JWT authorizers','sync','Authenticate users before your code runs.'],
+    ['vpc','VPC','sync','Reach private databases. Add VPC endpoints or NAT for AWS APIs.'],
+    ['cloudwatch','CloudWatch','async','Logs, metrics, alarms, Embedded Metric Format for custom metrics.'],
+    ['xray','X-Ray and Powertools','async','Trace a request across API Gateway, Lambda and downstream calls.'],
+  ]],
+];
+$('#svcMap').innerHTML = SVC.map(([t, d, items]) => `<div class="svc-group"><h3>${t}</h3><p class="cap" style="margin:0 0 12px">${d}</p><div class="grid g3">${
+  items.map(([i, n, m, x]) => `<div class="svc">${icoSVG(i)}<div><b>${n}</b><p>${x}</p><span class="chip ${m}">${m === 'sync' ? 'synchronous' : m === 'async' ? 'asynchronous' : 'polled'}</span></div></div>`).join('')}</div></div>`).join('');
+
+/* ---------- sketch walkthrough ---------- */
+$('#sketchDiagram').innerHTML = diagram({
+  alt:'Streamlit calls an API Gateway HTTP API URL which invokes Lambda',
+  cols:[[['st','user','Streamlit UI','key + data']],[['url','cloudfront','URL endpoint','https://id.execute-api...']],[['api','apigw','HTTP API','POST /endpoint']],[['lam','lambda','Lambda','event → process → return']],[['cw','cloudwatch','CloudWatch Logs','print() and errors']]],
+  edges:[['st','url','requests.post'],['url','api','route'],['api','lam','integration'],['lam','cw','logs','a']],
+});
+const SK = [
+  { label:'1  Streamlit', lbl:'app.py', code:R`
+import requests, streamlit as st
+
+URL = st.secrets["API_URL"]          # https://abc123.execute-api.us-east-1.amazonaws.com/endpoint
+
+st.title("Text scorer")
+key  = st.text_input("Key")
+data = st.text_area("Data")
+
+if st.button("Send"):
+    r = requests.post(URL, json={"key": key, "data": data}, timeout=20)
+    if r.ok:
+        st.json(r.json())
+    else:
+        st.error(f"{r.status_code}: {r.text}")
+` },
+  { label:'2  API Gateway', lbl:'AWS CLI, same thing you would click in the console', code:R`
+# HTTP API with a Lambda proxy integration and one route
+aws apigatewayv2 create-api --name demo-api --protocol-type HTTP \
+    --target arn:aws:lambda:us-east-1:123456789012:function:scorer     # quick-create adds $default route + stage
+
+# or explicit: only POST /endpoint, nothing else is reachable
+aws apigatewayv2 create-integration --api-id $API --integration-type AWS_PROXY \
+    --integration-uri arn:aws:lambda:us-east-1:123456789012:function:scorer \
+    --payload-format-version 2.0
+aws apigatewayv2 create-route --api-id $API --route-key "POST /endpoint" --target integrations/$INT
+aws apigatewayv2 create-stage --api-id $API --stage-name '$default' --auto-deploy
+
+# let API Gateway invoke the function
+aws lambda add-permission --function-name scorer --statement-id apigw \
+    --action lambda:InvokeFunction --principal apigateway.amazonaws.com \
+    --source-arn "arn:aws:execute-api:us-east-1:123456789012:$API/*/POST/endpoint"
+` },
+  { label:'3  Lambda', lbl:'lambda_function.py', code:R`
+import json, logging
+
+log = logging.getLogger()
+log.setLevel(logging.INFO)
+
+def lambda_handler(event, context):
+    # event is the HTTP API v2 payload. The JSON the client sent is a *string* in event["body"].
+    try:
+        payload = json.loads(event.get("body") or "{}")
+        key, data = payload["key"], payload["data"]
+    except (KeyError, json.JSONDecodeError):
+        return _resp(400, {"error": "send JSON with 'key' and 'data'"})
+
+    log.info("request key=%s size=%d", key, len(data))     # appears in CloudWatch Logs
+    result = {"key": key, "chars": len(data), "words": len(data.split())}   # <- your processing
+    return _resp(200, result)
+
+def _resp(code, obj):
+    return {"statusCode": code,
+            "headers": {"Content-Type": "application/json"},
+            "body": json.dumps(obj)}                        # must be a string
+` },
+];
+tabsUI($('#sketchTabs'), $('#sketchBody'), SK, (t, b) => { b.innerHTML = codeBlock(t.code, t.lbl); });
+$('#eventJson').innerHTML = codeBlock(R`
+{
+  "version": "2.0",
+  "routeKey": "POST /endpoint",
+  "rawPath": "/endpoint",
+  "headers": { "content-type": "application/json" },
+  "requestContext": { "http": { "method": "POST", "sourceIp": "203.0.113.9" } },
+  "body": "{\"key\":\"k1\",\"data\":\"hello\"}",
+  "isBase64Encoded": false
+}`);
+$('#respJson').innerHTML = codeBlock(R`
+{
+  "statusCode": 200,
+  "headers": { "Content-Type": "application/json" },
+  "body": "{\"key\":\"k1\",\"chars\":5,\"words\":1}"
+}`);
+
+/* ---------- use cases ---------- */
+const CATS = { app:['Normal application', '#ED7100'], nlp:['NLP', '#E7157B'], ml:['Machine learning', '#01A88D'] };
+const CASES = [
+/* ---- normal apps ---- */
+{ cat:'app', title:'Serverless REST API for a web or mobile app',
+  problem:'A product team needs CRUD endpoints for orders with user sign-in, no servers to patch, and a bill that is near zero at night.',
+  chips:[['sync','HTTP API'],['sync','JWT auth']], mem:'512 MB', to:'10 s',
+  cols:[[['c','user','Web or mobile','Authorization: Bearer']],[['g','apigw','HTTP API','routes + JWT check'],['cg','cognito','Cognito','user pool']],[['l','lambda','Lambda','CRUD handler']],[['d','dynamodb','DynamoDB','single table'],['cw','cloudwatch','CloudWatch','logs + alarms']]],
+  edges:[['c','cg','sign in'],['c','g','JWT + request'],['g','l','proxy event'],['l','d','Get/Put/Query'],['l','cw','logs','a']],
+  seq:`
+sequenceDiagram
+  participant C as Client
+  participant U as Cognito
+  participant G as HTTP API
+  participant L as Lambda
+  participant D as DynamoDB
+  C->>U: sign in
+  U-->>C: JWT
+  C->>G: GET /orders/42 with JWT
+  G->>G: validate signature and expiry
+  G->>L: invoke with claims in the event
+  L->>D: GetItem pk=USER#7 sk=ORDER#42
+  D-->>L: item
+  L-->>G: 200 and JSON
+  G-->>C: 200`,
+  why:['HTTP API costs less and adds less latency than REST API. Pick REST API only if you need API keys, usage plans or per-stage WAF.','The JWT is checked before Lambda starts, so unauthenticated traffic costs you nothing in compute.','Read the user id from <code>event["requestContext"]["authorizer"]["jwt"]["claims"]["sub"]</code>. Never trust a user id sent in the body.','Model access patterns first, then design keys. One table with <code>pk</code> and <code>sk</code> serves most CRUD.'],
+  code:R`
+import json, os, boto3
+from boto3.dynamodb.conditions import Key
+
+table = boto3.resource("dynamodb").Table(os.environ["TABLE"])   # created once per environment
+
+def lambda_handler(event, ctx):
+    user = event["requestContext"]["authorizer"]["jwt"]["claims"]["sub"]
+    route = event["routeKey"]
+    if route == "GET /orders":
+        r = table.query(KeyConditionExpression=Key("pk").eq(f"USER#{user}") & Key("sk").begins_with("ORDER#"))
+        return ok(r["Items"])
+    if route == "POST /orders":
+        body = json.loads(event["body"])
+        item = {"pk": f"USER#{user}", "sk": f"ORDER#{body['id']}", **body}
+        table.put_item(Item=item, ConditionExpression="attribute_not_exists(pk)")
+        return ok(item, 201)
+    return ok({"error": "not found"}, 404)
+
+def ok(o, code=200):
+    return {"statusCode": code, "body": json.dumps(o, default=str)}
+`,
+  prod:['Use Powertools for AWS Lambda: structured logs, tracing, idempotency and event parsing in a few decorators.','Set reserved concurrency so a traffic spike cannot overwhelm DynamoDB or burn the account limit.','Alarm on 5xx rate and p99 Duration. Turn on point-in-time recovery for the table.','One function per route group is a good default. One per route is more IAM work than it earns.'] },
+
+{ cat:'app', title:'Image thumbnails on upload',
+  problem:'Users upload photos up to 20 MB. Pages need 200 px thumbnails within seconds, without a fleet of workers idling.',
+  chips:[['async','S3 event']], mem:'1024 MB', to:'60 s',
+  cols:[[['u','user','Uploader','presigned PUT']],[['a','s3','S3 bucket','prefix uploads/']],[['l','lambda','Lambda','resize with Pillow']],[['b','s3','S3 bucket','prefix thumbs/'],['q','sqs','DLQ','failed events']]],
+  edges:[['u','a','PUT'],['a','l','ObjectCreated','a'],['l','b','PutObject'],['l','q','after retries','a']],
+  seq:`
+sequenceDiagram
+  participant U as Uploader
+  participant S as S3
+  participant L as Lambda
+  participant Q as DLQ
+  U->>S: PUT uploads/cat.jpg
+  S-->>U: 200
+  S--)L: ObjectCreated event
+  L->>S: GetObject uploads/cat.jpg
+  L->>L: resize to 200 px
+  L->>S: PutObject thumbs/cat.jpg
+  Note over L,Q: on repeated failure the event goes to the DLQ`,
+  why:['The browser uploads straight to S3 with a presigned URL, so file bytes never pass through API Gateway (6 MB limit) or Lambda.','Filter the trigger to the <code>uploads/</code> prefix and write to <code>thumbs/</code>. A function that writes into the prefix that triggers it loops forever.','Async invocation retries twice. Use a deterministic output key so a retry overwrites the same object.','Memory buys CPU. Image resizing is CPU bound, so 1 to 2 GB is usually cheaper than 128 MB that runs ten times longer.'],
+  code:R`
+import io, urllib.parse, boto3
+from PIL import Image                       # ship Pillow as a layer or in a container image
+
+s3 = boto3.client("s3")
+
+def lambda_handler(event, ctx):
+    for rec in event["Records"]:
+        bucket = rec["s3"]["bucket"]["name"]
+        key = urllib.parse.unquote_plus(rec["s3"]["object"]["key"])   # keys arrive URL-encoded
+        if not key.startswith("uploads/"):
+            continue                                                   # guard against loops
+        img = Image.open(io.BytesIO(s3.get_object(Bucket=bucket, Key=key)["Body"].read()))
+        img.thumbnail((200, 200))
+        buf = io.BytesIO(); img.convert("RGB").save(buf, "JPEG", quality=82)
+        s3.put_object(Bucket=bucket, Key=key.replace("uploads/", "thumbs/", 1),
+                      Body=buf.getvalue(), ContentType="image/jpeg")
+`,
+  prod:['Add a size and type check before decoding. A decompression bomb is a real attack.','Configure on-failure destination to an SQS queue and alarm on its depth.','Set a lifecycle rule to expire the originals you do not need.','For video or huge files, hand off to MediaConvert or Fargate. 15 minutes is the ceiling.'] },
+
+{ cat:'app', title:'Order intake that survives traffic spikes',
+  problem:'A flash sale sends 50x normal traffic. The orders database cannot take it directly, and no order may be lost.',
+  chips:[['sync','HTTP API'],['poll','SQS']], mem:'256 MB', to:'30 s',
+  cols:[[['g','apigw','HTTP API','POST /orders']],[['q','sqs','SQS queue','buffers the burst']],[['l','lambda','Lambda','batch of 10']],[['d','dynamodb','DynamoDB','orders'],['dl','sqs','DLQ','poison messages'],['sn','sns','SNS','alert']]],
+  edges:[['g','q','SendMessage'],['q','l','poll batch','p'],['l','d','idempotent put'],['q','dl','after 5 tries','a'],['dl','sn','alarm','a']],
+  seq:`
+sequenceDiagram
+  participant C as Client
+  participant G as HTTP API
+  participant Q as SQS
+  participant L as Lambda
+  participant D as DynamoDB
+  C->>G: POST /orders
+  G->>Q: SendMessage (direct integration)
+  G-->>C: 202 Accepted with order id
+  loop
+    L->>Q: poll batch
+    L->>D: put with condition on order id
+  end
+  Note over Q,L: failed items return to the queue, then the DLQ`,
+  why:['API Gateway can write to SQS with no Lambda in the path. The front door stays up even when your code is broken.','The queue turns a spike into a steady stream. Lambda concurrency becomes the dial that protects the database.','Delivery is at least once, so the same message can arrive twice. Use the order id as an idempotency key.','Set the queue visibility timeout to at least 6 times the function timeout, or messages reappear mid-processing.'],
+  code:R`
+import json, os, boto3
+from botocore.exceptions import ClientError
+
+table = boto3.resource("dynamodb").Table(os.environ["TABLE"])
+
+def lambda_handler(event, ctx):
+    failures = []
+    for rec in event["Records"]:
+        try:
+            order = json.loads(rec["body"])
+            table.put_item(Item=order, ConditionExpression="attribute_not_exists(order_id)")
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "ConditionalCheckFailedException":   # duplicate = already done
+                failures.append({"itemIdentifier": rec["messageId"]})
+        except Exception:
+            failures.append({"itemIdentifier": rec["messageId"]})
+    return {"batchItemFailures": failures}       # needs ReportBatchItemFailures on the mapping
+`,
+  prod:['Enable <code>ReportBatchItemFailures</code> on the event source mapping or one bad record retries the whole batch.','Cap MaximumConcurrency on the mapping to match what the database can take.','DLQ after 3 to 5 receives, an alarm on <code>ApproximateNumberOfMessagesVisible</code>, and a runbook to redrive.','Use a FIFO queue with a message group id only if order matters. It costs throughput.'] },
+
+{ cat:'app', title:'Nightly report with email link',
+  problem:'Finance wants a CSV of yesterday’s sales in their inbox at 07:00 local time, built from the production database.',
+  chips:[['async','EventBridge Scheduler']], mem:'1024 MB', to:'5 min',
+  cols:[[['e','sched','Scheduler','cron, local time zone']],[['l','lambda','Lambda','build report']],[['r','rds','Aurora','via RDS Proxy'],['m','secrets','Secrets Manager','DB credentials'],['s','s3','S3','report.csv'],['x','ses','SES','email link']]],
+  edges:[['e','l','invoke','a'],['l','r','query'],['l','m','get secret'],['l','s','upload'],['l','x','send']],
+  seq:`
+sequenceDiagram
+  participant E as Scheduler
+  participant L as Lambda
+  participant M as Secrets Manager
+  participant R as Aurora via RDS Proxy
+  participant S as S3
+  participant X as SES
+  E--)L: 07:00 Europe/London
+  L->>M: get DB credentials (cached after first call)
+  L->>R: SELECT sales for yesterday
+  L->>S: put report.csv
+  L->>L: presign URL for 24 hours
+  L->>X: email the link`,
+  why:['Scheduler handles time zones, retries and a flexible window. A plain cron rule does not know daylight saving.','RDS Proxy pools connections. Without it, a burst of Lambdas can exhaust the database.','A Lambda in a VPC has no internet. Add VPC endpoints for S3 and Secrets Manager, or a NAT gateway.','Email a presigned link rather than an attachment. It stays small and the link expires.'],
+  code:R`
+import csv, io, os, boto3, pymysql, json, datetime as dt
+
+s3, ses = boto3.client("s3"), boto3.client("ses")
+secret = json.loads(boto3.client("secretsmanager").get_secret_value(SecretId=os.environ["SECRET"])["SecretString"])
+db = pymysql.connect(host=os.environ["PROXY_HOST"], user=secret["username"], password=secret["password"], database="sales")
+
+def lambda_handler(event, ctx):
+    day = dt.date.today() - dt.timedelta(days=1)
+    with db.cursor() as c:
+        c.execute("SELECT id, sku, qty, total FROM orders WHERE order_date = %s", (day,))
+        rows = c.fetchall()
+    buf = io.StringIO(); w = csv.writer(buf); w.writerow(["id", "sku", "qty", "total"]); w.writerows(rows)
+    key = f"reports/{day}.csv"
+    s3.put_object(Bucket=os.environ["BUCKET"], Key=key, Body=buf.getvalue())
+    url = s3.generate_presigned_url("get_object", Params={"Bucket": os.environ["BUCKET"], "Key": key}, ExpiresIn=86400)
+    ses.send_email(Source=os.environ["FROM"], Destination={"ToAddresses": [os.environ["TO"]]},
+                   Message={"Subject": {"Data": f"Sales {day}"}, "Body": {"Text": {"Data": url}}})
+`,
+  prod:['If the query can pass 15 minutes, move the work to Athena, Fargate or Step Functions and let Lambda only start it.','Alarm on the function Errors metric. A silent failure here is noticed at 07:05 by an angry finance team.','Use IAM database authentication instead of a stored password where the engine supports it.','Stream large result sets to S3 with multipart upload instead of building them in memory.'] },
+
+/* ---- NLP ---- */
+{ cat:'nlp', title:'Support ticket triage with sentiment, PII and an LLM',
+  problem:'Thousands of tickets arrive daily. Route each to the right team, flag angry customers, and redact card numbers before anyone reads them.',
+  chips:[['sync','HTTP API']], mem:'512 MB', to:'45 s',
+  cols:[[['g','apigw','HTTP API','POST /tickets']],[['l','lambda','Lambda','classify + route']],[['cp','comprehend','Comprehend','sentiment, PII'],['bd','bedrock','Bedrock','category + summary'],['d','dynamodb','DynamoDB','tickets'],['sn','sns','SNS','urgent topic']]],
+  edges:[['g','l','ticket text'],['l','cp','Detect*'],['l','bd','Converse'],['l','d','save'],['l','sn','if urgent','a']],
+  seq:`
+sequenceDiagram
+  participant G as HTTP API
+  participant L as Lambda
+  participant C as Comprehend
+  participant B as Bedrock
+  participant D as DynamoDB
+  participant N as SNS
+  G->>L: ticket text
+  L->>C: DetectPiiEntities
+  L->>L: redact spans
+  L->>C: DetectSentiment
+  L->>B: classify the redacted text, JSON only
+  B-->>L: category, summary, urgency
+  L->>D: save ticket and labels
+  opt negative and urgent
+    L--)N: publish to on-call team
+  end`,
+  why:['Use the cheap deterministic services for what they do well (language, sentiment, PII), and the LLM only for judgement and summary.','Redact PII before the text reaches the model, the log and the table. Do it once, early.','Ask the model for JSON with a fixed set of categories and validate the result. Treat model output as untrusted input.','Keep the model id in an environment variable. Models are retired; code should not need a deploy to change one.'],
+  code:R`
+import json, os, boto3
+
+cp  = boto3.client("comprehend")
+brt = boto3.client("bedrock-runtime")
+MODEL = os.environ["MODEL_ID"]
+CATS = ["billing", "bug", "how_to", "cancellation", "other"]
+
+def redact(text):
+    spans = cp.detect_pii_entities(Text=text, LanguageCode="en")["Entities"]
+    for s in sorted(spans, key=lambda s: s["BeginOffset"], reverse=True):
+        text = text[:s["BeginOffset"]] + f"[{s['Type']}]" + text[s["EndOffset"]:]
+    return text
+
+def lambda_handler(event, ctx):
+    text = redact(json.loads(event["body"])["text"])
+    mood = cp.detect_sentiment(Text=text, LanguageCode="en")["Sentiment"]
+    prompt = f"Classify this ticket into one of {CATS}. Reply as JSON: category, urgent (bool), summary (max 20 words).\n\n{text}"
+    r = brt.converse(modelId=MODEL, messages=[{"role": "user", "content": [{"text": prompt}]}],
+                     inferenceConfig={"maxTokens": 300, "temperature": 0})
+    out = json.loads(r["output"]["message"]["content"][0]["text"])
+    if out.get("category") not in CATS:
+        out["category"] = "other"
+    out["sentiment"] = mood
+    return {"statusCode": 200, "body": json.dumps(out)}
+`,
+  prod:['Comprehend sync calls cap text size at 100 KB per request. Chunk long threads.','Add Bedrock Guardrails and a timeout with a fallback to "other" so a model outage never blocks intake.','Log the model id and prompt version with every result. You will want them in the next quality review.','At volume, put SQS in front (see the order intake design) and call Bedrock from a capped-concurrency consumer.'] },
+
+{ cat:'nlp', title:'RAG chatbot over your own documents',
+  problem:'Employees ask questions about 5,000 policy PDFs. Answers must cite the source and stay inside what the documents say.',
+  chips:[['sync','HTTP API'],['sync','Bedrock Knowledge Base']], mem:'512 MB', to:'60 s',
+  colW:190,
+  cols:[[['ui','user','Streamlit chat','session id']],[['g','apigw','HTTP API','POST /chat']],[['l','lambda','Lambda','orchestrator']],[['kb','bedrock','Knowledge Base','retrieve + generate'],['h','dynamodb','DynamoDB','chat history']],[['os','opensearch','OpenSearch Serverless','vector index'],['s3','s3','S3','source PDFs']]],
+  edges:[['ui','g','question'],['g','l','proxy event'],['l','kb','RetrieveAndGenerate'],['l','h','save turn'],['kb','os','vector search'],['s3','os','ingest','a']],
+  seq:`
+sequenceDiagram
+  participant U as Streamlit
+  participant G as HTTP API
+  participant L as Lambda
+  participant K as Knowledge Base
+  participant V as Vector store
+  participant M as Model
+  U->>G: question + session id
+  G->>L: invoke
+  L->>K: RetrieveAndGenerate
+  K->>V: embed question, top-k search
+  V-->>K: chunks with source
+  K->>M: question + chunks
+  M-->>K: grounded answer
+  K-->>L: answer + citations
+  L-->>U: answer and sources`,
+  why:['A managed Knowledge Base owns the boring half: chunking, embedding, indexing. Your Lambda stays under 50 lines.','Pass the returned <code>sessionId</code> back on the next turn so follow-up questions keep context.','Generation takes seconds. HTTP API gives you about 30 s. For token streaming, use a Function URL with response streaming instead.','Re-run the ingestion job when documents change, from an S3 event or a schedule.'],
+  code:R`
+import json, os, boto3
+
+agent = boto3.client("bedrock-agent-runtime")
+
+def lambda_handler(event, ctx):
+    body = json.loads(event["body"])
+    args = {
+        "input": {"text": body["question"]},
+        "retrieveAndGenerateConfiguration": {
+            "type": "KNOWLEDGE_BASE",
+            "knowledgeBaseConfiguration": {
+                "knowledgeBaseId": os.environ["KB_ID"],
+                "modelArn": os.environ["MODEL_ARN"],
+            },
+        },
+    }
+    if body.get("session_id"):
+        args["sessionId"] = body["session_id"]
+    r = agent.retrieve_and_generate(**args)
+    sources = {ref["location"]["s3Location"]["uri"]
+               for c in r.get("citations", []) for ref in c["retrievedReferences"]
+               if "s3Location" in ref.get("location", {})}
+    return {"statusCode": 200, "body": json.dumps(
+        {"answer": r["output"]["text"], "sources": sorted(sources), "session_id": r["sessionId"]})}
+`,
+  prod:['Show the sources in the UI. Users trust cited answers and spot wrong ones faster.','Evaluate before launch: a fixed set of questions with expected source documents, re-run on every prompt or model change.','Apply document-level access control with metadata filters so people only retrieve what they may read.','Set a Bedrock Guardrail for topics you refuse to answer, and cap input length at the API.'] },
+
+{ cat:'nlp', title:'Document intelligence for scanned PDFs',
+  problem:'Invoices and contracts arrive as scans. Extract fields and tables, find personal data, and store clean JSON for search.',
+  chips:[['async','S3 event'],['async','SNS callback']], mem:'512 MB', to:'2 min', colW:182,
+  cols:[[['s','s3','S3 inbox','PDFs, scans']],[['l1','lambda','Lambda: start','StartDocumentAnalysis']],[['t','textract','Textract','async OCR, tables']],[['n','sns','SNS','job finished']],[['l2','lambda','Lambda: enrich','collect + PII']],[['cp','comprehend','Comprehend','entities, PII'],['d','dynamodb','DynamoDB','clean JSON']]],
+  edges:[['s','l1','ObjectCreated','a'],['l1','t','start job'],['t','n','status','a'],['n','l2','notify','a'],['l2','cp','detect'],['l2','d','store']],
+  seq:`
+sequenceDiagram
+  participant S as S3
+  participant A as Lambda start
+  participant T as Textract
+  participant N as SNS
+  participant B as Lambda enrich
+  participant D as DynamoDB
+  S--)A: new PDF
+  A->>T: StartDocumentAnalysis (tables, forms)
+  T-->>A: JobId
+  Note over A,T: Lambda ends here, nothing waits
+  T--)N: job SUCCEEDED
+  N--)B: notification with JobId
+  B->>T: GetDocumentAnalysis (paged)
+  B->>B: join blocks, redact PII
+  B->>D: save JSON`,
+  why:['Multi-page PDFs need the asynchronous Textract API. Never make Lambda sit and wait: you pay for idle time and risk the 15 minute limit.','Two small functions beat one long one: one starts the job, one handles the finished job.','When there are branches, human review or retries, replace the SNS hop with Step Functions and a callback token.','Keep raw Textract output in S3 and normalized fields in DynamoDB. You will re-parse the raw one when requirements change.'],
+  code:R`
+import json, os, boto3
+
+tx = boto3.client("textract")
+
+def start(event, ctx):                                   # trigger: S3 ObjectCreated
+    rec = event["Records"][0]["s3"]
+    job = tx.start_document_analysis(
+        DocumentLocation={"S3Object": {"Bucket": rec["bucket"]["name"], "Name": rec["object"]["key"]}},
+        FeatureTypes=["TABLES", "FORMS"],
+        NotificationChannel={"SNSTopicArn": os.environ["TOPIC"], "RoleArn": os.environ["TEXTRACT_ROLE"]},
+    )
+    return job["JobId"]
+
+def finish(event, ctx):                                  # trigger: SNS
+    msg = json.loads(event["Records"][0]["Sns"]["Message"])
+    if msg["Status"] != "SUCCEEDED":
+        raise RuntimeError(f"textract {msg['JobId']} {msg['Status']}")
+    blocks, token = [], None
+    while True:
+        r = tx.get_document_analysis(JobId=msg["JobId"], **({"NextToken": token} if token else {}))
+        blocks += r["Blocks"]; token = r.get("NextToken")
+        if not token: break
+    lines = [b["Text"] for b in blocks if b["BlockType"] == "LINE"]
+    # ...redact PII with Comprehend, then write fields to DynamoDB
+    return len(lines)
+`,
+  prod:['Encrypt the inbox and output buckets with KMS. These files hold personal data.','Textract has per-region quotas on concurrent jobs. Put a queue in front when volume is bursty.','Send low-confidence fields to Amazon A2I or a review UI instead of trusting them.','Set an S3 lifecycle rule on raw scans according to your retention policy.'] },
+
+/* ---- ML ---- */
+{ cat:'ml', title:'Real-time model inference inside Lambda',
+  problem:'A scikit-learn or ONNX model (150 MB) scores a request in 20 ms. Traffic is spiky and there is no budget for an always-on endpoint.',
+  chips:[['sync','HTTP API'],['sync','container image']], mem:'3008 MB', to:'15 s',
+  cols:[[['c','user','Client','app or batch job']],[['g','apigw','HTTP API','POST /predict']],[['l','lambda','Lambda','container image + model']],[['e','ecr','ECR','image with model'],['d','dynamodb','DynamoDB','online features'],['w','cloudwatch','CloudWatch','latency + score drift']]],
+  edges:[['c','g','features'],['g','l','proxy event'],['e','l','pulled at deploy','a'],['l','d','lookup'],['l','w','EMF metrics','a']],
+  seq:`
+sequenceDiagram
+  participant C as Client
+  participant G as HTTP API
+  participant L as Lambda
+  participant D as DynamoDB
+  Note over L: init once per environment: import onnxruntime, load model.onnx
+  C->>G: POST /predict
+  G->>L: invoke
+  L->>D: fetch user features
+  L->>L: session.run() in ~20 ms
+  L-->>G: score and model version
+  G-->>C: 200`,
+  why:['Load the model at module level so only the cold start pays for it. Every warm request reuses the same object.','Container images allow 10 GB, enough for most classical models and small neural nets. Zip packages cap at 250 MB unzipped.','Memory sets CPU, up to 6 vCPUs at 10 GB. Test 1, 2 and 3 GB: inference often gets cheaper as memory rises.','Lambda has no GPU. If the model needs one, or latency must be flat, use a SageMaker endpoint instead.'],
+  code:R`
+import json, os, time
+import numpy as np, onnxruntime as ort, boto3
+
+# ---- init: runs once per execution environment ----
+t0 = time.time()
+SESSION = ort.InferenceSession("/opt/model/model.onnx", providers=["CPUExecutionProvider"])
+INPUT = SESSION.get_inputs()[0].name
+VERSION = os.environ.get("MODEL_VERSION", "dev")
+FEATURES = boto3.resource("dynamodb").Table(os.environ["FEATURE_TABLE"])
+print(json.dumps({"event": "model_loaded", "seconds": round(time.time() - t0, 2), "version": VERSION}))
+
+def lambda_handler(event, ctx):
+    req = json.loads(event["body"])
+    stored = FEATURES.get_item(Key={"user_id": req["user_id"]}).get("Item", {})
+    x = np.array([[float(req["amount"]), float(stored.get("avg_amount", 0)), float(stored.get("n_orders", 0))]], dtype=np.float32)
+    score = float(SESSION.run(None, {INPUT: x})[0].ravel()[0])
+    return {"statusCode": 200, "body": json.dumps({"score": score, "model": VERSION})}
+`,
+  prod:['Provisioned Concurrency for the p99 you promise. Pair it with an alias so deploys shift traffic gradually.','Log inputs, score and model version. Without them you cannot debug drift or retrain.','Publish a custom metric (EMF) for score distribution and alarm when it moves.','Pin the dependency versions in the image. A silent numpy upgrade changes predictions.'] },
+
+{ cat:'ml', title:'Lambda as the front door to a SageMaker endpoint',
+  problem:'A recommender runs on SageMaker. Clients must not call it directly, inputs need validation and enrichment, and every prediction must be kept for retraining.',
+  chips:[['sync','HTTP API'],['sync','InvokeEndpoint']], mem:'512 MB', to:'30 s', colW:196,
+  cols:[[['c','user','Client','']],[['g','apigw','HTTP API','POST /score']],[['l','lambda','Lambda','validate + enrich']],[['ff','dynamodb','Feature store','DynamoDB'],['sm','sagemaker','SageMaker endpoint','autoscaled']],[['fh','firehose','Firehose','prediction log']],[['s3','s3','S3','training data']]],
+  edges:[['c','g','request'],['g','l','proxy event'],['l','ff','features'],['l','sm','InvokeEndpoint'],['l','fh','log','a'],['fh','s3','batch','a']],
+  seq:`
+sequenceDiagram
+  participant C as Client
+  participant L as Lambda
+  participant F as Features
+  participant E as SageMaker endpoint
+  participant H as Firehose
+  C->>L: POST /score via API Gateway
+  L->>L: validate schema, reject bad input
+  L->>F: read user features
+  L->>E: InvokeEndpoint with feature vector
+  E-->>L: scores
+  L--)H: put prediction record
+  L-->>C: ranked items`,
+  why:['Lambda owns what changes weekly (validation, schema, auth, features). The endpoint owns what changes monthly (the model).','The endpoint scales on its own policy. Use Serverless Inference for idle-heavy traffic and Async Inference for large or slow payloads.','Real-time <code>InvokeEndpoint</code> times out at 60 s. Keep the function timeout just above your p99 plus a margin.','Firehose batches prediction logs to S3 for free-form retraining sets and monitoring jobs.'],
+  code:R`
+import json, os, boto3
+
+smr = boto3.client("sagemaker-runtime")
+fh  = boto3.client("firehose")
+EP  = os.environ["ENDPOINT"]
+
+def lambda_handler(event, ctx):
+    req = json.loads(event["body"])
+    if not isinstance(req.get("user_id"), str) or not 1 <= len(req.get("candidates", [])) <= 100:
+        return {"statusCode": 422, "body": json.dumps({"error": "need user_id and 1..100 candidates"})}
+    payload = {"user": req["user_id"], "items": req["candidates"]}      # + features from DynamoDB
+    r = smr.invoke_endpoint(EndpointName=EP, ContentType="application/json", Body=json.dumps(payload))
+    scores = json.loads(r["Body"].read())
+    fh.put_record(DeliveryStreamName=os.environ["STREAM"],
+                  Record={"Data": (json.dumps({"in": payload, "out": scores}) + "\n").encode()})
+    return {"statusCode": 200, "body": json.dumps(scores)}
+`,
+  prod:['Use endpoint production variants for canary and shadow tests before shifting traffic.','Turn on SageMaker Model Monitor on the logged data to catch drift.','Set a client timeout and retry with jitter on throttling. Do not retry on 4xx.','Give the Lambda role permission for exactly one endpoint ARN.'] },
+
+{ cat:'ml', title:'Streaming fraud scoring',
+  problem:'Payments arrive as a stream at 5,000 events per second. Each needs a risk score in under a second, and a bad record must never stall the stream.',
+  chips:[['poll','Kinesis']], mem:'1024 MB', to:'30 s',
+  cols:[[['p','user','Payment service','PutRecord']],[['k','kinesis','Kinesis stream','key = account id']],[['l','lambda','Lambda','batch + score']],[['sm','sagemaker','Model','endpoint or in-process'],['d','dynamodb','DynamoDB','flags + running state'],['sn','sns','SNS','block alert'],['q','sqs','On-failure queue','poison batches']]],
+  edges:[['p','k','PutRecord'],['k','l','poll batches','p'],['l','sm','score'],['l','d','update'],['l','sn','score > 0.9','a'],['l','q','after bisect','a']],
+  seq:`
+sequenceDiagram
+  participant P as Payments
+  participant K as Kinesis shard
+  participant L as Lambda
+  participant M as Model
+  participant D as DynamoDB
+  P->>K: record key=account
+  loop
+    L->>K: GetRecords (managed poller)
+    K-->>L: batch in order per account
+    L->>M: score each record
+    L->>D: update account state
+  end
+  Note over L,K: a failed batch is split in half and retried to isolate the bad record`,
+  why:['Records with the same partition key stay in order. Use the account id so one account is processed sequentially.','Without <code>BisectBatchOnFunctionError</code> and a retry limit, one malformed record blocks its shard until the record expires.','Parallelization factor (up to 10) lets one shard drive 10 concurrent invocations without losing per-key order.','Alarm on <code>IteratorAge</code>. If it grows, you are behind real time.'],
+  code:R`
+import base64, json, os, boto3
+
+sm = boto3.client("sagemaker-runtime")
+sns = boto3.client("sns")
+
+def lambda_handler(event, ctx):
+    failures = []
+    for rec in event["Records"]:
+        seq = rec["kinesis"]["sequenceNumber"]
+        try:
+            tx = json.loads(base64.b64decode(rec["kinesis"]["data"]))        # data is base64
+            r = sm.invoke_endpoint(EndpointName=os.environ["ENDPOINT"], ContentType="application/json", Body=json.dumps(tx))
+            score = float(json.loads(r["Body"].read())["score"])
+            if score > 0.9:
+                sns.publish(TopicArn=os.environ["ALERTS"], Message=json.dumps({"tx": tx["id"], "score": score}))
+        except Exception as e:
+            print(json.dumps({"event": "score_failed", "seq": seq, "err": str(e)}))
+            failures.append({"itemIdentifier": seq})
+            break                       # keep order: report this and everything after it as failed
+    return {"batchItemFailures": failures}
+`,
+  prod:['Use enhanced fan-out if several consumers read the same stream, so they do not share 2 MB per second per shard.','On-failure destination plus a replay tool. Decide up front who investigates dead records.','Use tumbling windows for per-minute aggregates instead of hand-rolling state.','Load test with production-shaped skew: one hot account can pin one shard.'] },
+
+{ cat:'ml', title:'Image moderation and labeling on upload',
+  problem:'A marketplace accepts user photos. Unsafe images must never go public, and every image needs searchable labels.',
+  chips:[['async','S3 event']], mem:'512 MB', to:'30 s',
+  cols:[[['u','user','User upload','presigned PUT']],[['s','s3','S3 bucket','incoming/']],[['l','lambda','Lambda','moderate + label']],[['rk','rekognition','Rekognition','moderation, labels'],['d','dynamodb','DynamoDB','image metadata'],['qb','s3','S3 quarantine','flagged images'],['sn','sns','SNS','review team']]],
+  edges:[['u','s','PUT'],['s','l','ObjectCreated','a'],['l','rk','Detect*'],['l','d','labels'],['l','qb','move if unsafe'],['l','sn','needs review','a']],
+  seq:`
+sequenceDiagram
+  participant S as S3
+  participant L as Lambda
+  participant R as Rekognition
+  participant D as DynamoDB
+  participant N as SNS
+  S--)L: image uploaded
+  L->>R: DetectModerationLabels (S3 reference, no download)
+  alt flagged
+    L->>S: copy to quarantine, delete original
+    L--)N: notify reviewers
+  else clean
+    L->>R: DetectLabels
+    L->>D: save labels, mark public
+  end`,
+  why:['Rekognition reads the image straight from S3. Lambda never downloads the bytes, so memory and time stay small.','Default to private. An object becomes public only after moderation marks it clean.','Use a confidence threshold with a gray band: auto-block above 90, send 60 to 90 to human review.','Idempotent by object key: a retry rewrites the same row.'],
+  code:R`
+import os, urllib.parse, boto3
+
+rk, s3, ddb, sns = (boto3.client("rekognition"), boto3.client("s3"),
+                    boto3.resource("dynamodb").Table(os.environ["TABLE"]), boto3.client("sns"))
+
+def lambda_handler(event, ctx):
+    for rec in event["Records"]:
+        bucket = rec["s3"]["bucket"]["name"]
+        key = urllib.parse.unquote_plus(rec["s3"]["object"]["key"])
+        img = {"S3Object": {"Bucket": bucket, "Name": key}}
+        mod = rk.detect_moderation_labels(Image=img, MinConfidence=60)["ModerationLabels"]
+        worst = max((m["Confidence"] for m in mod), default=0)
+        if worst >= 90:
+            s3.copy_object(Bucket=os.environ["QUARANTINE"], Key=key, CopySource={"Bucket": bucket, "Key": key})
+            s3.delete_object(Bucket=bucket, Key=key)
+            continue
+        if worst >= 60:
+            sns.publish(TopicArn=os.environ["REVIEW"], Message=f"review {key}: {[m['Name'] for m in mod]}")
+        labels = [l["Name"] for l in rk.detect_labels(Image=img, MaxLabels=10, MinConfidence=80)["Labels"]]
+        ddb.put_item(Item={"key": key, "labels": labels, "status": "review" if worst >= 60 else "public"})
+`,
+  prod:['Rekognition accepts JPEG and PNG up to 15 MB from S3. Convert or reject other formats first.','Keep an audit table of every decision with the confidence and the model version, for appeals.','Block public access on the bucket and serve through CloudFront with signed URLs.','Image-only checks miss text in images. Add Textract or a text moderation step if that matters to you.'] },
+];
+
+const HFILES = [["app_rest_api.py", "05_http_api.py"], ["app_thumbnails.py", "06_s3_trigger.py"], ["app_order_intake.py", "07_sqs_trigger.py"], ["app_nightly_report.py", "08_schedule.py"], ["nlp_ticket_triage.py", "05_http_api.py"], ["nlp_rag_chat.py", "05_http_api.py"], ["nlp_document_intel.py", "06_s3_trigger.py"], ["ml_inline_inference.py", "10_container_ecr.py"], ["ml_sagemaker_frontdoor.py", "05_http_api.py"], ["ml_fraud_stream.py", "07b_kinesis_trigger.py"], ["ml_image_moderation.py", "06_s3_trigger.py"]];
+const fl = $('#filters');
+let active = 'all';
+fl.innerHTML = [['all', 'All 11'], ...Object.entries(CATS).map(([k, v]) => [k, `${v[0]} (${CASES.filter(c => c.cat === k).length})`])]
+  .map(([k, l]) => `<button class="pill" data-k="${k}" aria-pressed="${k === 'all'}">${l}</button>`).join('');
+const list = $('#caseList');
+
+list.innerHTML = CASES.map((c, i) => {
+  const [cn, cc] = CATS[c.cat];
+  return `<article class="case" data-cat="${c.cat}" id="case${i + 1}">
+  <header><div class="badge" style="background:${cc}"></div><div>
+    <div class="cat">${cn}</div><h3>${c.title}</h3><p style="margin:6px 0 8px">${c.problem}</p>
+    <div>${c.chips.map(x => `<span class="chip ${x[0]}">${x[1]}</span>`).join('')}<span class="chip">memory ${c.mem}</span><span class="chip">timeout ${c.to}</span></div></div></header>
+  <div class="body">
+    <p class="cap" style="margin:12px 0 0">Code: <a href="python/handlers/${HFILES[i][0]}">handlers/${HFILES[i][0]}</a> &middot; wire the trigger with <a href="python/boto3_dev/${HFILES[i][1]}">boto3_dev/${HFILES[i][1]}</a></p>
+    <div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true" data-v="arch">Architecture</button><button class="tab" role="tab" aria-selected="false" data-v="seq">Request journey</button><button class="tab" role="tab" aria-selected="false" data-v="code">Handler code</button></div>
+    <div class="view" data-v="arch"><div class="diagram">${diagram({ ...c, alt: c.title })}</div></div>
+    <div class="view" data-v="seq" hidden><div class="mermaid"></div></div>
+    <div class="view" data-v="code" hidden>${codeBlock(c.code, 'lambda_function.py')}</div>
+    <div class="two"><div><h4>Why it is built this way</h4><ul class="tight why">${c.why.map(w => `<li>${w}</li>`).join('')}</ul></div>
+    <div class="prod"><h4>What production adds</h4><ul class="tight">${c.prod.map(w => `<li>${w}</li>`).join('')}</ul></div></div>
+  </div></article>`;
+}).join('');
+list.addEventListener('click', e => {
+  const b = e.target.closest('.tab'); if (!b) return;
+  const art = b.closest('.case'), v = b.dataset.v;
+  art.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t === b));
+  art.querySelectorAll('.view').forEach(x => x.hidden = x.dataset.v !== v);
+  if (v === 'seq') { const m = $('.view[data-v=seq] .mermaid', art); if (!m.dataset.done) { m.dataset.done = 1; mm(m, CASES[[...list.children].indexOf(art)].seq); } }
+});
+fl.addEventListener('click', e => {
+  const b = e.target.closest('.pill'); if (!b) return;
+  fl.querySelectorAll('.pill').forEach(p => p.setAttribute('aria-pressed', p === b));
+  list.querySelectorAll('.case').forEach(c => c.hidden = b.dataset.k !== 'all' && c.dataset.cat !== b.dataset.k);
+});
+
+const B3 = [
+  { label:"Create and wait", file:"02_create_function.py", code:R`
+lam = boto3.client("lambda")
+lam.create_function(
+    FunctionName="demo-fn", Runtime="python3.12", Role=ROLE_ARN,
+    Handler="hello_handler.lambda_handler", Code={"ZipFile": zip_bytes},
+    Timeout=15, MemorySize=256, Architectures=["arm64"])
+lam.get_waiter("function_active_v2").wait(FunctionName="demo-fn")   # safe to invoke after this
+` },
+  { label:"Invoke and read the result", file:"03_invoke_sync.py", code:R`
+r = lam.invoke(FunctionName="demo-fn", InvocationType="RequestResponse",
+               LogType="Tail", Payload=json.dumps({"name": "boto3"}).encode())
+body = json.loads(r["Payload"].read())            # a stream: read once
+if "FunctionError" in r:                          # StatusCode is 200 even when the handler raised
+    raise RuntimeError(body)
+print(base64.b64decode(r["LogResult"]).decode())  # last 4 KB of logs
+` },
+  { label:"Wire a trigger", file:"06_s3_trigger.py", code:R`
+# 1. let the service call the function
+lam.add_permission(FunctionName="demo-fn", StatementId="s3-invoke", Action="lambda:InvokeFunction",
+                   Principal="s3.amazonaws.com", SourceArn="arn:aws:s3:::my-bucket", SourceAccount=ACCOUNT)
+# 2. tell the service when to call it
+s3.put_bucket_notification_configuration(Bucket="my-bucket", NotificationConfiguration={
+    "LambdaFunctionConfigurations": [{"LambdaFunctionArn": FN_ARN, "Events": ["s3:ObjectCreated:*"],
+        "Filter": {"Key": {"FilterRules": [{"Name": "prefix", "Value": "uploads/"}]}}}]})
+` },
+  { label:"Poll a queue", file:"07_sqs_trigger.py", code:R`
+lam.create_event_source_mapping(
+    EventSourceArn=QUEUE_ARN, FunctionName="demo-fn",
+    BatchSize=10, MaximumBatchingWindowInSeconds=5,
+    FunctionResponseTypes=["ReportBatchItemFailures"],   # handler returns {"batchItemFailures": [...]}
+    ScalingConfig={"MaximumConcurrency": 5})
+` },
+  { label:"Release safely", file:"11_versions_aliases.py", code:R`
+v = lam.publish_version(FunctionName="demo-fn")["Version"]          # immutable snapshot
+lam.update_alias(FunctionName="demo-fn", Name="live",
+                 RoutingConfig={"AdditionalVersionWeights": {v: 0.10}})   # 10% canary
+# happy: lam.update_alias(..., FunctionVersion=v, RoutingConfig={"AdditionalVersionWeights": {}})
+` },
+  { label:"Handle errors", file:"03_invoke_sync.py", code:R`
+from botocore.exceptions import ClientError
+try:
+    lam.invoke(FunctionName="demo-fn", Payload=b"{}")
+except ClientError as e:
+    code = e.response["Error"]["Code"]
+    # ResourceNotFoundException      wrong name, region or alias
+    # TooManyRequestsException       throttled: back off (adaptive retry mode does this)
+    # ResourceConflictException      an update is in progress: wait with a waiter
+    # InvalidParameterValueException bad config or role not ready
+    # RequestEntityTooLargeException payload over 6 MB sync / 1 MB async
+` }
+];
+tabsUI($('#b3Tabs'), $('#b3Body'), B3, (t, b) => { b.innerHTML = codeBlock(t.code, 'excerpt from python/boto3_dev/' + t.file) + `<p class="cap">Full script: <a href="python/boto3_dev/${t.file}">${t.file}</a></p>`; });
+mm($('#mDev'), `
+flowchart LR
+  A[01 role<br/>iam] --> B[02 create function<br/>zip + waiters]
+  B --> C[03 / 04 invoke<br/>sync and async]
+  C --> D{{wire a trigger}}
+  D --> E[05 HTTP API]
+  D --> F[06 S3]
+  D --> G[07 SQS or Kinesis]
+  D --> H[08 Scheduler]
+  E --> I[11 versions + aliases]
+  F --> I
+  G --> I
+  H --> I
+  I --> J[12 logs, metrics, alarms]
+  J --> K[13 cleanup]
+  classDef dep fill:#FFF3E5,stroke:#ED7100,color:#0F1B2D;
+  class A,B,C,E,F,G,H,I,J,K dep;
+`);
+/* ---------- bring your own runtime ---------- */
+$('#ecrDiagram').innerHTML = diagram({
+  alt:'Developer pushes an image to ECR, Lambda pulls it and mounts EFS',
+  colW:178,
+  cols:[[['dev','user','Developer or CI','docker build']],[['ecr','ecr','ECR','private repo, scan on push']],[['l','lambda','Lambda function','package type: Image']],[['efs','efs','EFS','shared models'],['cw','cloudwatch','CloudWatch','logs, metrics']]],
+  edges:[['dev','ecr','docker push'],['ecr','l','image digest'],['l','efs','mount'],['l','cw','logs','a']],
+});
+mm($('#mRuntime'), `
+sequenceDiagram
+  participant S as Lambda service
+  participant B as bootstrap (runtime)
+  participant H as your handler
+  S->>B: start environment, set AWS_LAMBDA_RUNTIME_API
+  B->>H: load code once (init)
+  loop every invocation
+    B->>S: GET /runtime/invocation/next
+    S-->>B: event JSON and request id header
+    B->>H: call handler with the event
+    H-->>B: result
+    B->>S: POST /runtime/invocation/ID/response
+  end
+  Note over B,S: on failure POST /runtime/invocation/ID/error
+`);
+const RT = [
+  { label:'Custom runtime (bootstrap)', lbl:'bootstrap  (must be executable, sits at the root of the zip)', plain:true, code:R`
+#!/bin/sh
+set -eu
+# ---- init: runs once per environment. Load config, warm caches here. ----
+
+while true; do
+  HEADERS="$(mktemp)"
+  EVENT="$(curl -sS -LD "$HEADERS" "http://$AWS_LAMBDA_RUNTIME_API/2018-06-01/runtime/invocation/next")"
+  REQUEST_ID="$(grep -Fi Lambda-Runtime-Aws-Request-Id "$HEADERS" | tr -d '[:space:]' | cut -d: -f2)"
+
+  # ---- your "runtime": hand the event to any executable and capture stdout ----
+  if RESPONSE="$(printf '%s' "$EVENT" | ./handler)"; then
+    curl -sS -X POST "http://$AWS_LAMBDA_RUNTIME_API/2018-06-01/runtime/invocation/$REQUEST_ID/response" -d "$RESPONSE"
+  else
+    curl -sS -X POST "http://$AWS_LAMBDA_RUNTIME_API/2018-06-01/runtime/invocation/$REQUEST_ID/error" \
+         -d '{"errorMessage":"handler failed","errorType":"HandlerError"}'
+  fi
+done
+
+# deploy:
+#   chmod +x bootstrap handler && zip function.zip bootstrap handler
+#   aws lambda create-function --function-name rt-demo --runtime provided.al2023 --handler unused \
+#       --architectures arm64 --zip-file fileb://function.zip --role $ROLE_ARN
+` },
+  { label:'Image from an AWS base image', lbl:'Dockerfile, the easy path: the base image already contains the runtime', plain:true, code:R`
+FROM public.ecr.aws/lambda/python:3.12
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt --target "$LAMBDA_TASK_ROOT"
+
+# model and code: copy the rarely changing layer first so rebuilds stay fast
+COPY model.onnx $LAMBDA_TASK_ROOT/
+COPY app.py     $LAMBDA_TASK_ROOT/
+
+CMD ["app.lambda_handler"]
+` },
+  { label:'Image from your own base', lbl:'Dockerfile, any OS or language version, with the Runtime Interface Client added', plain:true, code:R`
+FROM python:3.12-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir awslambdaric numpy scikit-learn
+
+WORKDIR /var/task
+COPY app.py model.joblib ./
+
+# the client implements the Runtime API loop for you
+ENTRYPOINT ["python", "-m", "awslambdaric"]
+CMD ["app.lambda_handler"]
+` },
+  { label:'Run a web framework as-is', lbl:'Dockerfile, Lambda Web Adapter: FastAPI or Flask behind API Gateway, unchanged', plain:true, code:R`
+FROM python:3.12-slim
+
+# the adapter is a Lambda extension that turns invocations into HTTP calls to your server
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:0.9.0 /lambda-adapter /opt/extensions/lambda-adapter
+# (pin the current adapter release)
+
+ENV PORT=8000 AWS_LWA_READINESS_CHECK_PATH=/health
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+` },
+  { label:'ECR: push and deploy', lbl:'shell, the full loop', plain:true, code:R`
+ACCOUNT=123456789012; REGION=us-east-1; REPO=scorer; TAG=v1
+REGISTRY=$ACCOUNT.dkr.ecr.$REGION.amazonaws.com
+
+# once: a private repository that scans every push and never lets a tag be overwritten
+aws ecr create-repository --repository-name $REPO --region $REGION \
+    --image-scanning-configuration scanOnPush=true --image-tag-mutability IMMUTABLE
+
+aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $REGISTRY
+
+docker buildx build --platform linux/arm64 --provenance=false -t $REGISTRY/$REPO:$TAG --push .
+
+# first deploy
+aws lambda create-function --function-name scorer --package-type Image \
+    --code ImageUri=$REGISTRY/$REPO:$TAG --architectures arm64 \
+    --memory-size 3008 --timeout 30 --role arn:aws:iam::$ACCOUNT:role/scorer-role
+
+# every later deploy: new tag, then point the function at it and publish a version
+aws lambda update-function-code --function-name scorer --image-uri $REGISTRY/$REPO:v2 --publish
+aws lambda update-alias --function-name scorer --name live --function-version 7 \
+    --routing-config AdditionalVersionWeights={"8"=0.1}      # send 10% of traffic to version 8 first
+` },
+  { label:'Test locally', lbl:'shell, the AWS base images ship the Runtime Interface Emulator', plain:true, code:R`
+docker run --rm -p 9000:8080 scorer:v1
+
+# in another terminal: this is the same call Lambda makes
+curl -s -XPOST "http://localhost:9000/2015-03-31/functions/function/invocations" \
+     -d '{"body":"{\"user_id\":\"u1\",\"amount\":42}"}'
+
+# for an image built on your own base, mount the emulator:
+#   docker run --rm -p 9000:8080 -v ~/.aws-lambda-rie:/aws-lambda --entrypoint /aws-lambda/aws-lambda-rie \
+#       scorer:v1 python -m awslambdaric app.lambda_handler
+` },
+];
+tabsUI($('#rtTabs'), $('#rtBody'), RT, (t, b) => { b.innerHTML = codeBlock(t.code, t.lbl, t.plain); });
+const KNOBS = [
+  ['lambda','Layers','Share libraries or binaries across functions. Up to 5 per function, and they count toward the 250 MB zip limit. Versions are immutable, so pin them.'],
+  ['lambda','Extensions','Sidecar processes in the same environment for monitoring, secrets caching or security agents. The Parameters and Secrets extension caches SSM and Secrets Manager reads for you.'],
+  ['lambda','SnapStart','Takes a snapshot after init and restores it on cold start. Cuts startup for Java, and is available for Python and .NET. Avoid caching anything that must be unique per environment, such as random seeds.'],
+  ['lambda','Provisioned Concurrency','Keeps N environments initialised. Use it on an alias for latency-critical paths, and scale it on a schedule.'],
+  ['lambda','Versions and aliases','A version is an immutable snapshot. An alias like <code>live</code> points to one or splits traffic between two. This is how canary deploys and instant rollbacks work.'],
+  ['ecr','ECR lifecycle and scanning','Expire untagged images after a few days and keep the last N tagged ones. Scan on push, and rebuild on base image patches.'],
+  ['efs','EFS mount','Load a 5 GB model or a shared corpus once and share it across environments. Needs a VPC and adds a few ms of read latency.'],
+  ['iam','Code signing','Reject any zip that was not signed by your pipeline. Pair with immutable ECR tags for images.'],
+  ['lambda','arm64 (Graviton)','About 20 percent cheaper per GB-s and often faster. Needs arm64 wheels and a matching image platform.'],
+];
+$('#knobs').innerHTML = KNOBS.map(([i, n, d]) => `<div class="svc">${icoSVG(i)}<div><b>${n}</b><p>${d}</p></div></div>`).join('');
+
+/* ---------- decision flow ---------- */
+mm($('#mDecide'), `
+flowchart LR
+  A([Who calls my code?]) --> B{Needs an answer right now?}
+  B -- yes --> C{Where does the call come from?}
+  C -- browser or app --> D[API Gateway HTTP API]
+  C -- quick internal URL --> E[Function URL]
+  C -- behind a load balancer --> F[ALB target group]
+  B -- no --> G{What produces the event?}
+  G -- a file lands --> H[S3 notification]
+  G -- the clock --> I[EventBridge Scheduler]
+  G -- a business event --> J[EventBridge rule]
+  G -- one event, many readers --> K[SNS topic]
+  G -- work must not be lost --> L[SQS queue]
+  G -- ordered stream --> M[Kinesis or DynamoDB Streams]
+  G -- many steps, waits, retries --> N[Step Functions]
+  classDef lam fill:#FFF3E5,stroke:#ED7100,color:#0F1B2D;
+  class D,E,F,H,I,J,K,L,M,N lam;
+`);
+
+/* ---------- limits + checklist ---------- */
+$('#limRows').innerHTML = [
+  ['Timeout', '15 minutes', 'Longer work: Step Functions, Fargate or Batch. Lambda starts it.'],
+  ['Memory', '128 MB to 10,240 MB', 'CPU scales with memory (about 1,769 MB per vCPU). Measure 512, 1024, 2048.'],
+  ['Sync payload', '6 MB each way', 'Move big files with presigned S3 URLs.'],
+  ['Async payload', '1 MB', 'Send a pointer (S3 key), not the data.'],
+  ['Package size', '50 MB zip, 250 MB unzipped, or 10 GB container image', 'Layers count toward the 250 MB. Use a container for ML libraries.'],
+  ['/tmp storage', '512 MB default, up to 10 GB', 'Per environment, not shared. Use EFS to share.'],
+  ['Concurrency', '1,000 per Region by default (soft limit)', 'Reserve it for critical functions, cap it for fragile downstreams.'],
+  ['Scale-out rate', '1,000 new environments every 10 s per function', 'Spikes steeper than that throttle. Buffer with SQS.'],
+  ['Env variables', '4 KB total', 'Keep secrets in Secrets Manager or SSM.'],
+  ['API Gateway timeout', 'about 30 s on HTTP API', 'Return 202 and a job id, then poll or push the result.'],
+].map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+$('#checklist').innerHTML = [
+  '<b>Least privilege.</b> One role per function. Name the resource ARNs.',
+  '<b>Idempotent handlers.</b> Retries and duplicates are normal. Use a natural key or Powertools idempotency.',
+  '<b>Init outside, work inside.</b> Clients, models and config load once.',
+  '<b>Every async path ends in a DLQ</b> or on-failure destination, with an alarm.',
+  '<b>Alarms:</b> Errors, Throttles, p99 Duration, IteratorAge, DLQ depth.',
+  '<b>Structured JSON logs</b> with a request id, and a log retention period (the default never expires).',
+  '<b>Timeouts below the caller’s.</b> Function timeout under the gateway or visibility timeout.',
+  '<b>Deploy with aliases</b> and gradual traffic shifting (CodeDeploy or SAM).',
+  '<b>Infrastructure as code.</b> SAM, CDK or Terraform. Never click-ops production.',
+  '<b>Cap the blast radius:</b> reserved concurrency and budgets so a loop cannot run up the bill.',
+].map(x => `<li>${x}</li>`).join('');
+
+/* ---------- cost calculator ---------- */
+(() => {
+  const ids = ['cReq', 'cMs', 'cMem', 'cArch'];
+  const money = n => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function calc() {
+    const req = +$('#cReq').value || 0, ms = +$('#cMs').value || 0, mem = +$('#cMem').value, arm = $('#cArch').value === 'arm';
+    const gbs = req * (ms / 1000) * (mem / 1024);
+    const rq = Math.max(0, req - 1e6) / 1e6 * 0.20;
+    const du = Math.max(0, gbs - 400000) * (arm ? 0.0000133334 : 0.0000166667);
+    $('#cGbs').textContent = Math.round(gbs).toLocaleString();
+    $('#cRq').textContent = money(rq); $('#cDur').textContent = money(du); $('#cTotal').textContent = money(rq + du);
+  }
+  ids.forEach(i => $('#' + i).addEventListener('input', calc)); calc();
+})();
+
+/* ---------- nav highlight ---------- */
+const links = [...document.querySelectorAll('nav.rail a')];
+const io = new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting) links.forEach(l => l.classList.toggle('on', l.getAttribute('href') === '#' + e.target.id));
+}), { rootMargin: '-30% 0px -60% 0px' });
+['how', 'services', 'design', 'cases', 'boto3', 'runtime', 'trigger', 'limits', 'cost'].forEach(id => { const el = document.getElementById(id); if (el) io.observe(el); });
+</script>
+</body>
+</html>

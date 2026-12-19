@@ -2,8 +2,6 @@
 
 import json
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 import boto3
@@ -18,23 +16,11 @@ def _read(*globs: str) -> str:
     return "\n".join(p.read_text("utf-8") for g in globs for p in sorted(ROOT.glob(g)))
 
 
-def test_every_script_and_stylesheet_exists():
-    html = (ROOT / "index.html").read_text("utf-8")
-    refs = re.findall(r'(?:src|href)="((?!https?:|data:|#)[^"]+)"', html)
-    assert refs
-    assert not [r for r in refs if not (ROOT / r).is_file()]
-
-
-def test_bundle_is_current():
-    result = subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "--check"])
-    assert result.returncode == 0, "run: python tools/build.py"
-
-
 def test_diagrams_exist_and_are_all_referenced():
     mmd = {p.stem for p in MMD.glob("*.mmd")}
     draw = {p.stem for p in DRAW.glob("*.excalidraw")}
     assert len(mmd) >= 14 and len(draw) >= 3
-    modules = _read("src/modules/*.js")
+    modules = _read("src/modules/*.ts")
     assert not [n for n in mmd if f'"{n}"' not in modules], "unreferenced mermaid diagram"
     assert not [n for n in draw if f'"x:{n}"' not in modules], "unreferenced excalidraw diagram"
 
@@ -77,7 +63,7 @@ def test_aws_commands_use_real_operations_and_parameters():
         ("eks", "update-kubeconfig"),
         ("sts", "get-caller-identity"),
     }
-    text = _read("labs/*.md", "src/modules/*.js", "README.md", "diagrams/mermaid/*.mmd")
+    text = _read("labs/*.md", "src/modules/*.ts", "README.md", "diagrams/mermaid/*.mmd")
     # join shell and JS-string line continuations
     text = re.sub(r"\\+\r?\n\s*", " ", text)
     found, errors = 0, []

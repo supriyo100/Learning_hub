@@ -2,12 +2,19 @@
 
 18 modules with simulators, diagrams, 15 labs and interview practice.
 
-## Open it
-Double-click `index.html`. No build, no server, no AWS credentials.
-Fonts and Mermaid load from a CDN; offline, diagrams show as source text.
+## Run it
+Needs Node 22.6 or newer. No AWS credentials.
 
-Optional server (adds `POST /api/lifecycle/preview`):
+    npm install
+    npm run dev                        # http://localhost:5173
+    npm run build && npm run preview   # production build
 
+Built with Vite, React and TypeScript. Opening `index.html` directly no longer works; use one of the
+commands above. Mermaid is bundled; only the fonts come from a CDN.
+
+Optional Python server for the built site (adds `POST /api/lifecycle/preview`):
+
+    npm run build
     uv run --no-project --with-requirements backend/requirements.txt uvicorn backend.app:app
 
 ## Demo app
@@ -18,23 +25,25 @@ Optional server (adds `POST /api/lifecycle/preview`):
 
 ## Tests
 
+    npm test                  # engine, simulators, every module
+    npm run build             # includes the type check
     uv run --no-project --with-requirements backend/requirements.txt python -m pytest -c pytest.ini tests
-    node --test tests/engine.test.js
 
-boto3 calls are stubbed; nothing reaches AWS. Run both from this folder.
+boto3 calls are stubbed; nothing reaches AWS. Run these from this folder.
 
 ## Edit
-After changing `diagrams/`, `labs/` or `tools/figures.json`, run `python tools/build.py`.
+`diagrams/`, `labs/` and `tools/figures.json` are imported directly; the dev server picks changes up.
+After adding a picture to `../assets` and `figures.json`, run `python tools/copy_figures.py`.
 `python tools/make_excalidraw.py` regenerates the hand-drawn diagrams (overwrites edits).
 
 ## Layout
 
-    index.html   src/{components,modules,labs,diagrams,styles,figures}
+    index.html   src/{components,modules,styles,figures,test}
     backend/     app.py, ecr_manager.py, lifecycle_simulator.py
     examples/    fastapi-app, boto3, terraform, lambda-container, ecs, eks, cicd
     diagrams/    mermaid (14), excalidraw (3)
     labs/        15 labs
-    tests/
+    tests/       Python tests
 
 ## Notes
 - AWS facts were checked against the ECR and Lambda documentation on 2026-12-19. Check current quotas

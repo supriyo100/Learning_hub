@@ -14,10 +14,12 @@ def test_example_app_endpoints(monkeypatch):
     assert "app_requests_total" in metrics.text
 
 
-def test_backend_serves_site_and_previews_policy():
-    from backend.app import app
+def test_backend_serves_site_and_previews_policy(tmp_path):
+    from backend.app import create_app
 
-    client = TestClient(app)
+    assert TestClient(create_app(tmp_path / "missing")).get("/").status_code == 404
+    (tmp_path / "index.html").write_text("<title>built</title>", "utf-8")
+    client = TestClient(create_app(tmp_path))
     assert "<title>" in client.get("/").text
     assert client.get("/backend/app.py").status_code == 404
     body = {

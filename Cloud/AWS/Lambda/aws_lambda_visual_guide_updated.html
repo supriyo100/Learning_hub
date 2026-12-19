@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AWS Lambda — Visual Flow, CloudWatch, CLI, Boto3 and Scaling</title>
+<style>
+:root{--ink:#172033;--muted:#586579;--line:#d9e0ea;--panel:#f5f8fc;--blue:#175cd3;--bluebg:#edf4ff;--green:#087443;--greenbg:#eaf8f0;--amber:#925b00;--amberbg:#fff6df;--code:#101827}
+*{box-sizing:border-box}body{margin:0;background:#eef2f7;color:var(--ink);font:16px/1.65 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}main{max-width:1100px;margin:32px auto;padding:0 22px 60px}.sheet{background:#fff;border:1px solid var(--line);border-radius:18px;padding:clamp(22px,4vw,48px);box-shadow:0 8px 28px #1c315014}h1{font-size:clamp(2rem,4vw,3rem);line-height:1.12;margin:.2em 0}h2{font-size:1.65rem;margin:2em 0 .65em;padding-bottom:.35em;border-bottom:1px solid var(--line)}h3{font-size:1.15rem;margin:1.4em 0 .5em}p{margin:.55em 0}.lead{font-size:1.15rem;color:var(--muted);max-width:850px}.tag{display:inline-block;background:var(--bluebg);color:var(--blue);padding:4px 10px;border-radius:999px;font-size:.8rem;font-weight:700}.callout{padding:14px 17px;border-left:4px solid var(--blue);background:var(--bluebg);border-radius:8px;margin:18px 0}.warn{border-left-color:#d18b00;background:var(--amberbg)}.good{border-left-color:#15945a;background:var(--greenbg)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:16px 0}.card{border:1px solid var(--line);border-radius:12px;padding:15px;background:#fff}.card h3{margin:0 0 5px}.muted{color:var(--muted)}.flow{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;margin:18px 0}.node{min-width:145px;max-width:220px;text-align:center;border:1px solid #b8c8df;border-radius:10px;padding:12px;background:#f8fbff;font-weight:650}.arrow{font-size:1.35rem;color:var(--blue);font-weight:800}.split{display:grid;grid-template-columns:1fr 1fr;gap:16px}.diagram{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--panel);overflow-x:auto}.diagram pre{margin:0;font:600 .9rem/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre}.monitor{border:2px solid #b6c9e8;background:#f5f8ff;border-radius:12px;padding:14px}.monitor .node{max-width:none;margin:7px auto}.monitor .arrow{text-align:center}pre{background:var(--code);color:#e6edf7;padding:16px;border-radius:10px;overflow-x:auto;font: .9rem/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}p code,li code,td code{background:#eef2f7;padding:2px 5px;border-radius:4px;color:#26364f}table{border-collapse:collapse;width:100%;margin:14px 0;font-size:.94rem}th,td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}th{background:#f2f5f9}ul,ol{padding-left:1.4rem}.small{font-size:.88rem}.toc{columns:2;max-width:750px}.toc a{color:var(--blue);text-decoration:none}.toc a:hover{text-decoration:underline}.diagram svg{display:block;max-width:100%;margin:4px auto}.diagram svg text{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}.footer{border-top:1px solid var(--line);margin-top:40px;padding-top:18px;color:var(--muted);font-size:.88rem}@media(max-width:680px){.split{grid-template-columns:1fr}.toc{columns:1}main{padding:0 10px 30px}.sheet{padding:20px 16px}}
+@media print{body{background:#fff}.sheet{box-shadow:none;border:0;padding:0}main{max-width:none;margin:0;padding:0}pre{white-space:pre-wrap;overflow-wrap:anywhere}h2{break-after:avoid}.card,.diagram,.callout{break-inside:avoid}a{color:inherit}}
+</style>
+</head>
+<body><main><article class="sheet">
+<span class="tag">CLOUD ARCHITECTURE · PYTHON · AWS</span>
+<h1>AWS Lambda: Visual Flow to Production Scale</h1>
+<p class="lead">A practical guide to Lambda invocation, Python execution, CloudWatch monitoring, AWS CLI, Boto3, S3 triggers, SQS buffering, concurrency and production observability.</p>
+<div class="callout"><strong>Core mental model:</strong> Lambda service manages invocation and execution. CloudWatch independently collects telemetry about execution. The function's return value and its logs are two separate output paths.</div>
+<h2>Contents</h2><ol class="toc"><li><a href="#lifecycle">Lambda lifecycle</a></li><li><a href="#webapp">HTTP API Gateway + Web Function</a></li><li><a href="#streamlit">Streamlit intermediary app</a></li><li><a href="#first">Build a first function</a></li><li><a href="#cli">Invoke using AWS CLI</a></li><li><a href="#types">Synchronous vs asynchronous</a></li><li><a href="#logs">CloudWatch Logs</a></li><li><a href="#metrics">CloudWatch Metrics</a></li><li><a href="#boto">Invoke using Boto3</a></li><li><a href="#s3">S3-triggered Lambda</a></li><li><a href="#scale">Scale with SQS</a></li><li><a href="#ops">Production observability</a></li><li><a href="#cheat">CLI cheat sheet</a></li><li><a href="#roadmap">Hands-on roadmap</a></li><li><a href="#image-upload">Streamlit image upload, Base64 and file signatures</a></li><li><a href="#boto3dev">Develop with boto3</a></li></ol>
+
+<h2 id="lifecycle">1. Lambda lifecycle — who invokes, who executes?</h2>
+<p>Two separate questions matter: <strong>Invocation</strong> is how a request reaches Lambda; <strong>execution</strong> is what happens after Lambda receives it.</p>
+<div class="diagram"><pre>CLIENT / EVENT SOURCE
+        │  Invoke API or event notification
+        ▼
+┌─────────────────────────────┐
+│       AWS LAMBDA SERVICE    │  Authenticates, routes and schedules
+└─────────────────────────────┘
+        │
+        ▼
+┌─────────────────────────────┐
+│    EXECUTION ENVIRONMENT    │  Reuse warm environment or initialize
+│    Python runtime           │
+│    lambda_handler(event,    │
+│                   context)  │
+└─────────────────────────────┘
+        │                    │
+        ▼                    └──────────────┐
+  Return / completion                       │ stdout / stderr
+        │                                    ▼
+        ▼                          ┌─────────────────────┐
+  INVOKER / SERVICE                │  CLOUDWATCH LOGS    │
+                                   │  Log group/stream   │
+                                   └─────────────────────┘
+                                            │
+                                            ▼
+                                   Metrics, alarms, dashboards</pre></div>
+<div class="diagram">
+<svg viewBox="0 0 900 205" role="img" aria-label="Lambda lifecycle visual: event source, Lambda service, execution environment and response; CloudWatch receives logs separately" style="width:100%;height:auto;min-width:560px">
+<defs><marker id="arrlife" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#175cd3"/></marker></defs>
+<rect x="15" y="48" width="160" height="80" rx="12" fill="#edf4ff" stroke="#175cd3" stroke-width="2"/><text x="95" y="82" text-anchor="middle" font-size="16" font-weight="700" fill="#172033">Event source</text><text x="95" y="105" text-anchor="middle" font-size="12" fill="#586579">CLI / S3 / API</text>
+<path d="M175 88 H230" stroke="#175cd3" stroke-width="3" marker-end="url(#arrlife)"/>
+<rect x="240" y="48" width="175" height="80" rx="12" fill="#fff6df" stroke="#b7791f" stroke-width="2"/><text x="327" y="82" text-anchor="middle" font-size="16" font-weight="700" fill="#172033">Lambda service</text><text x="327" y="105" text-anchor="middle" font-size="12" fill="#586579">Auth + routing</text>
+<path d="M415 88 H470" stroke="#175cd3" stroke-width="3" marker-end="url(#arrlife)"/>
+<rect x="480" y="48" width="190" height="80" rx="12" fill="#eaf8f0" stroke="#087443" stroke-width="2"/><text x="575" y="82" text-anchor="middle" font-size="16" font-weight="700" fill="#172033">Runtime + handler</text><text x="575" y="105" text-anchor="middle" font-size="12" fill="#586579">event, context</text>
+<path d="M670 88 H725" stroke="#175cd3" stroke-width="3" marker-end="url(#arrlife)"/>
+<rect x="735" y="48" width="150" height="80" rx="12" fill="#f5f8fc" stroke="#64748b" stroke-width="2"/><text x="810" y="82" text-anchor="middle" font-size="16" font-weight="700" fill="#172033">Invoker</text><text x="810" y="105" text-anchor="middle" font-size="12" fill="#586579">Response</text>
+<path d="M575 128 V170 H327 V132" stroke="#b7791f" stroke-width="2" stroke-dasharray="5 5" fill="none" marker-end="url(#arrlife)"/><text x="450" y="193" text-anchor="middle" font-size="12" fill="#586579">Application/platform telemetry → CloudWatch (separate path)</text>
+</svg>
+</div>
+<p>Example invocation sources include AWS CLI, Boto3, API Gateway, S3 notifications, EventBridge and SQS event source mappings. Their invocation and retry semantics differ.</p>
+<div class="callout good"><strong>Remember:</strong> A Python <code>return</code> value is returned to the invoker. <code>logger.info()</code> writes a log event. Logs do not become the function response.</div>
+
+<h2 id="first">2. Level 1 — Create your first Lambda function</h2>
+<p>Project layout:</p><pre>lambda-learning/
+├── lambda_function.py
+├── payload.json
+└── response.json</pre>
+<p><strong>lambda_function.py</strong></p><pre>import json
+import logging
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+
+def lambda_handler(event, context):
+    logger.info("Lambda execution started")
+
+    name = event.get("name", "Guest")
+    result = {
+        "message": f"Hello {name}",
+        "request_id": context.aws_request_id
+    }
+
+    logger.info("Processing completed")
+
+    return {
+        "statusCode": 200,
+        "body": json.dumps(result)
+    }</pre>
+<div class="grid"><div class="card"><h3><code>event</code></h3><p>Input payload describing the request or triggering event.</p></div><div class="card"><h3><code>context</code></h3><p>Runtime metadata such as request ID, function name, memory limit and remaining execution time.</p></div><div class="card"><h3><code>return</code></h3><p>The result returned to the invoker. Its interpretation depends on the invocation mechanism.</p></div></div>
+
+<h2 id="cli">3. Level 2 — Invoke Lambda using AWS CLI</h2>
+<p>Example payload:</p><pre>{"name": "Supriyo"}</pre>
+<p>Invoke synchronously:</p><pre>aws lambda invoke \
+  --function-name my-first-lambda \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"name":"Supriyo"}' \
+  response.json</pre>
+<table><thead><tr><th>Argument</th><th>Meaning</th></tr></thead><tbody><tr><td><code>aws lambda invoke</code></td><td>Calls the Lambda Invoke API.</td></tr><tr><td><code>--function-name</code></td><td>Target function name or ARN.</td></tr><tr><td><code>--cli-binary-format raw-in-base64-out</code></td><td>Passes the payload as raw JSON in AWS CLI v2.</td></tr><tr><td><code>--payload</code></td><td>Input event sent to the handler.</td></tr><tr><td><code>response.json</code></td><td>Local file where the function response payload is written.</td></tr></tbody></table>
+<p>Typical CLI metadata:</p><pre>{
+  "StatusCode": 200,
+  "ExecutedVersion": "$LATEST"
+}</pre>
+<p>Inspect the function payload:</p><pre>cat response.json</pre>
+<p>Expected shape:</p><pre>{
+  "statusCode": 200,
+  "body": "{\"message\": \"Hello Supriyo\", \"request_id\": \"...\"}"
+}</pre>
+<div class="callout warn"><strong>Important:</strong> Invoke API <code>StatusCode: 200</code> means the invocation API request succeeded. It does not guarantee that your function code succeeded. Check for <code>FunctionError</code> and inspect the payload/logs.</div>
+
+<h2 id="types">4. Synchronous vs asynchronous invocation</h2>
+<div class="split"><div class="card"><h3>A. Synchronous — RequestResponse</h3><pre>aws lambda invoke \
+  --function-name my-first-lambda \
+  --invocation-type RequestResponse \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"name":"Supriyo"}' \
+  response.json</pre><div class="flow"><div class="node">Caller</div><div class="arrow">→</div><div class="node">Lambda executes</div><div class="arrow">→</div><div class="node">Response</div></div><p class="small">Caller waits for the function result. Common for API Gateway and direct SDK calls.</p></div><div class="card"><h3>B. Asynchronous — Event</h3><pre>aws lambda invoke \
+  --function-name my-first-lambda \
+  --invocation-type Event \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"name":"Supriyo"}' \
+  response.json</pre><div class="flow"><div class="node">Caller</div><div class="arrow">→</div><div class="node">Lambda accepts event</div><div class="arrow">→</div><div class="node">Executes later</div></div><p class="small">Caller receives acceptance (normally HTTP 202), not the eventual function result. Configure retries and failure destinations.</p></div></div>
+<table><thead><tr><th>Feature</th><th>RequestResponse</th><th>Event</th></tr></thead><tbody><tr><td>Mode</td><td>Synchronous</td><td>Asynchronous</td></tr><tr><td>Caller waits?</td><td>Yes</td><td>No</td></tr><tr><td>Response</td><td>Function result</td><td>Acceptance status</td></tr><tr><td>Typical API status</td><td>200</td><td>202</td></tr><tr><td>Use case</td><td>API request, direct call</td><td>Background processing</td></tr></tbody></table>
+
+<h2 id="logs">5. Level 3 — CloudWatch Logs</h2>
+<p>Lambda captures application output written to stdout/stderr, including Python logging and print statements, when the execution role has the required CloudWatch Logs permissions.</p>
+<div class="monitor"><div class="node">Python handler: <code>logger.info()</code> / <code>print()</code></div><div class="arrow">↓ stdout / stderr</div><div class="node">CloudWatch Logs</div><div class="arrow">↓</div><div class="node">Log group: <code>/aws/lambda/my-first-lambda</code></div><div class="arrow">↓</div><div class="grid"><div class="node">Log stream A<br><small>Environment A</small></div><div class="node">Log stream B<br><small>Environment B</small></div></div><div class="arrow">↓</div><div class="node">Log events: START · application logs · END · REPORT</div></div>
+<h3>Log group, stream and event</h3><ul><li><strong>Log group:</strong> Logical container for logs belonging to a function. Default name is <code>/aws/lambda/&lt;function-name&gt;</code>.</li><li><strong>Log stream:</strong> Sequence of log events associated with an execution environment.</li><li><strong>Log event:</strong> Individual timestamped log entry.</li></ul>
+<h3>Understand START, END and REPORT</h3><pre>START RequestId: abc-123 Version: $LATEST
+[INFO] Lambda execution started
+[INFO] Processing completed
+END RequestId: abc-123
+REPORT RequestId: abc-123
+Duration: 45.32 ms
+Billed Duration: 46 ms
+Memory Size: 128 MB
+Max Memory Used: 65 MB</pre>
+<table><thead><tr><th>Entry</th><th>Meaning</th></tr></thead><tbody><tr><td>START</td><td>Invocation begins.</td></tr><tr><td>INFO / WARNING / ERROR</td><td>Application-generated log messages.</td></tr><tr><td>END</td><td>Invocation ends.</td></tr><tr><td>REPORT</td><td>Execution performance information.</td></tr></tbody></table>
+<p>REPORT fields help diagnose latency and memory usage: duration, billed duration, configured memory and maximum memory used.</p>
+
+<h2>6. CloudWatch Logs from AWS CLI</h2>
+<h3>A. List recent log streams</h3><pre>aws logs describe-log-streams \
+  --log-group-name /aws/lambda/my-first-lambda \
+  --order-by LastEventTime \
+  --descending \
+  --max-items 5</pre>
+<h3>B. Fetch events from a known stream</h3><pre>aws logs get-log-events \
+  --log-group-name /aws/lambda/my-first-lambda \
+  --log-stream-name YOUR_LOG_STREAM \
+  --limit 20</pre>
+<h3>C. Live-tail logs during development</h3><pre>aws logs tail /aws/lambda/my-first-lambda \
+  --follow \
+  --since 10m</pre>
+<p>Run the tail command in one terminal and invoke the function from another terminal to watch logs arrive.</p>
+<h3>D. Return the last 4 KB of logs with an invocation</h3><pre>aws lambda invoke \
+  --function-name my-first-lambda \
+  --log-type Tail \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"name":"Supriyo"}' \
+  response.json</pre>
+<p>The CLI response contains <code>LogResult</code>, a Base64-encoded log string. Decode it on Linux/macOS:</p><pre>aws lambda invoke \
+  --function-name my-first-lambda \
+  --log-type Tail \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"name":"Supriyo"}' \
+  response.json \
+  --query 'LogResult' --output text | base64 --decode</pre>
+
+<h2 id="metrics">7. CloudWatch Metrics — logs are not metrics</h2>
+<p><strong>Logs</strong> explain what happened. <strong>Metrics</strong> quantify how the system is performing.</p>
+<table><thead><tr><th>Metric</th><th>What it tells you</th></tr></thead><tbody><tr><td>Invocations</td><td>Number of function invocations.</td></tr><tr><td>Errors</td><td>Number of failed executions.</td></tr><tr><td>Duration</td><td>Execution time.</td></tr><tr><td>Throttles</td><td>Invocations rejected because concurrency limits were reached.</td></tr><tr><td>ConcurrentExecutions</td><td>Simultaneous executions.</td></tr><tr><td>AsyncEventsDropped</td><td>Asynchronous events discarded.</td></tr><tr><td>IteratorAge</td><td>Processing lag for supported stream event sources.</td></tr></tbody></table>
+<p>Example error rate:</p><pre>Invocations = 10,000
+Errors      = 500
+
+Error rate = (Errors / Invocations) × 100
+           = (500 / 10,000) × 100
+           = 5%</pre>
+<p>Use CloudWatch alarms when important metrics cross defined thresholds. Lambda metrics are generally published at one-minute intervals.</p>
+
+<h2 id="boto">8. Level 4 — Invoke Lambda using Boto3</h2>
+<p>Install the SDK:</p><pre>pip install boto3</pre>
+<h3>Basic invocation</h3><pre>import boto3
+import json
+
+client = boto3.client("lambda", region_name="ap-south-1")
+
+payload = {"name": "Supriyo"}
+
+response = client.invoke(
+    FunctionName="my-first-lambda",
+    InvocationType="RequestResponse",
+    Payload=json.dumps(payload).encode("utf-8")
+)
+
+print(response)</pre>
+<p><code>Payload</code> is a streaming body. Read it once, then deserialize the JSON string:</p><pre>result_text = response["Payload"].read().decode("utf-8")
+result = json.loads(result_text)
+print(result)</pre>
+<h3>Read function errors and inline logs</h3><pre>import base64
+import boto3
+import json
+
+client = boto3.client("lambda", region_name="ap-south-1")
+payload = {"name": "Supriyo"}
+
+response = client.invoke(
+    FunctionName="my-first-lambda",
+    InvocationType="RequestResponse",
+    LogType="Tail",
+    Payload=json.dumps(payload).encode("utf-8")
+)
+
+body_text = response["Payload"].read().decode("utf-8")
+
+if "FunctionError" in response:
+    raise RuntimeError(f"Lambda function failed: {body_text}")
+
+result = json.loads(body_text)
+print("Invoke API status:", response["StatusCode"])
+print("Function result:", result)
+
+if response.get("LogResult"):
+    logs = base64.b64decode(response["LogResult"]).decode("utf-8")
+    print("Execution logs:\n", logs)</pre>
+<div class="callout warn">This is a starting point, not complete production error handling. A robust caller also handles SDK/network exceptions, timeouts, throttling, and application-level failures represented inside the function response.</div>
+
+<h2 id="s3">9. Level 5 — Automatically invoke Lambda from S3</h2>
+<div class="diagram"><pre>USER UPLOADS FILE
+       │
+       ▼
+   S3 BUCKET
+       │ ObjectCreated notification
+       ▼
+   LAMBDA SERVICE
+       │ invokes handler with event payload
+       ▼
+   PYTHON HANDLER
+       │ extracts bucket and object key
+       ▼
+   PROCESS FILE / WRITE RESULT
+       │
+       └──────────────► CloudWatch Logs + Metrics</pre></div>
+<p>Example handler:</p><pre>import logging
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+
+def lambda_handler(event, context):
+    for record in event.get("Records", []):
+        bucket = record["s3"]["bucket"]["name"]
+        key = record["s3"]["object"]["key"]
+        logger.info("New upload: s3://%s/%s", bucket, key)
+
+    return {"statusCode": 200}</pre>
+<p>Two configurations are essential:</p><ol><li><strong>S3 notification configuration:</strong> S3 must be configured to emit an event for object creation.</li><li><strong>Lambda resource-based policy:</strong> The function must allow the relevant S3 bucket/account to invoke it.</li></ol>
+<table><thead><tr><th>Permission type</th><th>Question it answers</th></tr></thead><tbody><tr><td>Lambda execution role</td><td>What can the Lambda function access?</td></tr><tr><td>Lambda resource-based policy</td><td>Who or what is allowed to invoke the Lambda function?</td></tr></tbody></table>
+<p>For example, the execution role might allow <code>s3:GetObject</code> and CloudWatch Logs writes, while the resource policy allows a specific S3 bucket to invoke the function.</p>
+
+<h2 id="scale">10. Level 6 — Scale the application with SQS</h2>
+<p>For a small workload, direct event-triggered Lambda may be sufficient. At higher volumes, introduce a buffer and decouple producers from consumers.</p>
+<div class="diagram"><pre>USERS / PRODUCERS
+       │
+       ▼
+  S3 / API GATEWAY
+       │
+       ▼
+  SQS QUEUE  ◄───────────────┐
+       │                     │
+       ▼                     │ messages wait / retry
+  EVENT SOURCE MAPPING       │
+       │                     │
+       ├────────┬────────┐   │
+       ▼        ▼        ▼   │
+    Lambda   Lambda   Lambda │
+    worker   worker   worker │
+       │        │        │   │
+       └────────┴────────┘   │
+                │            │
+                ▼            │
+        DynamoDB / S3        │
+                │            │
+                └── failures ┴──► DLQ (redrive policy)
+
+All workers ── logs / metrics ──► CloudWatch</pre></div>
+<p>Example workload:</p><pre>Incoming rate:                 1,000 messages/second
+Lambda processing capacity:      500 messages/second</pre>
+<p>If producers temporarily outpace consumers, SQS can buffer messages until workers catch up, subject to queue retention and throughput limits.</p>
+<table><thead><tr><th>Feature</th><th>Purpose</th></tr></thead><tbody><tr><td>SQS</td><td>Buffers incoming workload and decouples components.</td></tr><tr><td>Batch size</td><td>Number of messages delivered per invocation batch.</td></tr><tr><td>Reserved concurrency</td><td>Reserves capacity and/or caps function concurrency.</td></tr><tr><td>Provisioned concurrency</td><td>Keeps execution environments initialized to reduce cold-start latency.</td></tr><tr><td>DLQ</td><td>Isolates messages that cannot be processed after configured attempts.</td></tr><tr><td>Visibility timeout</td><td>Temporarily hides in-flight messages from other consumers.</td></tr><tr><td>Idempotency</td><td>Prevents duplicate delivery from causing duplicate business effects.</td></tr></tbody></table>
+<div class="callout">SQS event source mappings poll the queue and invoke Lambda in batches. S3 notifications use a different invocation mechanism. Do not assume their retry and batching behavior is identical.</div>
+
+<h2 id="ops">11. Production observability — four layers</h2>
+<table><thead><tr><th>Layer</th><th>Tool / mechanism</th><th>What to observe</th></tr></thead><tbody><tr><td>Application</td><td>Python logging</td><td>Business events, validation, processing stages, exceptions.</td></tr><tr><td>Execution</td><td>Lambda platform logs</td><td>START, END, REPORT, initialization and runtime behavior.</td></tr><tr><td>Infrastructure</td><td>CloudWatch Metrics</td><td>Duration, errors, concurrency, throttles and queue age.</td></tr><tr><td>Distributed tracing</td><td>AWS X-Ray / OpenTelemetry</td><td>Request path and latency across services.</td></tr></tbody></table>
+<p>For a document or RAG ingestion pipeline, log structured metadata such as document ID, request ID, processing stage and status. Use correlation IDs consistently across services.</p>
+<div class="callout warn"><strong>Security:</strong> Do not log API keys, passwords, access tokens, sensitive customer information or full document contents. Set an appropriate log retention period and restrict access to log groups.</div>
+
+<h2 id="cheat">12. Practical AWS CLI cheat sheet</h2>
+<table><thead><tr><th>Task</th><th>Command</th></tr></thead><tbody><tr><td>Check caller identity</td><td><code>aws sts get-caller-identity</code></td></tr><tr><td>Inspect CLI config</td><td><code>aws configure list</code></td></tr><tr><td>Get configured Region</td><td><code>aws configure get region</code></td></tr><tr><td>List functions</td><td><code>aws lambda list-functions</code></td></tr><tr><td>Get function config</td><td><code>aws lambda get-function-configuration --function-name my-first-lambda</code></td></tr><tr><td>Invoke function</td><td><code>aws lambda invoke --function-name my-first-lambda response.json</code></td></tr><tr><td>Invoke asynchronously</td><td>Add <code>--invocation-type Event</code></td></tr><tr><td>List log groups</td><td><code>aws logs describe-log-groups</code></td></tr><tr><td>List streams</td><td><code>aws logs describe-log-streams --log-group-name /aws/lambda/my-first-lambda</code></td></tr><tr><td>Live-tail logs</td><td><code>aws logs tail /aws/lambda/my-first-lambda --follow</code></td></tr></tbody></table>
+<p>Make sure your AWS CLI profile and Region are correct before running commands.</p>
+
+<h2 id="roadmap">13. Hands-on learning roadmap</h2>
+<table><thead><tr><th>Stage</th><th>Project / exercise</th><th>What you learn</th></tr></thead><tbody><tr><td>1</td><td>Hello Lambda</td><td>Handler, event, context and return.</td></tr><tr><td>2</td><td>CLI invocation</td><td>Invoke API, payload and response file.</td></tr><tr><td>3</td><td>Boto3 invocation</td><td>SDK, serialization and error handling.</td></tr><tr><td>4</td><td>CloudWatch</td><td>Log groups, streams, events, metrics and alarms.</td></tr><tr><td>5</td><td>S3 trigger</td><td>Event-driven architecture and IAM policies.</td></tr><tr><td>6</td><td>SQS integration</td><td>Buffering, batching, retries and event source mapping.</td></tr><tr><td>7</td><td>Dead-letter queue</td><td>Failure isolation and redrive.</td></tr><tr><td>8</td><td>Concurrency</td><td>Scaling, throttling and capacity controls.</td></tr><tr><td>9</td><td>X-Ray / OpenTelemetry</td><td>Distributed tracing and latency diagnosis.</td></tr><tr><td>10</td><td>Terraform + CI/CD</td><td>Repeatable infrastructure and deployment automation.</td></tr></tbody></table>
+<div class="callout good"><strong>Recommended practice sequence:</strong> First invoke one Lambda using CLI and Boto3. Watch its CloudWatch logs. Deliberately generate an exception and inspect <code>FunctionError</code> and REPORT metrics. Then add S3, SQS, retries, a DLQ and concurrency controls.</div>
+
+
+<h2 id="webapp">15. Build a simple web app — HTTP URL → Lambda</h2>
+<p>Now expose your Lambda function over HTTPS so a browser, frontend, Streamlit app, Postman or another service can call it. There are two related AWS options: <strong>Lambda Function URL</strong> (the simplest direct endpoint) and <strong>Amazon API Gateway HTTP API</strong> (a managed API layer in front of Lambda).</p>
+<div class="callout"><strong>Architecture distinction:</strong> API Gateway creates an API endpoint and invokes Lambda through an integration. A Lambda Function URL is a direct HTTPS endpoint owned by Lambda; it does not pass through API Gateway.</div>
+
+<div class="diagram">
+<svg viewBox="0 0 980 270" role="img" aria-label="Browser or Streamlit frontend calls API Gateway HTTPS endpoint, which invokes Lambda; Lambda sends logs and metrics to CloudWatch" style="width:100%;height:auto;min-width:620px">
+<defs><marker id="arrweb" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#175cd3"/></marker></defs>
+<rect x="20" y="65" width="170" height="95" rx="13" fill="#edf4ff" stroke="#175cd3" stroke-width="2"/><text x="105" y="100" text-anchor="middle" font-size="17" font-weight="700" fill="#172033">Browser / UI</text><text x="105" y="126" text-anchor="middle" font-size="13" fill="#586579">Streamlit URL</text>
+<path d="M190 112 H270" stroke="#175cd3" stroke-width="3" marker-end="url(#arrweb)"/><text x="230" y="96" text-anchor="middle" font-size="12" fill="#586579">HTTPS</text>
+<rect x="280" y="65" width="190" height="95" rx="13" fill="#fff6df" stroke="#b7791f" stroke-width="2"/><text x="375" y="100" text-anchor="middle" font-size="17" font-weight="700" fill="#172033">API Gateway</text><text x="375" y="126" text-anchor="middle" font-size="13" fill="#586579">HTTP API · route</text>
+<path d="M470 112 H550" stroke="#175cd3" stroke-width="3" marker-end="url(#arrweb)"/><text x="510" y="96" text-anchor="middle" font-size="12" fill="#586579">Lambda proxy</text>
+<rect x="560" y="65" width="180" height="95" rx="13" fill="#eaf8f0" stroke="#087443" stroke-width="2"/><text x="650" y="100" text-anchor="middle" font-size="17" font-weight="700" fill="#172033">AWS Lambda</text><text x="650" y="126" text-anchor="middle" font-size="13" fill="#586579">Python handler</text>
+<path d="M740 112 H815" stroke="#175cd3" stroke-width="3" marker-end="url(#arrweb)"/><text x="778" y="96" text-anchor="middle" font-size="12" fill="#586579">logs / metrics</text>
+<rect x="825" y="65" width="135" height="95" rx="13" fill="#f5f8fc" stroke="#64748b" stroke-width="2"/><text x="892" y="100" text-anchor="middle" font-size="16" font-weight="700" fill="#172033">CloudWatch</text><text x="892" y="126" text-anchor="middle" font-size="12" fill="#586579">Logs + Metrics</text>
+<path d="M650 160 V215 H375 V165" fill="none" stroke="#087443" stroke-dasharray="6 5" stroke-width="2" marker-end="url(#arrweb)"/><text x="510" y="239" text-anchor="middle" font-size="13" fill="#586579">HTTP response travels back to the client</text>
+</svg>
+<p class="small muted">Request path: Streamlit/browser → API Gateway HTTPS URL → Lambda handler. Observability path: Lambda logs and metrics → CloudWatch.</p>
+</div>
+
+<h3>Task 1 — Create your Web Function (5 steps)</h3>
+<p>The five-step wizard you listed maps to creating a Lambda function and exposing it through an HTTP endpoint. Console labels can vary by AWS console version; the underlying configuration is the function, its code, its endpoint and its authentication policy.</p>
+<div class="grid">
+<div class="card"><span class="tag">STEP 1</span><h3>Name your Web Function</h3><p>Example: <code>hello-web-lambda</code>. Choose a supported Python runtime and an execution role with basic CloudWatch Logs permissions.</p></div>
+<div class="card"><span class="tag">STEP 2</span><h3>Choose code source</h3><p>For the first exercise, use the inline editor / sample code. Review the handler and understand the HTTP event it receives.</p></div>
+<div class="card"><span class="tag">STEP 3</span><h3>Name your endpoint</h3><p>For a Function URL, AWS generates an HTTPS URL. For API Gateway, create an HTTP API and define a route such as <code>POST /hello</code>.</p></div>
+<div class="card"><span class="tag">STEP 4</span><h3>Choose authentication</h3><p>Function URL supports <code>NONE</code> or <code>AWS_IAM</code>. API Gateway additionally supports IAM, JWT/Cognito and Lambda authorizers depending on configuration.</p></div>
+<div class="card"><span class="tag">STEP 5</span><h3>Create the Web Function</h3><p>Create/deploy the function, attach the endpoint or API integration, then test the HTTPS endpoint with a browser or <code>curl</code>.</p></div>
+</div>
+<div class="callout warn"><strong>Security warning:</strong> <code>NONE</code> means unauthenticated public access when the required resource policy grants it. Use it only for a deliberately public demo. For real applications, prefer authenticated access, validate inputs, apply throttling and avoid exposing secrets.</div>
+
+<h3>Choose the HTTP entry point: Function URL or API Gateway?</h3>
+<table><thead><tr><th>Choice</th><th>Request path</th><th>Best fit</th><th>Key consideration</th></tr></thead><tbody>
+<tr><td><strong>Lambda Function URL</strong></td><td>Client → Function URL → Lambda</td><td>Quick demos, simple webhooks, basic HTTP request/response</td><td>Direct endpoint; auth options are NONE or AWS_IAM; fewer API management features.</td></tr>
+<tr><td><strong>API Gateway HTTP API</strong></td><td>Client → API Gateway URL → Lambda</td><td>Application APIs, multiple routes, JWT auth, API-level controls</td><td>More API management features and a separate service to configure.</td></tr>
+</tbody></table>
+
+<h3>Lambda handler for an HTTP API / Function URL</h3>
+<p>Function URLs and API Gateway HTTP API payload format 2.0 provide an HTTP-shaped event. This handler accepts a GET query parameter or a POST JSON body.</p>
+<pre>import json
+import logging
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+
+def lambda_handler(event, context):
+    logger.info("HTTP request received: %s", context.aws_request_id)
+
+    method = event.get("requestContext", {}).get("http", {}).get("method", "GET")
+    query = event.get("queryStringParameters") or {}
+
+    body = {}
+    raw_body = event.get("body")
+    if raw_body:
+        try:
+            body = json.loads(raw_body)
+        except json.JSONDecodeError:
+            return {
+                "statusCode": 400,
+                "headers": {"content-type": "application/json"},
+                "body": json.dumps({"error": "Request body must be valid JSON"})
+            }
+
+    name = body.get("name") or query.get("name") or "Guest"
+    result = {
+        "message": f"Hello, {name}!",
+        "method": method,
+        "request_id": context.aws_request_id
+    }
+
+    return {
+        "statusCode": 200,
+        "headers": {
+            "content-type": "application/json",
+            "access-control-allow-origin": "*"
+        },
+        "body": json.dumps(result)
+    }</pre>
+<div class="callout warn"><strong>CORS note:</strong> Configure CORS on API Gateway or the Function URL for your actual frontend origin. The wildcard header above is a learning example, not a recommended production policy. For browser clients, the service's CORS configuration and Lambda response headers must be consistent. Do not use wildcard origins with credentialed browser requests.</div>
+
+<h3>Task 2 — Invoke your Web Function</h3>
+<p>After deployment, copy the endpoint URL. The examples below use placeholders; replace them with your real AWS endpoint.</p>
+<h4>Option A — Browser GET request</h4>
+<pre>https://YOUR_API_ID.execute-api.ap-south-1.amazonaws.com/hello?name=Supriyo</pre>
+<p>For a Lambda Function URL, the host instead looks like <code>https://&lt;url-id&gt;.lambda-url.&lt;region&gt;.on.aws/</code>.</p>
+<h4>Option B — curl GET</h4>
+<pre>curl "https://YOUR_API_ID.execute-api.ap-south-1.amazonaws.com/hello?name=Supriyo"</pre>
+<h4>Option C — curl POST</h4>
+<pre>curl -X POST \
+  "https://YOUR_API_ID.execute-api.ap-south-1.amazonaws.com/hello" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Supriyo"}'</pre>
+<h4>Option D — Create a Lambda Function URL using AWS CLI</h4>
+<pre>aws lambda create-function-url-config \
+  --function-name hello-web-lambda \
+  --auth-type NONE \
+  --region ap-south-1
+
+aws lambda get-function-url-config \
+  --function-name hello-web-lambda \
+  --region ap-south-1</pre>
+<p><strong>Important:</strong> For a CLI-created public Function URL, configure the required resource-based permissions for <code>lambda:InvokeFunctionUrl</code> and <code>lambda:InvokeFunction</code>. The console may add the policy as part of the workflow. Public access is not the default safe choice.</p>
+<h4>Option E — Invoke API Gateway using Python requests</h4>
+<pre>import requests
+
+API_URL = "https://YOUR_API_ID.execute-api.ap-south-1.amazonaws.com/hello"
+
+response = requests.post(
+    API_URL,
+    json={"name": "Supriyo"},
+    timeout=15
+)
+
+response.raise_for_status()
+print(response.status_code)
+print(response.json())</pre>
+
+<h2 id="streamlit">16. Intermediate layer — Streamlit URL → API Gateway URL → Lambda</h2>
+<p>Here Streamlit is the user-facing web app, while API Gateway is the backend HTTP API entry point. Streamlit does not replace API Gateway: it sends an HTTP request to the API Gateway URL, which then invokes Lambda.</p>
+<div class="diagram">
+<svg viewBox="0 0 940 245" role="img" aria-label="User opens Streamlit app URL; Streamlit Python app calls API Gateway URL; API Gateway invokes Lambda; Lambda writes CloudWatch logs" style="width:100%;height:auto;min-width:600px">
+<defs><marker id="arrst" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#175cd3"/></marker></defs>
+<rect x="20" y="65" width="175" height="90" rx="12" fill="#edf4ff" stroke="#175cd3" stroke-width="2"/><text x="107" y="99" text-anchor="middle" font-size="17" font-weight="700" fill="#172033">User browser</text><text x="107" y="125" text-anchor="middle" font-size="13" fill="#586579">Opens Streamlit URL</text>
+<path d="M195 110 H255" stroke="#175cd3" stroke-width="3" marker-end="url(#arrst)"/>
+<rect x="265" y="65" width="185" height="90" rx="12" fill="#fff6df" stroke="#b7791f" stroke-width="2"/><text x="357" y="99" text-anchor="middle" font-size="17" font-weight="700" fill="#172033">Streamlit app</text><text x="357" y="125" text-anchor="middle" font-size="13" fill="#586579">UI + requests client</text>
+<path d="M450 110 H510" stroke="#175cd3" stroke-width="3" marker-end="url(#arrst)"/><text x="480" y="93" text-anchor="middle" font-size="11" fill="#586579">HTTPS POST</text>
+<rect x="520" y="65" width="175" height="90" rx="12" fill="#fef3c7" stroke="#b7791f" stroke-width="2"/><text x="607" y="99" text-anchor="middle" font-size="17" font-weight="700" fill="#172033">API Gateway</text><text x="607" y="125" text-anchor="middle" font-size="13" fill="#586579">Public API endpoint</text>
+<path d="M695 110 H750" stroke="#175cd3" stroke-width="3" marker-end="url(#arrst)"/>
+<rect x="760" y="65" width="160" height="90" rx="12" fill="#eaf8f0" stroke="#087443" stroke-width="2"/><text x="840" y="99" text-anchor="middle" font-size="17" font-weight="700" fill="#172033">Lambda</text><text x="840" y="125" text-anchor="middle" font-size="13" fill="#586579">Handler executes</text>
+<path d="M840 155 V205 H607 V160" stroke="#64748b" stroke-width="2" stroke-dasharray="5 5" fill="none" marker-end="url(#arrst)"/><text x="724" y="225" text-anchor="middle" font-size="12" fill="#586579">Logs / metrics → CloudWatch (separate telemetry path)</text>
+</svg>
+</div>
+<h3>What each URL means</h3>
+<table><thead><tr><th>URL</th><th>Who visits it?</th><th>Purpose</th></tr></thead><tbody><tr><td><code>https://your-streamlit-app...</code></td><td>End user</td><td>Displays the interactive form and results.</td></tr><tr><td><code>https://YOUR_API_ID.execute-api...</code></td><td>Streamlit backend</td><td>Receives HTTP request and routes it to Lambda.</td></tr><tr><td><code>https://...lambda-url...</code> (alternative)</td><td>Streamlit backend or browser</td><td>Direct Lambda Function URL, used instead of API Gateway for a simpler design.</td></tr></tbody></table>
+<h3>Minimal Streamlit frontend</h3>
+<p>Create <code>streamlit_app.py</code>. This app calls the API Gateway URL from the Streamlit server, not directly from the browser. Store the endpoint in an environment variable rather than hardcoding it.</p>
+<pre>import os
+import requests
+import streamlit as st
+
+API_URL = os.environ["LAMBDA_API_URL"]
+
+st.set_page_config(page_title="Lambda Web Demo", page_icon="⚡")
+st.title("AWS Lambda Web App")
+st.write("Streamlit → API Gateway → Lambda")
+
+name = st.text_input("Your name", value="Supriyo")
+
+if st.button("Invoke Lambda"):
+    try:
+        with st.spinner("Calling the API..."):
+            response = requests.post(
+                API_URL,
+                json={"name": name},
+                timeout=20
+            )
+            response.raise_for_status()
+            result = response.json()
+
+        st.success("Lambda responded successfully")
+        st.json(result)
+
+    except requests.RequestException as exc:
+        st.error(f"API request failed: {exc}")</pre>
+<h3>Run locally and publish</h3>
+<pre>pip install streamlit requests
+
+# Linux / macOS
+export LAMBDA_API_URL="https://YOUR_API_ID.execute-api.ap-south-1.amazonaws.com/hello"
+streamlit run streamlit_app.py
+
+# Windows PowerShell
+$env:LAMBDA_API_URL="https://YOUR_API_ID.execute-api.ap-south-1.amazonaws.com/hello"
+streamlit run streamlit_app.py</pre>
+<p>Local Streamlit normally opens at <code>http://localhost:8501</code>. When deployed to a Streamlit hosting service or your own server, users receive that deployment's HTTPS Streamlit URL. That Streamlit URL is the frontend address; the API Gateway URL remains the backend endpoint configured in <code>LAMBDA_API_URL</code>.</p>
+<div class="callout good"><strong>End-to-end test:</strong> Open the Streamlit URL → enter a name → click Invoke Lambda → Streamlit sends POST JSON to API Gateway → API Gateway invokes Lambda → Lambda returns JSON → Streamlit renders the result. In parallel, Lambda application logs and platform metrics appear in CloudWatch.</div>
+<h3>Where to debug each hop</h3>
+<table><thead><tr><th>Layer</th><th>What to inspect</th></tr></thead><tbody><tr><td>Streamlit UI</td><td>Browser page, Streamlit terminal/deployment logs, request exception.</td></tr><tr><td>HTTP/API Gateway</td><td>HTTP status, route/method, integration response, access logs and throttling.</td></tr><tr><td>Lambda</td><td>Test event shape, handler errors, timeout, concurrency and execution role.</td></tr><tr><td>CloudWatch</td><td><code>/aws/lambda/&lt;function-name&gt;</code> log group, log streams, START/END/REPORT, metrics and alarms.</td></tr></tbody></table>
+
+
+<h2 id="image-upload">17. Streamlit image upload → Base64 → API Gateway → Lambda: file signatures</h2>
+<p>This extends the Streamlit intermediary example. The browser-side Streamlit app accepts an image, converts its bytes to a Base64 string, and sends JSON to the HTTP endpoint. Lambda decodes the string and checks the file's <strong>signature bytes</strong> (also called <em>magic bytes</em>) before treating it as a PNG or JPEG.</p>
+<div class="callout"><strong>Key distinction:</strong> Base64 is an encoding that transports binary bytes inside JSON text. A PNG/JPEG signature is a short byte pattern at the beginning of the decoded file that helps identify its actual format. They are not the same thing.</div>
+<div class="grid">
+  <div class="card"><h3>Screenshot 1 — Streamlit payload</h3><img src="data:image/webp;base64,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" alt="Screenshot showing Streamlit image upload encoded as a Base64 JSON string and Lambda extracting image_base64" style="width:100%;height:auto;border:1px solid #d9e0ea;border-radius:8px"><p class="small muted">The JSON body contains an <code>image_base64</code> string.</p></div>
+  <div class="card"><h3>Screenshot 2 — PNG/JPEG signatures</h3><img src="data:image/webp;base64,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" alt="Screenshot showing PNG and JPEG file signature byte constants" style="width:100%;height:auto;border:1px solid #d9e0ea;border-radius:8px"><p class="small muted">These constants are byte signatures checked after Base64 decoding.</p></div>
+</div>
+<h3>End-to-end flow</h3>
+<div class="diagram"><pre>USER selects image in Streamlit
+          │
+          ▼
+Streamlit UploadedFile.getvalue()  → raw image bytes
+          │
+          ▼
+base64.b64encode(image_bytes)       → Base64 text
+          │
+          ▼
+POST https://...execute-api.../upload
+Content-Type: application/json
+{ "image_base64": "iVBORw0KGgo..." }
+          │
+          ▼
+API Gateway HTTP API
+          │  Lambda proxy integration
+          ▼
+Lambda event["body"] (JSON text)
+          │
+          ▼
+json.loads(body) → payload dictionary
+          │
+          ▼
+base64.b64decode(payload["image_base64"])
+          │
+          ▼
+Check PNG_SIGNATURE / JPEG_SIGNATURE
+          │
+          ├── Valid PNG/JPEG → process or store in S3
+          └── Unknown format → reject
+          │
+          ▼
+Return JSON HTTP response; logs → CloudWatch</pre></div>
+<h3>What does “signature” mean?</h3>
+<p>A file signature is a known sequence of bytes near the beginning of a file. It is sometimes called a <strong>magic number</strong> or <strong>magic bytes</strong>. It helps distinguish a real PNG from a file that has merely been renamed to <code>.png</code>. The signature is not a unique ID for an individual image; it identifies a file format.</p>
+<table><thead><tr><th>Format</th><th>Signature bytes</th><th>Python constant</th></tr></thead><tbody>
+<tr><td>PNG</td><td><code>89 50 4E 47 0D 0A 1A 0A</code></td><td><code>b"\\x89PNG\\r\\n\\x1a\\n"</code></td></tr>
+<tr><td>JPEG</td><td><code>FF D8 FF</code></td><td><code>b"\\xff\\xd8\\xff"</code></td></tr>
+</tbody></table>
+<p>For PNG, the first byte is <code>0x89</code>, followed by the ASCII bytes for <code>PNG</code> and the required line-ending/control bytes. JPEG commonly begins with <code>FF D8 FF</code>. A signature check is useful validation, but it does not prove that the entire file is safe or well-formed. For untrusted uploads, also enforce size limits, decode with a maintained image library, and consider malware scanning.</p>
+<h3>Streamlit frontend — encode image and send JSON</h3>
+<pre>import base64
+import os
+import requests
+import streamlit as st
+
+API_URL = os.environ["LAMBDA_API_URL"]
+
+st.title("Image upload to Lambda")
+uploaded = st.file_uploader("Choose a PNG or JPEG", type=["png", "jpg", "jpeg"])
+
+if uploaded:
+    image_bytes = uploaded.getvalue()
+    image_base64 = base64.b64encode(image_bytes).decode("ascii")
+
+    if st.button("Send to Lambda"):
+        response = requests.post(
+            API_URL,
+            json={"image_base64": image_base64},
+            timeout=30,
+        )
+        st.write("HTTP status:", response.status_code)
+        st.json(response.json())</pre>
+<p><code>uploaded.getvalue()</code> returns the original binary bytes. <code>base64.b64encode()</code> returns Base64 bytes, and <code>.decode("ascii")</code> converts those bytes into a JSON-friendly Python string. The Requests <code>json=</code> argument serializes the dictionary and sets the JSON content type.</p>
+<h3>Lambda backend — parse, decode and validate signature</h3>
+<pre>import base64
+import binascii
+import json
+import logging
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+PNG_SIGNATURE = b"\\x89PNG\\r\\n\\x1a\\n"
+JPEG_SIGNATURE = b"\\xff\\xd8\\xff"
+
+def lambda_handler(event, context):
+    try:
+        # API Gateway proxy event body is usually a JSON string.
+        body = event.get("body") or "{}"
+
+        # If API Gateway marks the entire HTTP body as Base64-encoded,
+        # decode that transport layer first.
+        if event.get("isBase64Encoded"):
+            body = base64.b64decode(body).decode("utf-8")
+
+        payload = json.loads(body) if isinstance(body, str) else body
+        image_base64 = payload.get("image_base64")
+
+        if not isinstance(image_base64, str) or not image_base64:
+            return response(400, {"error": "image_base64 is required"})
+
+        # Decode the Base64 field into the original image bytes.
+        image_bytes = base64.b64decode(image_base64, validate=True)
+
+        if image_bytes.startswith(PNG_SIGNATURE):
+            image_format = "png"
+        elif image_bytes.startswith(JPEG_SIGNATURE):
+            image_format = "jpeg"
+        else:
+            return response(415, {"error": "Unsupported image signature"})
+
+        logger.info(
+            "Image signature validated",
+            extra={
+                "request_id": context.aws_request_id,
+                "image_format": image_format,
+                "image_size_bytes": len(image_bytes),
+            },
+        )
+
+        # Next step: store image_bytes in S3 or process with Pillow.
+        return response(200, {
+            "message": "Image signature validated",
+            "format": image_format,
+            "size_bytes": len(image_bytes),
+            "request_id": context.aws_request_id,
+        })
+
+    except (ValueError, binascii.Error, UnicodeDecodeError, TypeError) as exc:
+        logger.warning("Invalid image upload: %s", str(exc))
+        return response(400, {"error": "Invalid image payload"})
+
+def response(status_code, body):
+    return {
+        "statusCode": status_code,
+        "headers": {"Content-Type": "application/json"},
+        "body": json.dumps(body),
+    }</pre>
+<div class="callout warn"><strong>Two different Base64 layers:</strong> <code>event["isBase64Encoded"]</code> is an API Gateway transport flag for the whole HTTP request body. Your <code>image_base64</code> property is an application-level Base64 field inside JSON. Decode the outer body only when that flag is true; then parse JSON and decode the image field separately. In many normal JSON HTTP API requests, <code>isBase64Encoded</code> is false.</div>
+<h3>How to test with cURL</h3>
+<pre># Encode a local image to Base64 and create a JSON payload (Linux/macOS)
+python -c "import base64,json; print(json.dumps({'image_base64':base64.b64encode(open('sample.png','rb').read()).decode('ascii')}))" > payload.json
+
+curl -X POST "$LAMBDA_API_URL" \\
+  -H "Content-Type: application/json" \\
+  --data-binary @payload.json</pre>
+<h3>What to monitor in CloudWatch</h3>
+<ul>
+<li>Log a request/correlation ID, detected format, byte count, processing stage and outcome.</li>
+<li>Do not log the Base64 image string or raw image bytes — they are large and may contain sensitive content.</li>
+<li>Watch Lambda <code>Errors</code>, <code>Duration</code>, <code>Throttles</code> and <code>ConcurrentExecutions</code>.</li>
+<li>Watch API Gateway 4XX/5XX errors and latency. A 415 means the image signature was not accepted; a 400 usually means malformed or missing input.</li>
+<li>Set an explicit maximum decoded image size. Base64 adds roughly 33% overhead, and API Gateway/Lambda payload quotas apply. For large uploads, prefer a presigned S3 upload URL rather than sending image data through API Gateway.</li>
+</ul>
+\n<h2 id="api-gateway-stages">18. API Gateway deep dive — routes, stages, $default and endpoint testing</h2>
+<p class="lead">API Gateway provides an HTTP/HTTPS front door for your Lambda function. A client calls a URL; API Gateway matches the HTTP method and path to a route; that route invokes Lambda; Lambda returns a result; API Gateway converts it into an HTTP response.</p>
+<div class="callout"><strong>Keep the responsibilities separate:</strong> a <b>route</b> decides which integration handles an HTTP request; an <b>integration</b> connects that route to Lambda; a <b>stage</b> is a named, deployable API environment and URL prefix. A stage and a route are different concepts—even when both are named <code>$default</code>.</div>
+<h3>18.1 End-to-end request flow</h3>
+<div class="diagram">
+<svg viewBox="0 0 980 300" role="img" aria-label="Browser calls API Gateway stage and route, which invokes Lambda and returns an HTTP response">
+<defs><marker id="ag-arrow" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#175cd3"/></marker></defs>
+<rect x="15" y="92" width="150" height="82" rx="12" fill="#edf4ff" stroke="#175cd3"/><text x="90" y="123" text-anchor="middle" font-size="16" font-weight="bold" fill="#172033">Browser /</text><text x="90" y="146" text-anchor="middle" font-size="16" fill="#172033">Streamlit / CLI</text>
+<path d="M165 133 H215" stroke="#175cd3" stroke-width="3" marker-end="url(#ag-arrow)"/><text x="190" y="115" text-anchor="middle" font-size="12" fill="#586579">HTTPS</text>
+<rect x="220" y="70" width="190" height="126" rx="12" fill="#f5f8fc" stroke="#8a9bb2"/><text x="315" y="98" text-anchor="middle" font-size="16" font-weight="bold" fill="#172033">API Gateway</text><rect x="240" y="111" width="150" height="30" rx="6" fill="#fff" stroke="#d9e0ea"/><text x="315" y="131" text-anchor="middle" font-size="13" fill="#172033">Stage: $default / dev</text><rect x="240" y="150" width="150" height="30" rx="6" fill="#fff" stroke="#d9e0ea"/><text x="315" y="170" text-anchor="middle" font-size="13" fill="#172033">Route: POST /predict</text>
+<path d="M410 133 H475" stroke="#175cd3" stroke-width="3" marker-end="url(#ag-arrow)"/><text x="442" y="115" text-anchor="middle" font-size="12" fill="#586579">Integration</text>
+<rect x="480" y="92" width="175" height="82" rx="12" fill="#eaf8f0" stroke="#087443"/><text x="567" y="123" text-anchor="middle" font-size="16" font-weight="bold" fill="#172033">AWS Lambda</text><text x="567" y="147" text-anchor="middle" font-size="13" fill="#172033">lambda_handler(event, ctx)</text>
+<path d="M655 133 H720" stroke="#175cd3" stroke-width="3" marker-end="url(#ag-arrow)"/><text x="687" y="115" text-anchor="middle" font-size="12" fill="#586579">HTTP result</text>
+<rect x="725" y="92" width="235" height="82" rx="12" fill="#fff6df" stroke="#925b00"/><text x="842" y="123" text-anchor="middle" font-size="16" font-weight="bold" fill="#172033">Client response</text><text x="842" y="147" text-anchor="middle" font-size="13" fill="#172033">200 / 400 / 500 + JSON</text>
+<path d="M567 176 V230 H842 V180" fill="none" stroke="#087443" stroke-dasharray="5 5" stroke-width="2"/><text x="700" y="250" text-anchor="middle" font-size="13" fill="#087443">Lambda logs and platform metrics → CloudWatch</text>
+<text x="490" y="285" text-anchor="middle" font-size="12" fill="#586579">Conceptual flow — the HTTP response travels back through API Gateway to the caller.</text>
+</svg></div>
+<h3>18.2 The four building blocks</h3>
+<div class="table-wrap"><table><thead><tr><th>Building block</th><th>What it means</th><th>Example</th></tr></thead><tbody>
+<tr><td>API</td><td>The API Gateway resource that owns the endpoint and configuration.</td><td><code>photo-upload-api</code></td></tr>
+<tr><td>Route</td><td>HTTP method + path pattern. It selects the integration.</td><td><code>POST /upload</code>, <code>GET /health</code></td></tr>
+<tr><td>Integration</td><td>The backend connection used by a route.</td><td>Lambda function <code>photo-handler</code></td></tr>
+<tr><td>Stage</td><td>A named deployment/environment and URL prefix. It can have settings such as access logging and throttling.</td><td><code>$default</code>, <code>dev</code>, <code>prod</code></td></tr>
+</tbody></table></div>
+<h3>18.3 Route: method + path</h3>
+<p>A route is usually written as <code>METHOD /path</code>. The HTTP method and path together determine which route is selected.</p>
+<pre><code>GET    /health       → health-check Lambda integration
+POST   /predict      → inference Lambda integration
+POST   /upload       → image-upload Lambda integration
+GET    /documents/{id} → get-document Lambda integration</code></pre>
+<p>For example, <code>POST https://abc123.execute-api.ap-south-1.amazonaws.com/upload</code> matches <code>POST /upload</code>. A <code>GET</code> request to the same path does not match that route unless a GET route is also configured.</p>
+<h3>18.4 What is the <code>$default</code> route?</h3>
+<p>The <code>$default</code> <b>route</b> is a catch-all route. If no explicitly configured route matches the incoming request, API Gateway can send it to the integration attached to <code>$default</code>. It is useful for a single-backend application or a framework/router running inside Lambda.</p>
+<pre><code>ANY /{proxy+}       # explicit greedy proxy route (common pattern)
+$default            # HTTP API catch-all route</code></pre>
+<div class="callout warn"><strong>Do not confuse these:</strong> the <code>$default</code> route is a routing rule; the <code>$default</code> stage is a deployment stage. You can have one without the other. A $default route does not create a $default stage, and vice versa.</div>
+<h3>18.5 What is a stage? What does the default stage do?</h3>
+<p>A stage is the environment/version of your API that clients call. Common named stages are <code>dev</code>, <code>test</code>, <code>staging</code> and <code>prod</code>.</p>
+<div class="table-wrap"><table><thead><tr><th>Stage</th><th>Typical endpoint shape</th><th>Purpose</th></tr></thead><tbody>
+<tr><td><code>$default</code></td><td><code>https://API_ID.execute-api.REGION.amazonaws.com/</code></td><td>Default stage; stage name is omitted from the URL.</td></tr>
+<tr><td><code>dev</code></td><td><code>https://API_ID.execute-api.REGION.amazonaws.com/dev</code></td><td>Developer integration testing.</td></tr>
+<tr><td><code>test</code></td><td><code>https://API_ID.execute-api.REGION.amazonaws.com/test</code></td><td>QA or acceptance testing.</td></tr>
+<tr><td><code>prod</code></td><td><code>https://API_ID.execute-api.REGION.amazonaws.com/prod</code></td><td>Live customer traffic.</td></tr>
+</tbody></table></div>
+<p><b>HTTP API note:</b> the <code>$default</code> stage is commonly configured with automatic deployment. For named stages, enable auto-deploy or create/update a deployment so the latest API configuration is published. <b>REST API note:</b> changes generally need to be deployed to a stage before they become available at that stage's invoke URL. The console workflow and deployment behavior differ between HTTP APIs and REST APIs.</p>
+<h3>18.6 Create an HTTP API in the AWS Console</h3>
+<ol>
+<li>Open <b>API Gateway</b> in the same AWS Region as your Lambda function.</li>
+<li>Select <b>Create API → HTTP API → Build</b>.</li>
+<li>Add an integration and choose <b>Lambda</b>; select the correct function and Region.</li>
+<li>Add a route, for example <code>POST /upload</code> or <code>GET /health</code>.</li>
+<li>Configure a stage. Choose <code>$default</code> for a stage-less base URL, or create <code>dev</code>/<code>test</code>. Enable auto-deploy if you want changes published automatically.</li>
+<li>Review authorization. For a learning endpoint you may temporarily use open access, but do not expose sensitive or billable operations publicly. For production, configure IAM, JWT authorizers, or a Lambda authorizer as appropriate.</li>
+<li>Create the API and copy the <b>Invoke URL</b> shown by API Gateway.</li>
+<li>Confirm that API Gateway has permission to invoke the Lambda. The console often adds the Lambda resource-based permission when you create the integration; verify it if you receive a 403 or invocation-permission error.</li>
+</ol>
+<h3>18.7 Test route vs test the deployed API endpoint</h3>
+<p>These are two different tests:</p>
+<ul><li><b>Route/integration test:</b> a console test feature, where available, helps test the configured method and integration. REST API method pages commonly provide a <b>Test</b> capability. For HTTP APIs, console features vary; the reliable end-to-end check is to call the deployed Invoke URL.</li><li><b>Endpoint test:</b> send a real HTTP request to the stage URL. This tests routing, stage deployment, authorization, Lambda permission, request mapping and the returned HTTP response together.</li></ul>
+<h3>18.8 Test the API endpoint using curl</h3>
+<p>Set the actual Invoke URL copied from your API's stage details. Do not literally use the placeholder below.</p>
+<pre><code># Example: GET health route
+curl -i "https://API_ID.execute-api.ap-south-1.amazonaws.com/health"
+
+# Example: POST JSON to a $default stage
+curl -i -X POST \
+  "https://API_ID.execute-api.ap-south-1.amazonaws.com/upload" \
+  -H "Content-Type: application/json" \
+  -d '{"filename":"sample.png","source":"streamlit"}'
+
+# If the stage is named dev, include /dev before the route path:
+curl -i -X POST \
+  "https://API_ID.execute-api.ap-south-1.amazonaws.com/dev/upload" \
+  -H "Content-Type: application/json" \
+  -d '{"filename":"sample.png"}'</code></pre>
+<p><code>-i</code> prints the HTTP status and response headers as well as the body. Useful statuses include <code>200</code>/<code>201</code> (success), <code>400</code> (bad request), <code>401</code>/<code>403</code> (authentication/authorization), <code>404</code> (no matching route or resource), <code>429</code> (throttling) and <code>5xx</code> (gateway or backend failure).</p>
+<h3>18.9 What does Lambda receive from API Gateway?</h3>
+<p>For an HTTP API using payload format version <code>2.0</code>, Lambda receives an event shaped roughly like this:</p>
+<pre><code>{
+  "version": "2.0",
+  "routeKey": "POST /upload",
+  "rawPath": "/upload",
+  "requestContext": {
+    "http": {"method": "POST", "path": "/upload"}
+  },
+  "headers": {"content-type": "application/json"},
+  "body": "{\"filename\":\"sample.png\"}",
+  "isBase64Encoded": false
+}</code></pre>
+<p>The body is commonly a string, so parse it with <code>json.loads()</code>. If <code>isBase64Encoded</code> is true, decode Base64 first. The exact event shape depends on API type and payload format version.</p>
+<pre><code>import json
+import logging
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+def lambda_handler(event, context):
+    logger.info("route=%s request_id=%s",
+                event.get("routeKey"), context.aws_request_id)
+
+    raw_body = event.get("body") or "{}"
+    payload = json.loads(raw_body)
+
+    filename = payload.get("filename", "unknown")
+    result = {"ok": True, "filename": filename}
+
+    return {
+        "statusCode": 200,
+        "headers": {"Content-Type": "application/json"},
+        "body": json.dumps(result)
+    }</code></pre>
+<h3>18.10 Monitor the API request across API Gateway and Lambda</h3>
+<div class="diagram"><svg viewBox="0 0 960 220" role="img" aria-label="API Gateway access logs and Lambda application logs go to CloudWatch separately"><defs><marker id="ag-arrow2" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#175cd3"/></marker></defs><rect x="20" y="45" width="175" height="65" rx="10" fill="#edf4ff" stroke="#175cd3"/><text x="107" y="73" text-anchor="middle" font-size="15" font-weight="bold" fill="#172033">API Gateway</text><text x="107" y="94" text-anchor="middle" font-size="12" fill="#172033">access / execution logs</text><path d="M195 78 H300" stroke="#175cd3" stroke-width="2.5" marker-end="url(#ag-arrow2)"/><rect x="305" y="45" width="175" height="65" rx="10" fill="#eaf8f0" stroke="#087443"/><text x="392" y="73" text-anchor="middle" font-size="15" font-weight="bold" fill="#172033">Lambda</text><text x="392" y="94" text-anchor="middle" font-size="12" fill="#172033">application + platform logs</text><path d="M480 78 H585" stroke="#175cd3" stroke-width="2.5" marker-end="url(#ag-arrow2)"/><rect x="590" y="45" width="175" height="65" rx="10" fill="#f5f8fc" stroke="#8a9bb2"/><text x="677" y="73" text-anchor="middle" font-size="15" font-weight="bold" fill="#172033">CloudWatch Logs</text><text x="677" y="94" text-anchor="middle" font-size="12" fill="#172033">log groups / streams</text><path d="M765 78 H850" stroke="#175cd3" stroke-width="2.5" marker-end="url(#ag-arrow2)"/><rect x="855" y="45" width="95" height="65" rx="10" fill="#fff6df" stroke="#925b00"/><text x="902" y="73" text-anchor="middle" font-size="14" font-weight="bold" fill="#172033">Alarms</text><text x="902" y="94" text-anchor="middle" font-size="11" fill="#172033">Dashboards</text><text x="480" y="160" text-anchor="middle" font-size="13" fill="#586579">API Gateway access logs help answer: who called, which route, status, latency?</text><text x="480" y="183" text-anchor="middle" font-size="13" fill="#586579">Lambda logs help answer: what did the handler do, and why did it fail?</text></svg></div>
+<ul><li><b>API Gateway stage:</b> enable access logging and choose a CloudWatch log group; include request ID, route key, status, integration status and latency in the log format.</li><li><b>Lambda:</b> inspect <code>/aws/lambda/FUNCTION_NAME</code> for application logs and START/END/REPORT platform records.</li><li><b>Metrics:</b> inspect API Gateway 4xx/5xx errors, Count and Latency alongside Lambda Errors, Duration, Throttles and ConcurrentExecutions.</li></ul>
+<pre><code># Follow Lambda logs
+aws logs tail /aws/lambda/PHOTO_FUNCTION --follow --since 10m
+
+# Inspect API Gateway APIs
+aws apigatewayv2 get-apis --region ap-south-1
+
+# Inspect stages for an HTTP API
+aws apigatewayv2 get-stages --api-id API_ID --region ap-south-1
+
+# Inspect routes for an HTTP API
+aws apigatewayv2 get-routes --api-id API_ID --region ap-south-1</code></pre>
+<h3>18.11 Troubleshooting checklist</h3>
+<div class="table-wrap"><table><thead><tr><th>Symptom</th><th>Likely checks</th></tr></thead><tbody>
+<tr><td><code>404 Not Found</code></td><td>Check stage prefix, HTTP method, route path, and whether the route is deployed.</td></tr>
+<tr><td><code>403 Forbidden</code></td><td>Check authorizer/IAM/API resource policy, API key requirements where applicable, and Lambda invoke permission.</td></tr>
+<tr><td><code>500</code> or integration error</td><td>Check Lambda errors, handler/runtime, integration configuration and API Gateway logs.</td></tr>
+<tr><td><code>502 Bad Gateway</code></td><td>Check malformed Lambda proxy response, unhandled exception, or integration/backend failure.</td></tr>
+<tr><td><code>504</code> / timeout</td><td>Check Lambda duration, API integration timeout limits and downstream service latency.</td></tr>
+<tr><td>Changes not visible</td><td>Check stage auto-deploy or redeploy the REST API to the intended stage.</td></tr>
+<tr><td>CORS error in browser</td><td>Configure CORS for the API, allowed origins, methods and headers; browser preflight requests must be handled.</td></tr>
+</tbody></table></div>
+<div class="callout success"><strong>Architect's mental model:</strong> the endpoint is the public URL; the stage selects the deployed environment; the route matches method + path; the integration connects that route to Lambda; Lambda executes the handler; API Gateway returns the HTTP response. Monitor API Gateway and Lambda separately in CloudWatch.</div>
+
+<h2>18. Embedded visual reference gallery</h2>
+<p>The following diagrams are embedded as inline SVG in this HTML file, so they remain visible offline without depending on external image hosts.</p>
+<div class="grid">
+<div class="card"><h3>Lambda lifecycle</h3><p>Client/event → Lambda service → execution environment → handler → response.</p></div>
+<div class="card"><h3>CloudWatch monitoring</h3><p>Application logs, platform logs, metrics, alarms and dashboards.</p></div>
+<div class="card"><h3>HTTP web application</h3><p>Streamlit/browser → API Gateway HTTPS URL → Lambda → CloudWatch.</p></div>
+<div class="card"><h3>Scaled processing</h3><p>Producers → SQS → event source mapping → Lambda workers → storage / DLQ.</p></div>
+</div>
+<h3>Official references for the web endpoint section</h3>
+<ul>
+<li><a href="https://docs.aws.amazon.com/lambda/latest/dg/urls-configuration.html">AWS — Creating and managing Lambda Function URLs</a></li>
+<li><a href="https://docs.aws.amazon.com/lambda/latest/dg/urls-invocation.html">AWS — Invoking Lambda Function URLs</a></li>
+<li><a href="https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html">AWS — Function URL authentication and access control</a></li>
+<li><a href="https://docs.aws.amazon.com/lambda/latest/dg/apig-http-invoke-decision.html">AWS — Choosing API Gateway or Function URLs</a></li>
+</ul>
+
+<h2 id="boto3dev">19. Develop Lambda with boto3 — role, package, deploy, trigger, release</h2>
+<p>Sections 8 to 10 call Lambda with boto3. This section <strong>builds</strong> it with boto3: every step you did in the console or CLI, as a script you can rerun. Run the scripts from <code>python/boto3_dev/</code>; they read <code>AWS_REGION</code>, <code>FUNCTION</code> and <code>ROLE_NAME</code> from the environment.</p>
+<div class="flow"><div class="node">1 Role<br><span class="small muted">iam</span></div><span class="arrow">→</span><div class="node">2 Package + create<br><span class="small muted">lambda</span></div><span class="arrow">→</span><div class="node">3 Invoke + test<br><span class="small muted">lambda</span></div><span class="arrow">→</span><div class="node">4 Wire a trigger<br><span class="small muted">apigw, s3, sqs, scheduler</span></div><span class="arrow">→</span><div class="node">5 Release<br><span class="small muted">versions, aliases</span></div><span class="arrow">→</span><div class="node">6 Observe<br><span class="small muted">logs, metrics, alarms</span></div></div>
+<h3>The scripts</h3>
+<table><thead><tr><th>Script</th><th>What it does</th><th>boto3 clients</th></tr></thead><tbody><tr><td><a href="python/boto3_dev/common.py"><code>common.py</code></a></td><td>Shared client factory with adaptive retries and a 15-minute read timeout, zip helper, IAM propagation retry.</td><td>sts</td></tr><tr><td><a href="python/boto3_dev/01_create_role.py"><code>01_create_role.py</code></a></td><td>Execution role: trust policy, basic logging policy, optional scoped inline policy.</td><td>iam</td></tr><tr><td><a href="python/boto3_dev/02_create_function.py"><code>02_create_function.py</code></a></td><td>Zip a handler, create or update the function, wait with waiters.</td><td>lambda</td></tr><tr><td><a href="python/boto3_dev/03_invoke_sync.py"><code>03_invoke_sync.py</code></a></td><td>Synchronous invoke, decode the log tail, detect FunctionError.</td><td>lambda</td></tr><tr><td><a href="python/boto3_dev/04_invoke_async.py"><code>04_invoke_async.py</code></a></td><td>Event invoke, retry limits, on-failure destination.</td><td>lambda</td></tr><tr><td><a href="python/boto3_dev/05_http_api.py"><code>05_http_api.py</code></a></td><td>HTTP API, proxy integration, POST /endpoint route, invoke permission. The sketch.</td><td>apigatewayv2, lambda</td></tr><tr><td><a href="python/boto3_dev/06_s3_trigger.py"><code>06_s3_trigger.py</code></a></td><td>S3 notification with prefix and suffix filter, merged with existing rules.</td><td>s3, lambda</td></tr><tr><td><a href="python/boto3_dev/07_sqs_trigger.py"><code>07_sqs_trigger.py</code></a></td><td>Queue, DLQ, redrive policy, event source mapping with partial batch responses.</td><td>sqs, lambda, iam</td></tr><tr><td><a href="python/boto3_dev/07b_kinesis_trigger.py"><code>07b_kinesis_trigger.py</code></a></td><td>Kinesis mapping with bisect, retry limit and failure destination.</td><td>lambda</td></tr><tr><td><a href="python/boto3_dev/08_schedule.py"><code>08_schedule.py</code></a></td><td>EventBridge Scheduler cron with time zone and retries, plus its invoke role.</td><td>scheduler, iam</td></tr><tr><td><a href="python/boto3_dev/09_layers.py"><code>09_layers.py</code></a></td><td>Build a layer from pip packages for arm64, publish and attach it.</td><td>lambda</td></tr><tr><td><a href="python/boto3_dev/10_container_ecr.py"><code>10_container_ecr.py</code></a></td><td>ECR repo, docker login with a boto3 token, build, push, container-image function.</td><td>ecr, lambda</td></tr><tr><td><a href="python/boto3_dev/11_versions_aliases.py"><code>11_versions_aliases.py</code></a></td><td>Publish a version, canary 10 percent, promote, roll back.</td><td>lambda</td></tr><tr><td><a href="python/boto3_dev/12_logs_metrics.py"><code>12_logs_metrics.py</code></a></td><td>Filter error logs, read metrics, create an alarm, set log retention.</td><td>logs, cloudwatch</td></tr><tr><td><a href="python/boto3_dev/13_cleanup.py"><code>13_cleanup.py</code></a></td><td>Delete everything in reverse order.</td><td>lambda, iam, apigatewayv2</td></tr></tbody></table>
+<h3>Key calls, with the reasoning</h3>
+<h3>Create and wait</h3><p class="small muted">Full script: <a href="python/boto3_dev/02_create_function.py"><code>02_create_function.py</code></a></p><pre><code>lam = boto3.client(&quot;lambda&quot;)
+lam.create_function(
+    FunctionName=&quot;demo-fn&quot;, Runtime=&quot;python3.12&quot;, Role=ROLE_ARN,
+    Handler=&quot;hello_handler.lambda_handler&quot;, Code={&quot;ZipFile&quot;: zip_bytes},
+    Timeout=15, MemorySize=256, Architectures=[&quot;arm64&quot;])
+lam.get_waiter(&quot;function_active_v2&quot;).wait(FunctionName=&quot;demo-fn&quot;)   # safe to invoke after this</code></pre><h3>Invoke and read the result</h3><p class="small muted">Full script: <a href="python/boto3_dev/03_invoke_sync.py"><code>03_invoke_sync.py</code></a></p><pre><code>r = lam.invoke(FunctionName=&quot;demo-fn&quot;, InvocationType=&quot;RequestResponse&quot;,
+               LogType=&quot;Tail&quot;, Payload=json.dumps({&quot;name&quot;: &quot;boto3&quot;}).encode())
+body = json.loads(r[&quot;Payload&quot;].read())            # a stream: read once
+if &quot;FunctionError&quot; in r:                          # StatusCode is 200 even when the handler raised
+    raise RuntimeError(body)
+print(base64.b64decode(r[&quot;LogResult&quot;]).decode())  # last 4 KB of logs</code></pre><h3>Wire a trigger</h3><p class="small muted">Full script: <a href="python/boto3_dev/06_s3_trigger.py"><code>06_s3_trigger.py</code></a></p><pre><code># 1. let the service call the function
+lam.add_permission(FunctionName=&quot;demo-fn&quot;, StatementId=&quot;s3-invoke&quot;, Action=&quot;lambda:InvokeFunction&quot;,
+                   Principal=&quot;s3.amazonaws.com&quot;, SourceArn=&quot;arn:aws:s3:::my-bucket&quot;, SourceAccount=ACCOUNT)
+# 2. tell the service when to call it
+s3.put_bucket_notification_configuration(Bucket=&quot;my-bucket&quot;, NotificationConfiguration={
+    &quot;LambdaFunctionConfigurations&quot;: [{&quot;LambdaFunctionArn&quot;: FN_ARN, &quot;Events&quot;: [&quot;s3:ObjectCreated:*&quot;],
+        &quot;Filter&quot;: {&quot;Key&quot;: {&quot;FilterRules&quot;: [{&quot;Name&quot;: &quot;prefix&quot;, &quot;Value&quot;: &quot;uploads/&quot;}]}}}]})</code></pre><h3>Poll a queue</h3><p class="small muted">Full script: <a href="python/boto3_dev/07_sqs_trigger.py"><code>07_sqs_trigger.py</code></a></p><pre><code>lam.create_event_source_mapping(
+    EventSourceArn=QUEUE_ARN, FunctionName=&quot;demo-fn&quot;,
+    BatchSize=10, MaximumBatchingWindowInSeconds=5,
+    FunctionResponseTypes=[&quot;ReportBatchItemFailures&quot;],   # handler returns {&quot;batchItemFailures&quot;: [...]}
+    ScalingConfig={&quot;MaximumConcurrency&quot;: 5})</code></pre><h3>Release safely</h3><p class="small muted">Full script: <a href="python/boto3_dev/11_versions_aliases.py"><code>11_versions_aliases.py</code></a></p><pre><code>v = lam.publish_version(FunctionName=&quot;demo-fn&quot;)[&quot;Version&quot;]          # immutable snapshot
+lam.update_alias(FunctionName=&quot;demo-fn&quot;, Name=&quot;live&quot;,
+                 RoutingConfig={&quot;AdditionalVersionWeights&quot;: {v: 0.10}})   # 10% canary
+# happy: lam.update_alias(..., FunctionVersion=v, RoutingConfig={&quot;AdditionalVersionWeights&quot;: {}})</code></pre><h3>Handle errors</h3><p class="small muted">Full script: <a href="python/boto3_dev/03_invoke_sync.py"><code>03_invoke_sync.py</code></a></p><pre><code>from botocore.exceptions import ClientError
+try:
+    lam.invoke(FunctionName=&quot;demo-fn&quot;, Payload=b&quot;{}&quot;)
+except ClientError as e:
+    code = e.response[&quot;Error&quot;][&quot;Code&quot;]
+    # ResourceNotFoundException      wrong name, region or alias
+    # TooManyRequestsException       throttled: back off (adaptive retry mode does this)
+    # ResourceConflictException      an update is in progress: wait with a waiter
+    # InvalidParameterValueException bad config or role not ready
+    # RequestEntityTooLargeException payload over 6 MB sync / 1 MB async</code></pre>
+<h3>Ten things that bite</h3>
+<ol><li><strong>Lambda returns 200 when your handler crashes.</strong> <code>StatusCode</code> is the HTTP status of the invoke call. Check <code>"FunctionError" in response</code> to know the handler failed.</li><li><strong>Wait before you invoke or update.</strong> Use <code>get_waiter("function_active_v2")</code> after create and <code>"function_updated_v2"</code> after each update. Config calls made mid-update raise <code>ResourceConflictException</code>.</li><li><strong>The default read timeout is 60 seconds.</strong> A synchronous invoke that runs longer fails on the client even though Lambda keeps running. Set <code>Config(read_timeout=910, retries={"max_attempts":0})</code> on the invoking client, and do not auto-retry a non-idempotent call.</li><li><strong>New IAM roles are not usable for a few seconds.</strong> <code>create_function</code> fails with <code>InvalidParameterValueException</code> right after <code>create_role</code>. Retry for about 30 seconds.</li><li><strong><code>add_permission</code> is not idempotent.</strong> A repeated <code>StatementId</code> raises <code>ResourceConflictException</code>. Catch it, or call <code>remove_permission</code> first.</li><li><strong><code>put_bucket_notification_configuration</code> replaces everything.</strong> Read the current configuration, append your rule, then write it back.</li><li><strong>The <code>Payload</code> is a stream.</strong> Call <code>.read()</code> once. Decode JSON from the bytes it returns.</li><li><strong>Use paginators for every list call.</strong> <code>list_functions</code>, <code>list_versions_by_function</code> and <code>filter_log_events</code> all page.</li><li><strong>Two roles of boto3.</strong> Deploy scripts are the <em>control plane</em> and run with your credentials. The handler is the <em>data plane</em> and runs with the function's execution role. Never put access keys in either.</li><li><strong>Create clients outside the handler.</strong> <code>boto3.client(...)</code> at module level is reused by every warm invocation.</li></ol>
+<h3>Handlers for the eleven production designs</h3>
+<p>Each handler in <a href="python/handlers/"><code>python/handlers/</code></a> is the code from the use case guide, with the boto3 script that wires its trigger. The designs, diagrams and reasoning are in <a href="lambda_usecases_guide.html#cases">lambda_usecases_guide.html</a>.</p>
+<table><thead><tr><th>Handler</th><th>Wire it with</th></tr></thead><tbody><tr><td><a href="python/handlers/app_rest_api.py"><code>app_rest_api.py</code></a></td><td><a href="python/boto3_dev/05_http_api.py"><code>05_http_api.py</code></a></td></tr><tr><td><a href="python/handlers/app_thumbnails.py"><code>app_thumbnails.py</code></a></td><td><a href="python/boto3_dev/06_s3_trigger.py"><code>06_s3_trigger.py</code></a></td></tr><tr><td><a href="python/handlers/app_order_intake.py"><code>app_order_intake.py</code></a></td><td><a href="python/boto3_dev/07_sqs_trigger.py"><code>07_sqs_trigger.py</code></a></td></tr><tr><td><a href="python/handlers/app_nightly_report.py"><code>app_nightly_report.py</code></a></td><td><a href="python/boto3_dev/08_schedule.py"><code>08_schedule.py</code></a></td></tr><tr><td><a href="python/handlers/nlp_ticket_triage.py"><code>nlp_ticket_triage.py</code></a></td><td><a href="python/boto3_dev/05_http_api.py"><code>05_http_api.py</code></a></td></tr><tr><td><a href="python/handlers/nlp_rag_chat.py"><code>nlp_rag_chat.py</code></a></td><td><a href="python/boto3_dev/05_http_api.py"><code>05_http_api.py</code></a></td></tr><tr><td><a href="python/handlers/nlp_document_intel.py"><code>nlp_document_intel.py</code></a></td><td><a href="python/boto3_dev/06_s3_trigger.py"><code>06_s3_trigger.py</code></a></td></tr><tr><td><a href="python/handlers/ml_inline_inference.py"><code>ml_inline_inference.py</code></a></td><td><a href="python/boto3_dev/10_container_ecr.py"><code>10_container_ecr.py</code></a></td></tr><tr><td><a href="python/handlers/ml_sagemaker_frontdoor.py"><code>ml_sagemaker_frontdoor.py</code></a></td><td><a href="python/boto3_dev/05_http_api.py"><code>05_http_api.py</code></a></td></tr><tr><td><a href="python/handlers/ml_fraud_stream.py"><code>ml_fraud_stream.py</code></a></td><td><a href="python/boto3_dev/07b_kinesis_trigger.py"><code>07b_kinesis_trigger.py</code></a></td></tr><tr><td><a href="python/handlers/ml_image_moderation.py"><code>ml_image_moderation.py</code></a></td><td><a href="python/boto3_dev/06_s3_trigger.py"><code>06_s3_trigger.py</code></a></td></tr><tr><td><a href="python/handlers/sketch_streamlit_app.py"><code>sketch_streamlit_app.py</code></a></td><td>Streamlit page that posts to the HTTP API URL</td></tr><tr><td><a href="python/handlers/sketch_lambda_function.py"><code>sketch_lambda_function.py</code></a></td><td><a href="python/boto3_dev/05_http_api.py"><code>05_http_api.py</code></a></td></tr></tbody></table>
+<div class="callout"><strong>Own runtime and containers.</strong> To ship a container image from ECR, or a custom <code>bootstrap</code> runtime, see <a href="lambda_usecases_guide.html#runtime">Bring your own runtime</a>, then deploy the image with <a href="python/boto3_dev/10_container_ecr.py"><code>10_container_ecr.py</code></a>.</div>
+
+<h2>20. Official AWS references</h2>
+<ul><li><a href="https://docs.aws.amazon.com/cli/latest/reference/lambda/invoke.html">AWS CLI — lambda invoke</a></li><li><a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/lambda.html">Boto3 — Lambda client</a></li><li><a href="https://docs.aws.amazon.com/lambda/latest/dg/monitoring-cloudwatchlogs.html">Lambda — CloudWatch Logs</a></li><li><a href="https://docs.aws.amazon.com/lambda/latest/dg/monitoring-cloudwatchlogs-view.html">View Lambda logs</a></li><li><a href="https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics.html">Lambda — CloudWatch Metrics</a></li><li><a href="https://docs.aws.amazon.com/lambda/latest/dg/invocation-async.html">Asynchronous invocation</a></li><li><a href="https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html">Using Lambda with SQS</a></li></ul>
+<div class="footer">AWS Lambda study notes · Embedded SVG visual architecture, HTTP web app and hands-on examples · Verify Region-specific quotas, account limits and current AWS pricing in the official documentation.</div>
+</article></main></body></html>

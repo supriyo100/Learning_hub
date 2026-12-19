@@ -48,12 +48,12 @@ def _cases() -> list[dict]:
 def test_python_matches_javascript():
     cases = _cases()
     script = (
-        "const E=require('./src/components/lifecycle-engine.js');"
+        "import('./src/components/lifecycle-engine.ts').then(E=>{"
         "const c=JSON.parse(require('fs').readFileSync(0,'utf8'));"
-        "console.log(JSON.stringify(c.map(x=>E.evaluate(x.images,x.policy))))"
+        "console.log(JSON.stringify(c.map(x=>E.evaluate(x.images,x.policy))))})"
     )
     out = subprocess.run(
-        ["node", "-e", script],
+        ["node", "--experimental-strip-types", "--no-warnings", "-e", script],
         cwd=ROOT,
         input=json.dumps(cases),
         capture_output=True,

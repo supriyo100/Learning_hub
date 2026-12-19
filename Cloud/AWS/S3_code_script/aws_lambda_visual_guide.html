@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AWS Lambda — Visual Flow, CloudWatch, CLI, Boto3 and Scaling</title>
+<style>
+:root{--ink:#172033;--muted:#586579;--line:#d9e0ea;--panel:#f5f8fc;--blue:#175cd3;--bluebg:#edf4ff;--green:#087443;--greenbg:#eaf8f0;--amber:#925b00;--amberbg:#fff6df;--code:#101827}
+*{box-sizing:border-box}body{margin:0;background:#eef2f7;color:var(--ink);font:16px/1.65 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}main{max-width:1100px;margin:32px auto;padding:0 22px 60px}.sheet{background:#fff;border:1px solid var(--line);border-radius:18px;padding:clamp(22px,4vw,48px);box-shadow:0 8px 28px #1c315014}h1{font-size:clamp(2rem,4vw,3rem);line-height:1.12;margin:.2em 0}h2{font-size:1.65rem;margin:2em 0 .65em;padding-bottom:.35em;border-bottom:1px solid var(--line)}h3{font-size:1.15rem;margin:1.4em 0 .5em}p{margin:.55em 0}.lead{font-size:1.15rem;color:var(--muted);max-width:850px}.tag{display:inline-block;background:var(--bluebg);color:var(--blue);padding:4px 10px;border-radius:999px;font-size:.8rem;font-weight:700}.callout{padding:14px 17px;border-left:4px solid var(--blue);background:var(--bluebg);border-radius:8px;margin:18px 0}.warn{border-left-color:#d18b00;background:var(--amberbg)}.good{border-left-color:#15945a;background:var(--greenbg)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:16px 0}.card{border:1px solid var(--line);border-radius:12px;padding:15px;background:#fff}.card h3{margin:0 0 5px}.muted{color:var(--muted)}.flow{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;margin:18px 0}.node{min-width:145px;max-width:220px;text-align:center;border:1px solid #b8c8df;border-radius:10px;padding:12px;background:#f8fbff;font-weight:650}.arrow{font-size:1.35rem;color:var(--blue);font-weight:800}.split{display:grid;grid-template-columns:1fr 1fr;gap:16px}.diagram{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--panel);overflow-x:auto}.diagram pre{margin:0;font:600 .9rem/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre}.monitor{border:2px solid #b6c9e8;background:#f5f8ff;border-radius:12px;padding:14px}.monitor .node{max-width:none;margin:7px auto}.monitor .arrow{text-align:center}pre{background:var(--code);color:#e6edf7;padding:16px;border-radius:10px;overflow-x:auto;font: .9rem/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}p code,li code,td code{background:#eef2f7;padding:2px 5px;border-radius:4px;color:#26364f}table{border-collapse:collapse;width:100%;margin:14px 0;font-size:.94rem}th,td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}th{background:#f2f5f9}ul,ol{padding-left:1.4rem}.small{font-size:.88rem}.toc{columns:2;max-width:750px}.toc a{color:var(--blue);text-decoration:none}.toc a:hover{text-decoration:underline}.footer{border-top:1px solid var(--line);margin-top:40px;padding-top:18px;color:var(--muted);font-size:.88rem}@media(max-width:680px){.split{grid-template-columns:1fr}.toc{columns:1}main{padding:0 10px 30px}.sheet{padding:20px 16px}}
+@media print{body{background:#fff}.sheet{box-shadow:none;border:0;padding:0}main{max-width:none;margin:0;padding:0}pre{white-space:pre-wrap;overflow-wrap:anywhere}h2{break-after:avoid}.card,.diagram,.callout{break-inside:avoid}a{color:inherit}}
+</style>
+</head>
+<body><main><article class="sheet">
+<span class="tag">CLOUD ARCHITECTURE · PYTHON · AWS</span>
+<h1>AWS Lambda: Visual Flow to Production Scale</h1>
+<p class="lead">A practical guide to Lambda invocation, Python execution, CloudWatch monitoring, AWS CLI, Boto3, S3 triggers, SQS buffering, concurrency and production observability.</p>
+<div class="callout"><strong>Core mental model:</strong> Lambda service manages invocation and execution. CloudWatch independently collects telemetry about execution. The function's return value and its logs are two separate output paths.</div>
+<h2>Contents</h2><ol class="toc"><li><a href="#lifecycle">Lambda lifecycle</a></li><li><a href="#first">Build a first function</a></li><li><a href="#cli">Invoke using AWS CLI</a></li><li><a href="#types">Synchronous vs asynchronous</a></li><li><a href="#logs">CloudWatch Logs</a></li><li><a href="#metrics">CloudWatch Metrics</a></li><li><a href="#boto">Invoke using Boto3</a></li><li><a href="#s3">S3-triggered Lambda</a></li><li><a href="#scale">Scale with SQS</a></li><li><a href="#ops">Production observability</a></li><li><a href="#cheat">CLI cheat sheet</a></li><li><a href="#roadmap">Hands-on roadmap</a></li></ol>
+
+<h2 id="lifecycle">1. Lambda lifecycle — who invokes, who executes?</h2>
+<p>Two separate questions matter: <strong>Invocation</strong> is how a request reaches Lambda; <strong>execution</strong> is what happens after Lambda receives it.</p>
+<div class="diagram"><pre>CLIENT / EVENT SOURCE
+        │  Invoke API or event notification
+        ▼
+┌─────────────────────────────┐
+│       AWS LAMBDA SERVICE    │  Authenticates, routes and schedules
+└─────────────────────────────┘
+        │
+        ▼
+┌─────────────────────────────┐
+│    EXECUTION ENVIRONMENT    │  Reuse warm environment or initialize
+│    Python runtime           │
+│    lambda_handler(event,    │
+│                   context)  │
+└─────────────────────────────┘
+        │                    │
+        ▼                    └──────────────┐
+  Return / completion                       │ stdout / stderr
+        │                                    ▼
+        ▼                          ┌─────────────────────┐
+  INVOKER / SERVICE                │  CLOUDWATCH LOGS    │
+                                   │  Log group/stream   │
+                                   └─────────────────────┘
+                                            │
+                                            ▼
+                                   Metrics, alarms, dashboards</pre></div>
+<p>Example invocation sources include AWS CLI, Boto3, API Gateway, S3 notifications, EventBridge and SQS event source mappings. Their invocation and retry semantics differ.</p>
+<div class="callout good"><strong>Remember:</strong> A Python <code>return</code> value is returned to the invoker. <code>logger.info()</code> writes a log event. Logs do not become the function response.</div>
+
+<h2 id="first">2. Level 1 — Create your first Lambda function</h2>
+<p>Project layout:</p><pre>lambda-learning/
+├── lambda_function.py
+├── payload.json
+└── response.json</pre>
+<p><strong>lambda_function.py</strong></p><pre>import json
+import logging
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+
+def lambda_handler(event, context):
+    logger.info("Lambda execution started")
+
+    name = event.get("name", "Guest")
+    result = {
+        "message": f"Hello {name}",
+        "request_id": context.aws_request_id
+    }
+
+    logger.info("Processing completed")
+
+    return {
+        "statusCode": 200,
+        "body": json.dumps(result)
+    }</pre>
+<div class="grid"><div class="card"><h3><code>event</code></h3><p>Input payload describing the request or triggering event.</p></div><div class="card"><h3><code>context</code></h3><p>Runtime metadata such as request ID, function name, memory limit and remaining execution time.</p></div><div class="card"><h3><code>return</code></h3><p>The result returned to the invoker. Its interpretation depends on the invocation mechanism.</p></div></div>
+
+<h2 id="cli">3. Level 2 — Invoke Lambda using AWS CLI</h2>
+<p>Example payload:</p><pre>{"name": "Supriyo"}</pre>
+<p>Invoke synchronously:</p><pre>aws lambda invoke \
+  --function-name my-first-lambda \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"name":"Supriyo"}' \
+  response.json</pre>
+<table><thead><tr><th>Argument</th><th>Meaning</th></tr></thead><tbody><tr><td><code>aws lambda invoke</code></td><td>Calls the Lambda Invoke API.</td></tr><tr><td><code>--function-name</code></td><td>Target function name or ARN.</td></tr><tr><td><code>--cli-binary-format raw-in-base64-out</code></td><td>Passes the payload as raw JSON in AWS CLI v2.</td></tr><tr><td><code>--payload</code></td><td>Input event sent to the handler.</td></tr><tr><td><code>response.json</code></td><td>Local file where the function response payload is written.</td></tr></tbody></table>
+<p>Typical CLI metadata:</p><pre>{
+  "StatusCode": 200,
+  "ExecutedVersion": "$LATEST"
+}</pre>
+<p>Inspect the function payload:</p><pre>cat response.json</pre>
+<p>Expected shape:</p><pre>{
+  "statusCode": 200,
+  "body": "{\"message\": \"Hello Supriyo\", \"request_id\": \"...\"}"
+}</pre>
+<div class="callout warn"><strong>Important:</strong> Invoke API <code>StatusCode: 200</code> means the invocation API request succeeded. It does not guarantee that your function code succeeded. Check for <code>FunctionError</code> and inspect the payload/logs.</div>
+
+<h2 id="types">4. Synchronous vs asynchronous invocation</h2>
+<div class="split"><div class="card"><h3>A. Synchronous — RequestResponse</h3><pre>aws lambda invoke \
+  --function-name my-first-lambda \
+  --invocation-type RequestResponse \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"name":"Supriyo"}' \
+  response.json</pre><div class="flow"><div class="node">Caller</div><div class="arrow">→</div><div class="node">Lambda executes</div><div class="arrow">→</div><div class="node">Response</div></div><p class="small">Caller waits for the function result. Common for API Gateway and direct SDK calls.</p></div><div class="card"><h3>B. Asynchronous — Event</h3><pre>aws lambda invoke \
+  --function-name my-first-lambda \
+  --invocation-type Event \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"name":"Supriyo"}' \
+  response.json</pre><div class="flow"><div class="node">Caller</div><div class="arrow">→</div><div class="node">Lambda accepts event</div><div class="arrow">→</div><div class="node">Executes later</div></div><p class="small">Caller receives acceptance (normally HTTP 202), not the eventual function result. Configure retries and failure destinations.</p></div></div>
+<table><thead><tr><th>Feature</th><th>RequestResponse</th><th>Event</th></tr></thead><tbody><tr><td>Mode</td><td>Synchronous</td><td>Asynchronous</td></tr><tr><td>Caller waits?</td><td>Yes</td><td>No</td></tr><tr><td>Response</td><td>Function result</td><td>Acceptance status</td></tr><tr><td>Typical API status</td><td>200</td><td>202</td></tr><tr><td>Use case</td><td>API request, direct call</td><td>Background processing</td></tr></tbody></table>
+
+<h2 id="logs">5. Level 3 — CloudWatch Logs</h2>
+<p>Lambda captures application output written to stdout/stderr, including Python logging and print statements, when the execution role has the required CloudWatch Logs permissions.</p>
+<div class="monitor"><div class="node">Python handler: <code>logger.info()</code> / <code>print()</code></div><div class="arrow">↓ stdout / stderr</div><div class="node">CloudWatch Logs</div><div class="arrow">↓</div><div class="node">Log group: <code>/aws/lambda/my-first-lambda</code></div><div class="arrow">↓</div><div class="grid"><div class="node">Log stream A<br><small>Environment A</small></div><div class="node">Log stream B<br><small>Environment B</small></div></div><div class="arrow">↓</div><div class="node">Log events: START · application logs · END · REPORT</div></div>
+<h3>Log group, stream and event</h3><ul><li><strong>Log group:</strong> Logical container for logs belonging to a function. Default name is <code>/aws/lambda/&lt;function-name&gt;</code>.</li><li><strong>Log stream:</strong> Sequence of log events associated with an execution environment.</li><li><strong>Log event:</strong> Individual timestamped log entry.</li></ul>
+<h3>Understand START, END and REPORT</h3><pre>START RequestId: abc-123 Version: $LATEST
+[INFO] Lambda execution started
+[INFO] Processing completed
+END RequestId: abc-123
+REPORT RequestId: abc-123
+Duration: 45.32 ms
+Billed Duration: 46 ms
+Memory Size: 128 MB
+Max Memory Used: 65 MB</pre>
+<table><thead><tr><th>Entry</th><th>Meaning</th></tr></thead><tbody><tr><td>START</td><td>Invocation begins.</td></tr><tr><td>INFO / WARNING / ERROR</td><td>Application-generated log messages.</td></tr><tr><td>END</td><td>Invocation ends.</td></tr><tr><td>REPORT</td><td>Execution performance information.</td></tr></tbody></table>
+<p>REPORT fields help diagnose latency and memory usage: duration, billed duration, configured memory and maximum memory used.</p>
+
+<h2>6. CloudWatch Logs from AWS CLI</h2>
+<h3>A. List recent log streams</h3><pre>aws logs describe-log-streams \
+  --log-group-name /aws/lambda/my-first-lambda \
+  --order-by LastEventTime \
+  --descending \
+  --max-items 5</pre>
+<h3>B. Fetch events from a known stream</h3><pre>aws logs get-log-events \
+  --log-group-name /aws/lambda/my-first-lambda \
+  --log-stream-name YOUR_LOG_STREAM \
+  --limit 20</pre>
+<h3>C. Live-tail logs during development</h3><pre>aws logs tail /aws/lambda/my-first-lambda \
+  --follow \
+  --since 10m</pre>
+<p>Run the tail command in one terminal and invoke the function from another terminal to watch logs arrive.</p>
+<h3>D. Return the last 4 KB of logs with an invocation</h3><pre>aws lambda invoke \
+  --function-name my-first-lambda \
+  --log-type Tail \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"name":"Supriyo"}' \
+  response.json</pre>
+<p>The CLI response contains <code>LogResult</code>, a Base64-encoded log string. Decode it on Linux/macOS:</p><pre>aws lambda invoke \
+  --function-name my-first-lambda \
+  --log-type Tail \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"name":"Supriyo"}' \
+  response.json \
+  --query 'LogResult' --output text | base64 --decode</pre>
+
+<h2 id="metrics">7. CloudWatch Metrics — logs are not metrics</h2>
+<p><strong>Logs</strong> explain what happened. <strong>Metrics</strong> quantify how the system is performing.</p>
+<table><thead><tr><th>Metric</th><th>What it tells you</th></tr></thead><tbody><tr><td>Invocations</td><td>Number of function invocations.</td></tr><tr><td>Errors</td><td>Number of failed executions.</td></tr><tr><td>Duration</td><td>Execution time.</td></tr><tr><td>Throttles</td><td>Invocations rejected because concurrency limits were reached.</td></tr><tr><td>ConcurrentExecutions</td><td>Simultaneous executions.</td></tr><tr><td>AsyncEventsDropped</td><td>Asynchronous events discarded.</td></tr><tr><td>IteratorAge</td><td>Processing lag for supported stream event sources.</td></tr></tbody></table>
+<p>Example error rate:</p><pre>Invocations = 10,000
+Errors      = 500
+
+Error rate = (Errors / Invocations) × 100
+           = (500 / 10,000) × 100
+           = 5%</pre>
+<p>Use CloudWatch alarms when important metrics cross defined thresholds. Lambda metrics are generally published at one-minute intervals.</p>
+
+<h2 id="boto">8. Level 4 — Invoke Lambda using Boto3</h2>
+<p>Install the SDK:</p><pre>pip install boto3</pre>
+<h3>Basic invocation</h3><pre>import boto3
+import json
+
+client = boto3.client("lambda", region_name="ap-south-1")
+
+payload = {"name": "Supriyo"}
+
+response = client.invoke(
+    FunctionName="my-first-lambda",
+    InvocationType="RequestResponse",
+    Payload=json.dumps(payload).encode("utf-8")
+)
+
+print(response)</pre>
+<p><code>Payload</code> is a streaming body. Read it once, then deserialize the JSON string:</p><pre>result_text = response["Payload"].read().decode("utf-8")
+result = json.loads(result_text)
+print(result)</pre>
+<h3>Read function errors and inline logs</h3><pre>import base64
+import boto3
+import json
+
+client = boto3.client("lambda", region_name="ap-south-1")
+payload = {"name": "Supriyo"}
+
+response = client.invoke(
+    FunctionName="my-first-lambda",
+    InvocationType="RequestResponse",
+    LogType="Tail",
+    Payload=json.dumps(payload).encode("utf-8")
+)
+
+body_text = response["Payload"].read().decode("utf-8")
+
+if "FunctionError" in response:
+    raise RuntimeError(f"Lambda function failed: {body_text}")
+
+result = json.loads(body_text)
+print("Invoke API status:", response["StatusCode"])
+print("Function result:", result)
+
+if response.get("LogResult"):
+    logs = base64.b64decode(response["LogResult"]).decode("utf-8")
+    print("Execution logs:\n", logs)</pre>
+<div class="callout warn">This is a starting point, not complete production error handling. A robust caller also handles SDK/network exceptions, timeouts, throttling, and application-level failures represented inside the function response.</div>
+
+<h2 id="s3">9. Level 5 — Automatically invoke Lambda from S3</h2>
+<div class="diagram"><pre>USER UPLOADS FILE
+       │
+       ▼
+   S3 BUCKET
+       │ ObjectCreated notification
+       ▼
+   LAMBDA SERVICE
+       │ invokes handler with event payload
+       ▼
+   PYTHON HANDLER
+       │ extracts bucket and object key
+       ▼
+   PROCESS FILE / WRITE RESULT
+       │
+       └──────────────► CloudWatch Logs + Metrics</pre></div>
+<p>Example handler:</p><pre>import logging
+
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+
+def lambda_handler(event, context):
+    for record in event.get("Records", []):
+        bucket = record["s3"]["bucket"]["name"]
+        key = record["s3"]["object"]["key"]
+        logger.info("New upload: s3://%s/%s", bucket, key)
+
+    return {"statusCode": 200}</pre>
+<p>Two configurations are essential:</p><ol><li><strong>S3 notification configuration:</strong> S3 must be configured to emit an event for object creation.</li><li><strong>Lambda resource-based policy:</strong> The function must allow the relevant S3 bucket/account to invoke it.</li></ol>
+<table><thead><tr><th>Permission type</th><th>Question it answers</th></tr></thead><tbody><tr><td>Lambda execution role</td><td>What can the Lambda function access?</td></tr><tr><td>Lambda resource-based policy</td><td>Who or what is allowed to invoke the Lambda function?</td></tr></tbody></table>
+<p>For example, the execution role might allow <code>s3:GetObject</code> and CloudWatch Logs writes, while the resource policy allows a specific S3 bucket to invoke the function.</p>
+
+<h2 id="scale">10. Level 6 — Scale the application with SQS</h2>
+<p>For a small workload, direct event-triggered Lambda may be sufficient. At higher volumes, introduce a buffer and decouple producers from consumers.</p>
+<div class="diagram"><pre>USERS / PRODUCERS
+       │
+       ▼
+  S3 / API GATEWAY
+       │
+       ▼
+  SQS QUEUE  ◄───────────────┐
+       │                     │
+       ▼                     │ messages wait / retry
+  EVENT SOURCE MAPPING       │
+       │                     │
+       ├────────┬────────┐   │
+       ▼        ▼        ▼   │
+    Lambda   Lambda   Lambda │
+    worker   worker   worker │
+       │        │        │   │
+       └────────┴────────┘   │
+                │            │
+                ▼            │
+        DynamoDB / S3        │
+                │            │
+                └── failures ┴──► DLQ (redrive policy)
+
+All workers ── logs / metrics ──► CloudWatch</pre></div>
+<p>Example workload:</p><pre>Incoming rate:                 1,000 messages/second
+Lambda processing capacity:      500 messages/second</pre>
+<p>If producers temporarily outpace consumers, SQS can buffer messages until workers catch up, subject to queue retention and throughput limits.</p>
+<table><thead><tr><th>Feature</th><th>Purpose</th></tr></thead><tbody><tr><td>SQS</td><td>Buffers incoming workload and decouples components.</td></tr><tr><td>Batch size</td><td>Number of messages delivered per invocation batch.</td></tr><tr><td>Reserved concurrency</td><td>Reserves capacity and/or caps function concurrency.</td></tr><tr><td>Provisioned concurrency</td><td>Keeps execution environments initialized to reduce cold-start latency.</td></tr><tr><td>DLQ</td><td>Isolates messages that cannot be processed after configured attempts.</td></tr><tr><td>Visibility timeout</td><td>Temporarily hides in-flight messages from other consumers.</td></tr><tr><td>Idempotency</td><td>Prevents duplicate delivery from causing duplicate business effects.</td></tr></tbody></table>
+<div class="callout">SQS event source mappings poll the queue and invoke Lambda in batches. S3 notifications use a different invocation mechanism. Do not assume their retry and batching behavior is identical.</div>
+
+<h2 id="ops">11. Production observability — four layers</h2>
+<table><thead><tr><th>Layer</th><th>Tool / mechanism</th><th>What to observe</th></tr></thead><tbody><tr><td>Application</td><td>Python logging</td><td>Business events, validation, processing stages, exceptions.</td></tr><tr><td>Execution</td><td>Lambda platform logs</td><td>START, END, REPORT, initialization and runtime behavior.</td></tr><tr><td>Infrastructure</td><td>CloudWatch Metrics</td><td>Duration, errors, concurrency, throttles and queue age.</td></tr><tr><td>Distributed tracing</td><td>AWS X-Ray / OpenTelemetry</td><td>Request path and latency across services.</td></tr></tbody></table>
+<p>For a document or RAG ingestion pipeline, log structured metadata such as document ID, request ID, processing stage and status. Use correlation IDs consistently across services.</p>
+<div class="callout warn"><strong>Security:</strong> Do not log API keys, passwords, access tokens, sensitive customer information or full document contents. Set an appropriate log retention period and restrict access to log groups.</div>
+
+<h2 id="cheat">12. Practical AWS CLI cheat sheet</h2>
+<table><thead><tr><th>Task</th><th>Command</th></tr></thead><tbody><tr><td>Check caller identity</td><td><code>aws sts get-caller-identity</code></td></tr><tr><td>Inspect CLI config</td><td><code>aws configure list</code></td></tr><tr><td>Get configured Region</td><td><code>aws configure get region</code></td></tr><tr><td>List functions</td><td><code>aws lambda list-functions</code></td></tr><tr><td>Get function config</td><td><code>aws lambda get-function-configuration --function-name my-first-lambda</code></td></tr><tr><td>Invoke function</td><td><code>aws lambda invoke --function-name my-first-lambda response.json</code></td></tr><tr><td>Invoke asynchronously</td><td>Add <code>--invocation-type Event</code></td></tr><tr><td>List log groups</td><td><code>aws logs describe-log-groups</code></td></tr><tr><td>List streams</td><td><code>aws logs describe-log-streams --log-group-name /aws/lambda/my-first-lambda</code></td></tr><tr><td>Live-tail logs</td><td><code>aws logs tail /aws/lambda/my-first-lambda --follow</code></td></tr></tbody></table>
+<p>Make sure your AWS CLI profile and Region are correct before running commands.</p>
+
+<h2 id="roadmap">13. Hands-on learning roadmap</h2>
+<table><thead><tr><th>Stage</th><th>Project / exercise</th><th>What you learn</th></tr></thead><tbody><tr><td>1</td><td>Hello Lambda</td><td>Handler, event, context and return.</td></tr><tr><td>2</td><td>CLI invocation</td><td>Invoke API, payload and response file.</td></tr><tr><td>3</td><td>Boto3 invocation</td><td>SDK, serialization and error handling.</td></tr><tr><td>4</td><td>CloudWatch</td><td>Log groups, streams, events, metrics and alarms.</td></tr><tr><td>5</td><td>S3 trigger</td><td>Event-driven architecture and IAM policies.</td></tr><tr><td>6</td><td>SQS integration</td><td>Buffering, batching, retries and event source mapping.</td></tr><tr><td>7</td><td>Dead-letter queue</td><td>Failure isolation and redrive.</td></tr><tr><td>8</td><td>Concurrency</td><td>Scaling, throttling and capacity controls.</td></tr><tr><td>9</td><td>X-Ray / OpenTelemetry</td><td>Distributed tracing and latency diagnosis.</td></tr><tr><td>10</td><td>Terraform + CI/CD</td><td>Repeatable infrastructure and deployment automation.</td></tr></tbody></table>
+<div class="callout good"><strong>Recommended practice sequence:</strong> First invoke one Lambda using CLI and Boto3. Watch its CloudWatch logs. Deliberately generate an exception and inspect <code>FunctionError</code> and REPORT metrics. Then add S3, SQS, retries, a DLQ and concurrency controls.</div>
+<h2>14. Official AWS references</h2>
+<ul><li><a href="https://docs.aws.amazon.com/cli/latest/reference/lambda/invoke.html">AWS CLI — lambda invoke</a></li><li><a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/lambda.html">Boto3 — Lambda client</a></li><li><a href="https://docs.aws.amazon.com/lambda/latest/dg/monitoring-cloudwatchlogs.html">Lambda — CloudWatch Logs</a></li><li><a href="https://docs.aws.amazon.com/lambda/latest/dg/monitoring-cloudwatchlogs-view.html">View Lambda logs</a></li><li><a href="https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics.html">Lambda — CloudWatch Metrics</a></li><li><a href="https://docs.aws.amazon.com/lambda/latest/dg/invocation-async.html">Asynchronous invocation</a></li><li><a href="https://docs.aws.amazon.com/lambda/latest/dg/with-sqs.html">Using Lambda with SQS</a></li></ul>
+<div class="footer">AWS Lambda study notes · Visual architecture and hands-on examples · Verify Region-specific quotas, account limits and current AWS pricing in the official documentation.</div>
+</article></main></body></html>

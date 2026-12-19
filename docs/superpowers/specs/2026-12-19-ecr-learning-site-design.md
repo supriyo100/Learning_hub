@@ -25,3 +25,10 @@ diagrams rendered in the page, a FastAPI + Docker example, a tested boto3 module
 - Mermaid loads from a CDN; offline, the page shows diagram source.
 - Tests are self-contained (`pytest.ini`), run in an isolated uv environment, and leave the root
   project untouched. boto3 is tested with botocore `Stubber`, which validates parameters.
+
+## Revision, 2026-12-19: Vite + React + TypeScript
+The user chose approach 2 after seeing the static version (commit 97c4474). Decisions above about
+classic scripts, `file://` and `tools/build.py` are superseded: sources are imported with Vite globs,
+Mermaid comes from npm, tests use Vitest, and the site runs through a dev or preview server.
+Module prose stays as authored HTML strings in typed modules; the shell and simulators are React.
+
