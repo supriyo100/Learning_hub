@@ -1,289 +1,330 @@
 [
  {
   "source": "AWS CodePipeline _ AWS 기술 블로그.jpg",
-  "slug": "ecr-dev-prod-accounts",
-  "module": "production",
-  "caption": "Development account builds and scans; the production account only pulls.",
-  "credit": "AWS CodePipeline _ AWS 기술 블로그"
- },
- {
-  "source": "Amazon ECR in Multi-Account and Multi-Region Architectures _ Containers.jpg",
-  "slug": "ecr-multi-account-multi-region",
-  "module": "production",
-  "caption": "Library, dev-tools, production and backup accounts, with a quarantine repository for failed scans.",
-  "credit": "Amazon ECR in Multi-Account and Multi-Region Architectures _ Containers"
- },
- {
-  "source": "Amazon ECR in Multi-Account and Multi-Region Architectures _ Containers2.jpg",
   "slug": "ml-webapp-codepipeline",
   "module": "cicd",
   "caption": "Two pipelines: one ships the web containers, one retrains the SageMaker model.",
-  "credit": "Amazon ECR in Multi-Account and Multi-Region Architectures _ Containers2"
+  "credit": "AWS CodePipeline _ AWS 기술 블로그",
+  "explain": "Three flows share one diagram, and the Korean legend names them by colour. Orange is a user request: internet gateway, load balancer, web service, a second load balancer, the application server (WAS) service on Fargate, then a SageMaker endpoint running an image classification model. Dark blue ships the application: CodeCommit, CodeBuild, CodeDeploy. Green ships the model: train, create model, deploy endpoint. ECR is not drawn, but it is where CodeBuild would push the images that the Fargate tasks pull. The point: code and models are released on separate pipelines."
+ },
+ {
+  "source": "Amazon ECR in Multi-Account and Multi-Region Architectures _ Containers.jpg",
+  "slug": "ecr-dev-prod-accounts",
+  "module": "production",
+  "caption": "Development account builds and scans; the production account only pulls.",
+  "credit": "Amazon ECR in Multi-Account and Multi-Region Architectures _ Containers",
+  "explain": "Read it left to right. Images from public.ecr.aws and quay.io enter through a pull-through cache repository, so builds depend on a copy you control. They move to a development repository and then to a production repository. CodePipeline runs CodeBuild and CodeDeploy, which deploys to the ECS development cluster and to the production account, shown with a VPC endpoint for private pulls. Amazon Inspector scans the images and sends its findings to Security Hub."
+ },
+ {
+  "source": "Amazon ECR in Multi-Account and Multi-Region Architectures _ Containers2.jpg",
+  "slug": "ecr-multi-account-multi-region",
+  "module": "production",
+  "caption": "Library, dev-tools, production and backup accounts, with a quarantine repository for failed scans.",
+  "credit": "Amazon ECR in Multi-Account and Multi-Region Architectures _ Containers2",
+  "explain": "A larger version of the same idea, split by account and Region. A platform account keeps a shared library: public images arrive through a pull-through cache, are scanned, then replicated. The development tools account builds application images on top of them and scans again. An image that passes is deployed; one that fails is moved to a quarantine repository. Each team's development and production accounts run their own EKS clusters, US-west-2 holds a backup copy, and a security account gathers findings in Security Hub."
  },
  {
   "source": "Building a Container for AWS Batch vs. AWS Lambda _ by Teri Radichel _ Cloud Security _ Medium.jpg",
   "slug": "public-gallery-home",
   "module": "public",
   "caption": "The ECR Public Gallery search page.",
-  "credit": "Building a Container for AWS Batch vs. AWS Lambda _ by Teri Radichel _ Cloud Security _ Medium"
+  "credit": "Building a Container for AWS Batch vs. AWS Lambda _ by Teri Radichel _ Cloud Security _ Medium",
+  "explain": "This is gallery.ecr.aws, which you can browse without an AWS account. The radio buttons narrow the search to Docker official images, Amazon images or verified publishers, and the row of logos links to popular registries. Each result gives a pull address that starts with public.ecr.aws, which you can use directly in a FROM line or a docker pull."
  },
  {
   "source": "Choosing between storage mechanisms for ML inferencing with AWS Lambda _ AWS Compute Blog.jpg",
   "slug": "lambda-model-storage",
   "module": "lambda",
   "caption": "A Lambda container image for code, with S3, EFS or ECR as places to keep a model.",
-  "credit": "Choosing between storage mechanisms for ML inferencing with AWS Lambda _ AWS Compute Blog"
+  "credit": "Choosing between storage mechanisms for ML inferencing with AWS Lambda _ AWS Compute Blog",
+  "explain": "Follow the numbers. A user calls API Gateway (1), which invokes Lambda (2), whose code is deployed as a container image from ECR (3). The function then needs a model, and the picture offers three homes for it: download it from S3 (4), read it from a mounted EFS file system (5), or ship it inside the image in ECR (6). The answer returns through steps 7 and 8. Baking the model into the image is simplest but makes the image large; S3 and EFS let the model change without a rebuild."
  },
  {
   "source": "Clean up Your Container Images with Amazon ECR Lifecycle Policies _ AWS Compute Blog.jpg",
   "slug": "console-dry-run",
   "module": "lifecycle",
   "caption": "Older console: a lifecycle dry run listing the digests it would expire.",
-  "credit": "Clean up Your Container Images with Amazon ECR Lifecycle Policies _ AWS Compute Blog"
+  "credit": "Clean up Your Container Images with Amazon ECR Lifecycle Policies _ AWS Compute Blog",
+  "explain": "A dry run shows what a lifecycle policy would do without deleting anything. The single rule keeps the 10 most recent untagged images, and the table below lists the digests it would expire, 34 of them here. Check that list before you apply a policy, because expiry cannot be undone. This is an older console, shown under the Amazon ECS menu, so today's screens look different."
  },
  {
   "source": "Code 360 by Coding Ninjas.jpg",
   "slug": "github-actions-to-ecr",
   "module": "cicd",
   "caption": "GitHub Actions tests the code, then builds and publishes the image.",
-  "credit": "Code 360 by Coding Ninjas"
+  "credit": "Code 360 by Coding Ninjas",
+  "explain": "A developer commits to GitHub. GitHub Actions tests the code first and only then builds the Docker image and pushes it to ECR. The order matters: a failing test stops the pipeline before anything reaches the registry. For the push, give the workflow short-lived credentials by assuming an IAM role through OpenID Connect instead of storing AWS access keys in GitHub."
  },
  {
   "source": "Deploy multiple machine learning models for inference on AWS Lambda and Amazon EFS _ Artificial Intelligence.jpg",
   "slug": "lambda-inference-efs",
   "module": "lambda",
   "caption": "Inference on a Lambda container image, loading models from EFS.",
-  "credit": "Deploy multiple machine learning models for inference on AWS Lambda and Amazon EFS _ Artificial Intelligence"
+  "credit": "Deploy multiple machine learning models for inference on AWS Lambda and Amazon EFS _ Artificial Intelligence",
+  "explain": "The top row is the request path: client, API Gateway, a Lambda function packaged with Docker and Python, and the prediction coming back. The bottom row is the model path: an ML engineer uploads a model to S3, which triggers a second Lambda that copies it to EFS. The inference function loads models from EFS, so publishing a new model does not require a new image. EFS access also means the function has to be attached to a VPC."
  },
  {
   "source": "Deploy one life-cycle policy to all your existing AWS ECR Repository _ by Nesma _ Medium.jpg",
   "slug": "lifecycle-expire-idea",
   "module": "lifecycle",
   "caption": "The idea in one picture: a policy expires images you no longer need.",
-  "credit": "Deploy one life-cycle policy to all your existing AWS ECR Repository _ by Nesma _ Medium"
+  "credit": "Deploy one life-cycle policy to all your existing AWS ECR Repository _ by Nesma _ Medium",
+  "explain": "The whole idea of this module in one picture. Every push adds storage you pay for, and most old images are never pulled again. A lifecycle policy is the rule set on a repository that removes them automatically, by age or by count. Expiry is permanent, so protect the tags you deploy from before adding a broad rule."
  },
  {
   "source": "Deploying a Docker NGINX Image using Amazon ECR and ECS _ by Ahmed Salem _ Medium.jpg",
   "slug": "docker-to-ecs-steps",
   "module": "ecs",
   "caption": "Seven steps from Dockerfile to a running ECS service.",
-  "credit": "Deploying a Docker NGINX Image using Amazon ECR and ECS _ by Ahmed Salem _ Medium"
+  "credit": "Deploying a Docker NGINX Image using Amazon ECR and ECS _ by Ahmed Salem _ Medium",
+  "explain": "Seven numbered steps: write a Dockerfile (1), run docker build (2), docker push the image to ECR (3), ECS pulls it (4), a task definition describes the container (5), an ECS service keeps the wanted number of copies running (6), and here the container runs on an EC2 instance in the cluster (7). With Fargate you would not manage that instance yourself."
  },
  {
   "source": "Detect mitotic figures in whole slide images with Amazon Rekognition _ Artificial Intelligence.jpg",
   "slug": "streamlit-fargate-cicd",
   "module": "ecs",
   "caption": "A Streamlit app on Fargate, built by CodePipeline and stored in ECR.",
-  "credit": "Detect mitotic figures in whole slide images with Amazon Rekognition _ Artificial Intelligence"
+  "credit": "Detect mitotic figures in whole slide images with Amazon Rekognition _ Artificial Intelligence",
+  "explain": "Users reach a Streamlit web app through a load balancer. The app runs as a container on Fargate and calls a model trained with Amazon Rekognition Custom Labels. On the delivery side a developer pushes to GitHub, CodePipeline picks up the change, CodeBuild builds the image, and ECR stores it for the ECS service to run. SageMaker Studio on the right is where the developer experiments."
  },
  {
   "source": "Dive deep into Amazon ECR (ECRの裏側の仕組みを知ろう).jpg",
   "slug": "ecr-to-ecs-eks",
   "module": "overview",
   "caption": "ECR sits between the developer and the orchestrators.",
-  "credit": "Dive deep into Amazon ECR (ECRの裏側の仕組みを知ろう)"
+  "credit": "Dive deep into Amazon ECR (ECRの裏側の仕組みを知ろう)",
+  "explain": "The shortest description of ECR's job. A developer pushes an image to ECR once, and both Amazon EKS and Amazon ECS pull it from there. The registry is what separates building software from running it: you can change the orchestrator without changing how images are built and stored."
  },
  {
   "source": "Docker Hub に上がっている AWS Lambda node.js ベースイメージが古かった _ zu-min.com.jpg",
   "slug": "gallery-lambda-nodejs",
   "module": "public",
   "caption": "A gallery page: verified publisher, architectures and the pull URI.",
-  "credit": "Docker Hub に上がっている AWS Lambda node.js ベースイメージが古かった _ zu-min.com"
+  "credit": "Docker Hub に上がっている AWS Lambda node.js ベースイメージが古かった _ zu-min.com",
+  "explain": "The page for lambda/nodejs, an AWS base image for container-based Lambda functions. Check four things before using a public image: the publisher and its verified badge, the tag in the pull address (here 22), when it was last updated (underlined in red), and the supported architectures (x86-64 and ARM 64). The Copy button gives the exact address for your FROM line."
  },
  {
   "source": "Docker HubからECR Public Galleryへ移行する _ KINTO Tech Blog _ キントテックブログ.jpg",
   "slug": "gallery-image-tags",
   "module": "public",
   "caption": "The Image tags tab, where manifest lists show multi-architecture images.",
-  "credit": "Docker HubからECR Public Galleryへ移行する _ KINTO Tech Blog _ キントテックブログ"
+  "credit": "Docker HubからECR Public Galleryへ移行する _ KINTO Tech Blog _ キントテックブログ",
+  "explain": "The Image tags tab of an official Eclipse Temurin image. Each row is a tag with its type, push date, address and size. The type 'manifest list' means the tag covers several architectures, and Docker picks the one that matches your machine when you pull. A repository like this has thousands of tags, so pin the specific one you tested, or better its digest."
  },
  {
   "source": "Docker Repository Cleaning _ Stephen's Tech Blog.jpg",
   "slug": "console-rule-form",
   "module": "lifecycle",
   "caption": "Console rule form. Older screenshot: lifecycle actions now include archive as well as expire.",
-  "credit": "Docker Repository Cleaning _ Stephen's Tech Blog"
+  "credit": "Docker Repository Cleaning _ Stephen's Tech Blog",
+  "explain": "The form that writes one lifecycle rule. Priority decides which rule is applied first and must be unique. Image status picks tagged, untagged or any. The match criteria here is 'image count more than 5', so only the 5 newest images stay. The screenshot is outdated in one respect: it says expire is the only action, but rules can now also archive images."
  },
  {
   "source": "Explorando as 5 principais funcionalidades do Amazon Elastic Container Registry (Amazon ECR). _ O blog da AWS.jpg",
   "slug": "manifest-config-layers",
   "module": "fundamentals",
   "caption": "An image manifest points to one config and an ordered list of layers.",
-  "credit": "Explorando as 5 principais funcionalidades do Amazon Elastic Container Registry (Amazon ECR). _ O blog da AWS"
+  "credit": "Explorando as 5 principais funcionalidades do Amazon Elastic Container Registry (Amazon ECR). _ O blog da AWS",
+  "explain": "What an image really is inside a repository. A manifest points to two things: a config, which records the architecture, operating system and startup settings, and an ordered list of layers, which hold the files. The digest you see in ECR is a hash of the manifest, so changing any layer or setting gives a different digest. Layers already in the repository are not uploaded again. One correction to the picture: tags are not stored in the config, they are names the registry points at a manifest."
  },
  {
   "source": "Fully Managed Container Orchestration – Amazon Elastic Container Service (Amazon ECS) Features – Amazon Web Services.jpg",
   "slug": "ecr-in-delivery-flow",
   "module": "architecture",
   "caption": "Where the registry sits between build service and orchestration.",
-  "credit": "Fully Managed Container Orchestration – Amazon Elastic Container Service (Amazon ECS) Features – Amazon Web Services"
+  "credit": "Fully Managed Container Orchestration – Amazon Elastic Container Service (Amazon ECS) Features – Amazon Web Services",
+  "explain": "Developers push to version control, and a test and deployment manager does two things: provisions infrastructure, and asks a build service to create an image. The image goes to ECR, and ECS takes it from there to schedule containers. ECR is the handover point between the build side and the run side."
  },
  {
   "source": "Fully Managed Container Registry – Amazon Elastic Container Registry – Amazon Web Services.jpg",
   "slug": "ecr-how-it-works",
   "module": "overview",
   "caption": "AWS's summary: write, store, secure, version, then run anywhere.",
-  "credit": "Fully Managed Container Registry – Amazon Elastic Container Registry – Amazon Web Services"
+  "credit": "Fully Managed Container Registry – Amazon Elastic Container Registry – Amazon Web Services",
+  "explain": "AWS's own overview. You write code and package it as an image, ECR stores it compressed and encrypted with access controlled by IAM, and it handles tagging and lifecycle rules. You then pull the image to run it on ECS, on EKS or on your own servers. The orange frame marks the part ECR is responsible for; writing and running the code are yours."
  },
  {
   "source": "Getting Started with Amazon Elastic Container Registry - DEV Community.jpg",
   "slug": "pull-and-run-targets",
   "module": "pull",
   "caption": "Many runtimes pull the same stored image.",
-  "credit": "Getting Started with Amazon Elastic Container Registry - DEV Community"
+  "credit": "Getting Started with Amazon Elastic Container Registry - DEV Community",
+  "explain": "One build and push on the left, many consumers on the right: ECS, EKS, Lambda and App Runner can all pull the same stored image. Each needs permission to pull, granted differently: a task execution role for ECS, a node role for EKS, and a repository policy or access role for Lambda and App Runner. Lambda also requires the image to be built to its container runtime interface."
  },
  {
   "source": "Guidance for Low Latency, High Throughput Inference using Efficient Compute on Amazon EKS _ AWS Solutions Library Samples.jpg",
   "slug": "eks-model-inference",
   "module": "eks",
   "caption": "Model microservices on EKS node groups pulling from ECR.",
-  "credit": "Guidance for Low Latency, High Throughput Inference using Efficient Compute on Amazon EKS _ AWS Solutions Library Samples"
+  "credit": "Guidance for Low Latency, High Throughput Inference using Efficient Compute on Amazon EKS _ AWS Solutions Library Samples",
+  "explain": "An inference platform on EKS across two Availability Zones. Node groups use different hardware: Inf2 and g4dn for running models, c5 for tests, c7g for general work. An automation framework builds images and pushes them to ECR (2), deploys model services that pull from ECR and load model files from S3 (1, 3, 4), then runs test services against them (5). Users arrive through a load balancer. Images hold the code; the model files are kept outside them."
  },
  {
   "source": "Guidance for Low-Latency High-Throughput Model Inference Using Amazon ECS.jpg",
   "slug": "ecs-inference-ec2",
   "module": "ecs",
   "caption": "Low-latency inference on ECS with EC2 capacity across two zones.",
-  "credit": "Guidance for Low-Latency High-Throughput Model Inference Using Amazon ECS"
+  "credit": "Guidance for Low-Latency High-Throughput Model Inference Using Amazon ECS",
+  "explain": "An advertising system where speed matters. A publisher's request (1) reaches an auction server on ECS (2), which calls through a network load balancer (3) to an ad-filtering service on ECS with EC2 instances in two zones (4). On the right, data scientists train a model in SageMaker (A) and save it to S3 (B), where the filtering containers read it. ECR is not drawn, but the ECS task definitions would name images stored there."
  },
  {
   "source": "Guidance for Processing Overhead Imagery on AWS.jpg",
   "slug": "ecs-imagery-processing",
   "module": "ecs",
   "caption": "Queue-driven image processing on ECS and Fargate.",
-  "credit": "Guidance for Processing Overhead Imagery on AWS"
+  "credit": "Guidance for Processing Overhead Imagery on AWS",
+  "explain": "A queue-driven pipeline for satellite or aerial imagery. A request lands in an SQS queue (1), ECS tasks on Fargate pick it up (2) and split it into regions on a second queue (3), tracking progress in DynamoDB (4). Results go to S3 and Kinesis (5) and on to the customer's mapping tools (6). The models run on SageMaker endpoints, and ECR is listed as a prerequisite holding the model images. Queues let the work grow and shrink with demand."
  },
  {
   "source": "How to Deploy AWS Lambda with an Image from ECR Public Gallery Using CDK or CloudFormation _ by Yikai Hu _ Medium.jpg",
-  "slug": "ecr-push-event-deploy",
-  "module": "cicd",
-  "caption": "An ECR push raises an EventBridge event; a Lambda updates the ECS service.",
-  "credit": "How to Deploy AWS Lambda with an Image from ECR Public Gallery Using CDK or CloudFormation _ by Yikai Hu _ Medium"
- },
- {
-  "source": "How to Deploy a Machine Learning Project on AWS Using ECR, ECS Fargate, and EFS. - DEV Community.jpg",
-  "slug": "sagemaker-bring-your-own",
-  "module": "architecture",
-  "caption": "SageMaker pulls separate training and inference images.",
-  "credit": "How to Deploy a Machine Learning Project on AWS Using ECR, ECS Fargate, and EFS. - DEV Community"
- },
- {
-  "source": "How to auto-deploy a new Docker image from ECR when a new image version is pushed and ready to deploy to an ECS Cluster using AWS CDK (CloudFormation) for the Infrastructure as Code _ by Paris Nakita Kejser _ DevOps Engineer, Software Architect and S.jpg",
-  "slug": "dockerfile-to-registry",
-  "module": "fundamentals",
-  "caption": "Dockerfile to image to registry to running containers or pods.",
-  "credit": "How to auto-deploy a new Docker image from ECR when a new image version is pushed and ready to deploy to an ECS Cluster using AWS CDK (CloudFormation)"
- },
- {
-  "source": "How to build, train and deploy your own ML algorithms on AWS SageMaker from scratch _ by Mert Oz _ Testinium Tech _ Medium.jpg",
-  "slug": "fargate-efs-ml-app",
-  "module": "ecs",
-  "caption": "UI and inference services on Fargate sharing an EFS volume.",
-  "credit": "How to build, train and deploy your own ML algorithms on AWS SageMaker from scratch _ by Mert Oz _ Testinium Tech _ Medium"
- },
- {
-  "source": "How to deploy a container image to Amazon Elastic Container Service (ECS) with Fargate_ a beginner’s tutorial.jpg",
   "slug": "public-to-private-lambda",
   "module": "public",
   "caption": "Copy a public image into a private repository before Lambda uses it.",
-  "credit": "How to deploy a container image to Amazon Elastic Container Service (ECS) with Fargate_ a beginner’s tutorial"
+  "credit": "How to Deploy AWS Lambda with an Image from ECR Public Gallery Using CDK or CloudFormation _ by Yikai Hu _ Medium",
+  "explain": "Lambda can only use an image from a private ECR repository, not straight from the public gallery, so this stack copies it first. During a CloudFormation create or update, a custom resource Lambda starts CodeBuild, which pulls the image from ECR Public and pushes it to a private repository. Only then is the main Lambda function created from that private copy."
+ },
+ {
+  "source": "How to Deploy a Machine Learning Project on AWS Using ECR, ECS Fargate, and EFS. - DEV Community.jpg",
+  "slug": "fargate-efs-ml-app",
+  "module": "ecs",
+  "caption": "UI and inference services on Fargate sharing an EFS volume.",
+  "credit": "How to Deploy a Machine Learning Project on AWS Using ECR, ECS Fargate, and EFS. - DEV Community",
+  "explain": "One image from ECR runs as two Fargate services in an ECS cluster: a user interface on port 8050 and an inference service. Both mount the same EFS volume at /app/data, so they can share files even though containers are temporary. A browser reaches the interface over the internet at the task's public IP address, which is fine for a demo; a real deployment would put a load balancer with HTTPS in front."
+ },
+ {
+  "source": "How to auto-deploy a new Docker image from ECR when a new image version is pushed and ready to deploy to an ECS Cluster using AWS CDK (CloudFormation) for the Infrastructure as Code _ by Paris Nakita Kejser _ DevOps Engineer, Software Architect and S.jpg",
+  "slug": "ecr-push-event-deploy",
+  "module": "cicd",
+  "caption": "An ECR push raises an EventBridge event; a Lambda updates the ECS service.",
+  "credit": "How to auto-deploy a new Docker image from ECR when a new image version is pushed and ready to deploy to an ECS Cluster using AWS CDK (CloudFormation)",
+  "explain": "An automatic redeploy. A GitHub Action pushes a new image to the ECR repository. ECR sends an event to EventBridge, a rule there invokes a Lambda function, and the function tells the ECS service to deploy again. The service runs on Fargate and Fargate Spot behind a load balancer. If the task definition uses a tag like latest, a forced new deployment picks up the new image; with versioned tags the function registers a new task definition revision."
+ },
+ {
+  "source": "How to build, train and deploy your own ML algorithms on AWS SageMaker from scratch _ by Mert Oz _ Testinium Tech _ Medium.jpg",
+  "slug": "sagemaker-bring-your-own",
+  "module": "architecture",
+  "caption": "SageMaker pulls separate training and inference images.",
+  "credit": "How to build, train and deploy your own ML algorithms on AWS SageMaker from scratch _ by Mert Oz _ Testinium Tech _ Medium",
+  "explain": "Bring your own algorithm to SageMaker. Training data goes to S3 (1). ECR holds two images, one for training and one for inference (2). Training runs on instances and writes a model archive back to S3 (3). SageMaker then creates a model (4), an endpoint configuration (5) and an endpoint (6). A client calls API Gateway, which invokes Lambda (7, 8) and sends the request to the endpoint's /invocations path. Two images keep heavy training tools out of the serving container."
+ },
+ {
+  "source": "How to deploy a container image to Amazon Elastic Container Service (ECS) with Fargate_ a beginner’s tutorial.jpg",
+  "slug": "dockerfile-to-registry",
+  "module": "fundamentals",
+  "caption": "Dockerfile to image to registry to running containers or pods.",
+  "credit": "How to deploy a container image to Amazon Elastic Container Service (ECS) with Fargate_ a beginner’s tutorial",
+  "explain": "The basic container life cycle. A Dockerfile is built into an image, the image is pushed to a registry, and an orchestrator pulls it and runs it as containers or pods: Kubernetes (EKS) or a serverless service such as ECS with Fargate. The bottom row maps the same steps to AWS: CodePipeline builds and pushes, ECR is the registry, ECS is the deployment target."
  },
  {
   "source": "How to push docker image to ECR. ECR stands for Amazon Elastic Container… _ by Mousab Aidoud _ Medium.jpg",
   "slug": "login-build-tag-push",
   "module": "push",
   "caption": "The four commands in order: login, build, tag, push.",
-  "credit": "How to push docker image to ECR. ECR stands for Amazon Elastic Container… _ by Mousab Aidoud _ Medium"
+  "credit": "How to push docker image to ECR. ECR stands for Amazon Elastic Container… _ by Mousab Aidoud _ Medium",
+  "explain": "The four commands behind every push. First log in: the AWS CLI gets a temporary password that docker login uses. Then, on your machine, build the image and tag it with the full repository address. Finally push it to ECR. The login token expires after 12 hours, so a push that worked yesterday can fail today until you log in again."
  },
  {
   "source": "Improving containerized CI_CD pipelines from performance efficiency and cost perspective - Container Build Lens.jpg",
   "slug": "codepipeline-artifacts",
   "module": "cicd",
   "caption": "CodePipeline pushes libraries to CodeArtifact and images to ECR.",
-  "credit": "Improving containerized CI_CD pipelines from performance efficiency and cost perspective - Container Build Lens"
+  "credit": "Improving containerized CI_CD pipelines from performance efficiency and cost perspective - Container Build Lens",
+  "explain": "A developer pushes to CodeCommit (1), which starts CodeBuild (2). The build stores library packages in CodeArtifact (3) and the container image in ECR (4), and CodeDeploy releases it (5), all coordinated by CodePipeline. The split is the lesson: language packages belong in an artifact repository, container images in a container registry."
  },
  {
   "source": "KDDIアジャイル開発センターの AWS 生成 AI 事例：Amazon Bedrock 統合のチャットボットをグループ4社に展開 _ Amazon Web Services ブログ.jpg",
   "slug": "genai-chatbot-ecs",
   "module": "production",
   "caption": "A generative AI chat bot on Fargate with scanning in ECR.",
-  "credit": "KDDIアジャイル開発センターの AWS 生成 AI 事例：Amazon Bedrock 統合のチャットボットをグループ4社に展開 _ Amazon Web Services ブログ"
+  "credit": "KDDIアジャイル開発センターの AWS 生成 AI 事例：Amazon Bedrock 統合のチャットボットをグループ4社に展開 _ Amazon Web Services ブログ",
+  "explain": "A Japanese company's chat bot. A Slack bot sends messages into a VPC where containers run on ECS with Fargate. The labels translate as: image scanning (Inspector on ECR), per-tenant parameter management (Parameter Store), log storage (CloudWatch), text generation (Amazon Bedrock), conversation history and system prompt management (two DynamoDB tables). VPC endpoints keep the calls to AWS services off the public internet."
  },
  {
   "source": "More secure Python Docker images with Amazon Linux 🔐 - DEV Community.jpg",
   "slug": "terminal-push-session",
   "module": "push",
   "caption": "A real login, tag and push session; the last line reports the digest.",
-  "credit": "More secure Python Docker images with Amazon Linux 🔐 - DEV Community"
+  "credit": "More secure Python Docker images with Amazon Linux 🔐 - DEV Community",
+  "explain": "A real terminal session with account details blanked out: configure credentials, log in by piping get-login-password into docker login, tag the local image with the repository address, and push. Each line ending in 'Pushed' is one layer, and the last line prints the image's digest, which you can use to deploy exactly this image. Note that typing long-lived access keys into aws configure, as shown first, is best replaced by IAM Identity Center or an IAM role."
  },
  {
   "source": "Publishing Docker Images Using ECR _ Docker on Amazon Web Services.jpg",
   "slug": "registry-anatomy",
   "module": "architecture",
   "caption": "One registry: auth, repositories, permissions and lifecycle policies.",
-  "credit": "Publishing Docker Images Using ECR _ Docker on Amazon Web Services"
+  "credit": "Publishing Docker Images Using ECR _ Docker on Amazon Web Services",
+  "explain": "The parts of a registry. On the left, authentication: IAM decides who may do what, and a token service issues the password Docker logs in with. In the middle and right, repositories, each holding tagged images identified by digest, each with its own permissions policy and lifecycle policy. Along the bottom, clients from your account, other accounts and AWS services all use the same login, push and pull operations."
  },
  {
   "source": "Rede Mater Dei_ Como a Fila Virtual reduziu em 60% o tempo de espera no pronto-socorro _ O blog da AWS.jpg",
   "slug": "virtual-queue-platform",
   "module": "production",
   "caption": "A production platform on Fargate with images in ECR and a SageMaker workflow.",
-  "credit": "Rede Mater Dei_ Como a Fila Virtual reduziu em 60% o tempo de espera no pronto-socorro _ O blog da AWS"
+  "credit": "Rede Mater Dei_ Como a Fila Virtual reduziu em 60% o tempo de espera no pronto-socorro _ O blog da AWS",
+  "explain": "A Brazilian hospital network's virtual queue for emergency rooms, labelled in Portuguese. Requests pass through API Gateway with a Lambda authorizer and a load balancer to a front end on ECS, then to Fargate services using MySQL and Redis. ECR at the top supplies the container images, CloudWatch collects logs and S3 stores files. The dashed box at the bottom is the SageMaker model training workflow, from source data to predictions."
  },
  {
   "source": "Save Money with AWS ECR Lifecycle Policies _ by Erik A. Ekberg _ Medium.jpg",
   "slug": "rule-decision-flow",
   "module": "lifecycle",
   "caption": "The per-image decision a lifecycle evaluation makes.",
-  "credit": "Save Money with AWS ECR Lifecycle Policies _ by Erik A. Ekberg _ Medium"
+  "credit": "Save Money with AWS ECR Lifecycle Policies _ by Erik A. Ekberg _ Medium",
+  "explain": "How a lifecycle policy judges each image, one rule at a time in priority order. If a higher-priority rule has already decided on the image, skip it. If this rule does not apply to it, skip it. If it applies and meets the expiry condition, mark it expired; otherwise mark it keep. 'Keep' is also a final decision, so a lower-priority rule cannot expire that image later. This is why rule order matters."
  },
  {
   "source": "Securing containerized build pipelines - Container Build Lens.jpg",
   "slug": "container-ci-pipeline",
   "module": "cicd",
   "caption": "A CI pipeline with static analysis, image scanning and manifest checks.",
-  "credit": "Securing containerized build pipelines - Container Build Lens"
+  "credit": "Securing containerized build pipelines - Container Build Lens",
+  "explain": "A nine-step pipeline with security checks built in: get the code (1), analyse the source (2), build artifacts and store them (3, 4), build the container image and store it in ECR (5), scan it with Amazon Inspector (6), check the deployment manifests (7), run tests (8) and deploy to ECS or EKS (9). The gates come before deployment, so a finding can stop a release while it is still cheap to fix."
  },
  {
   "source": "Signing and Validating OCI Artifacts with AWS Signer _ Containers.jpg",
   "slug": "sign-and-verify",
   "module": "security",
   "caption": "AWS Signer signs images so deploys can verify them.",
-  "credit": "Signing and Validating OCI Artifacts with AWS Signer _ Containers"
+  "credit": "Signing and Validating OCI Artifacts with AWS Signer _ Containers",
+  "explain": "Signing proves that an image came from your pipeline and was not altered. In each pre-production pipeline, CodeBuild uses AWS Signer (1) to sign the image kept in ECR (2) and then deploys it to ECS (3). Two Lambda functions also work against the repository (4); the picture does not say what they do. A signature only protects you if the deployment step checks it and rejects images that fail."
  },
  {
   "source": "Storage _ Artificial Intelligence.jpg",
   "slug": "batch-and-realtime-inference",
   "module": "lambda",
   "caption": "Real-time inference on Lambda, batch on Fargate from an ECR image.",
-  "credit": "Storage _ Artificial Intelligence"
+  "credit": "Storage _ Artificial Intelligence",
+  "explain": "Two ways to serve the same model. For batch work the client uploads images to S3, which triggers Lambda, which submits an AWS Batch job that runs on Fargate using an image from ECR, then writes results back to S3. For real-time requests the client calls API Gateway, which invokes a Lambda function. Choose Lambda for short, frequent calls and Batch on Fargate for long jobs that exceed Lambda's limits."
  },
  {
   "source": "Streamlining Container Image Management with Amazon ECR Lifecycle Policies.jpg",
   "slug": "console-policy-history",
   "module": "lifecycle",
   "caption": "Console view: two keep-newest-5 rules and the lifecycle event history.",
-  "credit": "Streamlining Container Image Management with Amazon ECR Lifecycle Policies"
+  "credit": "Streamlining Container Image Management with Amazon ECR Lifecycle Policies",
+  "explain": "A repository with two rules: keep only the 5 newest images tagged dev*, and the 5 newest tagged test*. Because both match tag prefixes with wildcards, release tags are untouched. The events history below records each run; here it says 0 images were affected, meaning nothing was over the limit. Look here when you need to know why an image disappeared."
  },
  {
   "source": "Vulnerability scanning for Docker Images _ by Manish Poddar _ Medium.jpg",
   "slug": "static-dynamic-scanning",
   "module": "security",
   "caption": "Scan before the registry, and keep watching after deployment.",
-  "credit": "Vulnerability scanning for Docker Images _ by Manish Poddar _ Medium"
+  "credit": "Vulnerability scanning for Docker Images _ by Manish Poddar _ Medium",
+  "explain": "The developer's CI pipeline builds and pushes to ECR, and ECS or EKS deploys from it. The bars underneath divide the security work: static scanning checks the image before it runs, dynamic scanning watches after deployment. ECR's scanning is the static kind. Enhanced scanning with Amazon Inspector rescans stored images as new vulnerabilities are published, but watching running containers needs a separate tool."
  },
  {
   "source": "Your Docker Registry Has 500 Unused Images Costing You Every Month 🐳 - DEV Community.jpg",
   "slug": "registry-cost-cleanup",
   "module": "lifecycle",
   "caption": "Before and after automated cleanup. The percentage is the author's illustration, not a measured figure.",
-  "credit": "Your Docker Registry Has 500 Unused Images Costing You Every Month 🐳 - DEV Community"
+  "credit": "Your Docker Registry Has 500 Unused Images Costing You Every Month 🐳 - DEV Community",
+  "explain": "An illustration of why cleanup matters. On the left, unused images pile up and the cost rises; on the right, automation removes them and the cost falls. The 95% saving is the author's own illustration, not a figure to expect. The picture uses a Lambda function, but for cleanup by age or count an ECR lifecycle policy does the job with no code to maintain."
  },
  {
   "source": "𝗞𝗲𝗲𝗽𝗶𝗻𝗴 𝗔𝗺𝗮𝘇𝗼𝗻 𝗘𝗖𝗥 𝗖𝗹𝗲𝗮𝗻 𝘄𝗶𝘁𝗵 𝗟𝗶𝗳𝗲𝗰𝘆𝗰𝗹𝗲 𝗣𝗼𝗹𝗶𝗰𝗶𝗲𝘀 _ Inna Goldshtein.jpg",
   "slug": "lifecycle-multi-region",
   "module": "lifecycle",
   "caption": "One policy enforced in every Region.",
-  "credit": "𝗞𝗲𝗲𝗽𝗶𝗻𝗴 𝗔𝗺𝗮𝘇𝗼𝗻 𝗘𝗖𝗥 𝗖𝗹𝗲𝗮𝗻 𝘄𝗶𝘁𝗵 𝗟𝗶𝗳𝗲𝗰𝘆𝗰𝗹𝗲 𝗣𝗼𝗹𝗶𝗰𝗶𝗲𝘀 _ Inna Goldshtein"
+  "credit": "𝗞𝗲𝗲𝗽𝗶𝗻𝗴 𝗔𝗺𝗮𝘇𝗼𝗻 𝗘𝗖𝗥 𝗖𝗹𝗲𝗮𝗻 𝘄𝗶𝘁𝗵 𝗟𝗶𝗳𝗲𝗰𝘆𝗰𝗹𝗲 𝗣𝗼𝗹𝗶𝗰𝗶𝗲𝘀 _ Inna Goldshtein",
+  "explain": "Stale tags and untagged images go in on the left, the lifecycle policy removes them, and the current release stays for both ARM and x86. The detail that is easy to miss is 'every region': a lifecycle policy belongs to one repository in one Region, and replication does not copy it. Apply it in each Region, for example from CI as this author does, or through repository creation templates."
  }
 ]

@@ -81,7 +81,7 @@ export default function Page({ id, done, toggleDone }: { id: string; done: strin
                 <button type="button" onClick={() => { setZoom(f); dialog.current?.showModal(); }}>
                   <img loading="lazy" src={f.url} alt={f.caption} />
                 </button>
-                <figcaption>{f.caption}<small>Source: {f.credit}</small></figcaption>
+                <figcaption><strong>{f.caption}</strong><p className="explain">{f.explain}</p><small>Source: {f.credit}</small></figcaption>
               </figure>
             ))}
           </div>

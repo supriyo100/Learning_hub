@@ -12,7 +12,7 @@ const build = () => MODULES.map((m) => ({
   id: m.id,
   title: m.title,
   text: text([m.title, m.lead, m.body, ...Object.values(m.facts), ...m.iq.flat(), m.id === "labs" ? LABS.map(markdown).join(" ") : "",
-    ...FIGURES.filter((f) => f.module === m.id).map((f) => f.caption)].join(" ")),
+    ...FIGURES.filter((f) => f.module === m.id).map((f) => `${f.caption} ${f.explain}`)].join(" ")),
 }));
 
 export default function Search({ query }: { query: string }) {

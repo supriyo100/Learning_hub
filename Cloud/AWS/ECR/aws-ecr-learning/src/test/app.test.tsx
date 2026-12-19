@@ -88,3 +88,25 @@ test("progress and theme are remembered", async () => {
   expect(screen.getByRole("button", { name: "Completed ✓" })).toBeInTheDocument();
   expect(document.documentElement.dataset.theme).toBe("dark");
 });
+
+test("each picture's caption belongs to its source file", () => {
+  const pairs: [string, string][] = [
+    ["ml-webapp-codepipeline", "AWS CodePipeline _"],
+    ["ecr-dev-prod-accounts", "Containers"],
+    ["ecr-multi-account-multi-region", "Containers2"],
+    ["public-to-private-lambda", "ECR Public Gallery Using CDK"],
+    ["fargate-efs-ml-app", "ECS Fargate, and EFS"],
+    ["ecr-push-event-deploy", "auto-deploy"],
+    ["sagemaker-bring-your-own", "SageMaker from scratch"],
+    ["dockerfile-to-registry", "beginner"],
+  ];
+  for (const [slug, part] of pairs) expect(FIGURES.find((f) => f.slug === slug)?.credit).toContain(part);
+});
+
+test("every picture has an explanation, shown on its module page", () => {
+  for (const f of FIGURES) expect(f.explain?.length ?? 0, f.slug).toBeGreaterThan(150);
+  const { container } = open("lifecycle");
+  const shown = FIGURES.filter((f) => f.module === "lifecycle");
+  expect(container.querySelectorAll(".figs .explain")).toHaveLength(shown.length);
+  expect(screen.getByText(shown[0].explain)).toBeInTheDocument();
+});
